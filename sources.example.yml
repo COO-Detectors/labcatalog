@@ -1,0 +1,30 @@
+# Deployment-level: where data lives and how files are identified.
+# Profiles (profiles/*.yml) say how to interpret files and never see storage details.
+sources:
+  - id: dtu-lab-posix
+    type: posix
+    root: /data/dtu/ptc_2026-10
+    namespace: dtu-lab
+    identity:
+      algorithm: sha256
+      strategy: compute          # hash the bytes ourselves
+      cache_hint: [size, mtime]  # skip rehash if unchanged; a hint, never identity
+      pending_ok: true           # index first, hash later
+    mode: acquisition
+    profiles: [dtu_ptc_v0]
+
+  - id: dtu-nas-annex
+    type: annex
+    root: /nas/annex/dtu         # the annex repo working tree
+    namespace: dtu-annex
+    identity:
+      strategy: from_key         # parse SHA256E-s<size>--<hex> from the symlink target
+      on_other_backend: compute  # MD5/SHA1/URL/WORM keys: hash on demand (needs content present)
+      pending_ok: true
+    locations:
+      source: whereis
+      refresh: 6h
+    mode: scan
+
+verify:
+  sample_rate: 0.01

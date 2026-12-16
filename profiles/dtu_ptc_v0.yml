@@ -1,0 +1,29 @@
+profile: dtu_ptc_v0
+extends: archon_base
+
+match:
+  rel_path_regex: '(^|/)DTU_DT-SCI_\d+_(bias|flat)'
+
+filename:
+  - name: bias
+    regex: '^(?P<instrument>\w+)_(?P<det_group>[\w-]+)_(?P<slot>\d+)_(?P<imtype>bias)_(?P<rep>\d+)_(?P<ts>[\d\-T.]+)\.fits$'
+  - name: flat
+    regex: '^(?P<instrument>\w+)_(?P<det_group>[\w-]+)_(?P<slot>\d+)_(?P<imtype>flat)_(?P<level>\d+\.\d+)_(?P<rep>\d+)_(?P<ts>[\d\-T.]+)\.fits$'
+
+field_types:
+  slot: int
+  rep: int
+  level: float
+
+grouping:
+  exposure_key: [imtype, level, rep, ts]   # slot excluded: all CCDs share one exposure
+  test_run: {rule: one_directory, type: ptc}
+  independent_variable: level              # UNCONFIRMED until headers are inspected
+
+sidecars:
+  - {name: run_metadata, rel_path: metadata.yml, parser: yaml, scope: run}
+  - {name: procedure_log, rel_path: procedure_log.txt, parser: text, scope: run}
+
+# Placeholder until metadata.yml is seen.
+stable_keys:
+  exposure: "{imtype}/{level}/{rep}"

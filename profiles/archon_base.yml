@@ -1,0 +1,4 @@
+# Shared conventions for STA Archon based systems. Instrument profiles extend this.
+# Header keyword mappings go here once real Archon headers are inspected.
+profile: archon_base
+fields: {}
