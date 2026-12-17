@@ -1,0 +1,86 @@
+"""LabCatalog: the one object a script or the CLI needs. Holds the profiles, the plugin registry
+and both databases, and runs the pipeline stages (scan -> extract -> discover)."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from .backends.base import Backend
+from .config import ProfileSet, SourceConfig
+from .discover import Discoverer, Registry
+from .extract import Extractor, ExtractStats
+from .extract.extractor import Progress
+from .plugins import PluginRegistry
+from .scan import Scanner, ScanStats
+from .store import Catalog, RawHeaderStore
+
+
+class LabCatalog:
+    def __init__(self, db: str | Path, raw_db: str | Path | None = None,
+                 profiles: ProfileSet | None = None, plugins: PluginRegistry | None = None):
+        self.profiles = profiles if profiles is not None else ProfileSet()
+        self.plugins = plugins if plugins is not None else PluginRegistry.default()
+        self.catalog = Catalog(db)
+        self._raw_path = raw_db
+        self._raw: RawHeaderStore | None = None
+
+    @property
+    def raw(self) -> RawHeaderStore:
+        """The raw-header DB, opened on first use (scan alone does not need it)."""
+        if self._raw is None:
+            if self._raw_path is None:
+                raise ValueError("this step needs a raw-header DB (raw_db=...)")
+            self._raw = RawHeaderStore(self._raw_path)
+        return self._raw
+
+    def backend(self, source: SourceConfig) -> Backend:
+        return self.plugins.backend(source)
+
+    # -- pipeline ---------------------------------------------------------------------------
+
+    def scan(self, source: SourceConfig) -> ScanStats:
+        return Scanner(self.catalog, self.profiles).scan(self.backend(source))
+
+    def completeness(self, source: SourceConfig) -> list[str]:
+        return self.catalog.completeness(source.id, self.profiles)
+
+    def extract(self, source: SourceConfig, *, limit: int | None = None, force: bool = False,
+                only_profiled: bool = False, progress: Progress | None = None) -> ExtractStats:
+        ex = Extractor(self.catalog, self.raw, self.plugins.readers)
+        return ex.run(self.backend(source), limit=limit, force=force,
+                      only_profiled=only_profiled, progress=progress)
+
+    def discover(self, profile: str | None = None, source_id: str | None = None,
+                 store: bool = True) -> dict[str, Registry]:
+        """Registry per profile; stored in the catalog's attribute table unless store=False."""
+        version = "+".join(r.version for r in self.plugins.readers)
+        regs = Discoverer(self.catalog, self.raw, version).run(profile, source_id)
+        if store:
+            for reg in regs.values():
+                self.catalog.store_registry(reg)
+        return regs
+
+    def write_discovery(self, reg: Registry, out_dir: Path | str) -> tuple[Path, Path]:
+        """Write <profile>.registry.yml and <profile>.draft.yml; returns both paths."""
+        out = Path(out_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        prof = self.profiles.get(reg.profile)
+        reg_path, draft_path = out / f"{reg.profile}.registry.yml", out / f"{reg.profile}.draft.yml"
+        reg_path.write_text(reg.to_yaml())
+        draft_path.write_text(reg.draft(prof.extends if prof else None).render())
+        return reg_path, draft_path
+
+    # -- lifecycle --------------------------------------------------------------------------
+
+    def close(self) -> None:
+        self.catalog.close()
+        if self._raw is not None:
+            self._raw.close()
+
+    def __enter__(self) -> LabCatalog:
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.catalog.commit()
+        if self._raw is not None:
+            self._raw.commit()
+        self.close()

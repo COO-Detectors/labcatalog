@@ -7,15 +7,38 @@ Metadata catalog for lab detector test data. FITS first, storage- and instrument
 - `sources.example.yml`: deployment-level. Where files live (posix, annex, later s3) and how they are identified.
 - `profiles/*.yml`: how to interpret files (filename patterns, grouping, sidecars). Profiles compose with `extends`
   and only ever see repo-relative paths.
-- `src/labcatalog/identity.py`: `content_id = "sha256:<hex>"`, annex key parsing.
-- `src/labcatalog/backends/`: `Backend` interface (`enumerate`, `content_id`, `open`) with posix and annex.
-- `src/labcatalog/schema.sql`: `file_content` (one row per hash), `file_path`, `location`, `exposure`.
-- `src/labcatalog/scan.py`, `cli.py`: bind a source to profiles and write rows.
-- `src/labcatalog/extract.py`: headers-only extraction of every card of every HDU into a separate
-  raw-header DB (`raw_schema.sql`), keyed by content_id; hashes content that has no ID yet.
-- `src/labcatalog/discover.py`: attribute registry per profile and HDU scope (type, unit guess,
-  presence, cardinality, min/max, constant/per_run/per_file/per_hdu, duplicates, aliases, relations to
-  filename fields) and a commented draft profile for human review.
+
+Package `src/labcatalog/`:
+
+| module | classes | role |
+|---|---|---|
+| `app.py` | `LabCatalog` | the entry point: profiles, plugins and both DBs; runs scan -> extract -> discover |
+| `config.py` | `SourceConfig`, `Profile`, `ProfileSet` | typed config loaded from YAML (`extends` resolved) |
+| `store.py` | `Catalog`, `RawHeaderStore` | the catalog DB (`schema.sql`) and raw-header DB (`raw_schema.sql`); all SQL lives here |
+| `model.py` | `Card`, `Hdu`, `PathRow`, `FileRecord` | plain value types passed between stages |
+| `backends/` | `Backend`, `PosixBackend`, `AnnexBackend` | `enumerate`, `content_id`, `open` per storage type |
+| `scan.py` | `Scanner`, `ScanStats` | bind a source's files to profiles; paths, content IDs, locations |
+| `extract/` | `HeaderReader`, `FitsHeaderReader`, `Extractor` | every card of every header unit into the raw DB; hashes content with no ID yet |
+| `discover/` | `Discoverer`, `KeywordStats`, `ScopeStats`, `Registry`, `ProfileDraft` | attribute registry per profile and HDU scope, and a commented draft profile |
+| `plugins.py` | `PluginRegistry`, `Plugin` | backends, header readers and named functions, from the core and from entry-point plugins |
+| `identity.py` | (functions) | `content_id = "sha256:<hex>"`, annex key parsing |
+
+From Python:
+
+```python
+from labcatalog import LabCatalog, ProfileSet, SourceConfig
+
+src = SourceConfig.zero_config("/data/run")            # or SourceConfig.load_file("sources.yml")
+with LabCatalog("catalog.db", "raw.db", ProfileSet.load("profiles")) as lc:
+    lc.scan(src)
+    lc.extract(src)
+    for reg in lc.discover().values():
+        print("\n".join(reg.summary()))
+```
+
+Instrument plugins are separate packages exposing a `Plugin` (`name`, `version`, `register(registry)`)
+under the entry-point group `labcatalog.plugins`; they can add backends, header readers and named
+functions. The core never imports them by name.
 
 ## Try it
 

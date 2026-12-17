@@ -1,13 +1,12 @@
 import hashlib
-import json
 import os
 from pathlib import Path
 
 import pytest
 
+from labcatalog import LabCatalog, ProfileSet, SourceConfig
+from labcatalog.config import Profile
 from labcatalog.identity import parse_annex_key
-from labcatalog.profiles import load_profiles, parse_filename
-from labcatalog.scan import completeness, open_db, scan_source
 
 PROFILES = Path(__file__).parent.parent / "profiles"
 TS = "2026-10-07T200912.224"
@@ -27,20 +26,33 @@ def make_dtu(root: Path, slots=range(1, 9), levels=(0.0, 0.5), skip=None):
     (root / "metadata.yml").write_text("a: 1\n")
 
 
+def lab(profiles=True) -> LabCatalog:
+    return LabCatalog(":memory:", profiles=ProfileSet.load(PROFILES if profiles else None))
+
+
+def posix(root, id="lab", **identity) -> SourceConfig:
+    return SourceConfig(id=id, type="posix", root=Path(root), identity=identity)
+
+
+def count(lc, table) -> int:
+    return lc.catalog.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+
 def test_parse_filenames():
-    profs = load_profiles(PROFILES)
-    p = profs["dtu_ptc_v0"]
-    flat = parse_filename(p, f"DTU_DT-SCI_3_flat_1.030_1_{TS}.fits")
+    p = ProfileSet.load(PROFILES)["dtu_ptc_v0"]
+    flat = p.parse_filename(f"DTU_DT-SCI_3_flat_1.030_1_{TS}.fits")
     assert flat["slot"] == 3 and flat["level"] == 1.03 and flat["rep"] == 1
     assert flat["imtype"] == "flat"
-    bias = parse_filename(p, f"sub/DTU_DT-SCI_7_bias_4_{TS}.fits")
+    bias = p.parse_filename(f"sub/DTU_DT-SCI_7_bias_4_{TS}.fits")
     assert bias["imtype"] == "bias" and "level" not in bias
-    assert parse_filename(p, "metadata.yml") is None
+    assert p.parse_filename("metadata.yml") is None
 
 
 def test_extends_merges():
-    profs = load_profiles(PROFILES)
-    assert "fields" in profs["dtu_ptc_v0"]  # inherited from archon_base
+    p = ProfileSet.load(PROFILES)["dtu_ptc_v0"]
+    assert "fields" in p.config  # inherited from archon_base
+    assert p.extends == "archon_base"
+    assert p.complete_by == "slot"
 
 
 def test_annex_key_parsing():
@@ -54,54 +66,63 @@ def test_annex_key_parsing():
 def test_posix_scan_and_hashing(tmp_path):
     root = tmp_path / "dtu"
     make_dtu(root)
-    profs = load_profiles(PROFILES)
-    db = open_db(":memory:")
-    cfg = {"id": "lab", "type": "posix", "root": str(root),
-           "identity": {"strategy": "compute", "pending_ok": False}}
-    st = scan_source(cfg, profs, db)
-    assert st["files"] == 8 * (2 + 4) + 1
-    assert st["unmatched"] == 1  # metadata.yml has no filename pattern
-    assert st["pending_hash"] == 0
-    cid = db.execute("SELECT content_id FROM file_path WHERE rel_path LIKE '%_1_bias_0_%'").fetchone()[0]
+    lc = lab()
+    src = posix(root, strategy="compute", pending_ok=False)
+    st = lc.scan(src)
+    assert st.files == 8 * (2 + 4) + 1
+    assert st.unmatched == 1  # metadata.yml has no filename pattern
+    assert st.pending_hash == 0
+    cid = lc.catalog.db.execute(
+        "SELECT content_id FROM file_path WHERE rel_path LIKE '%_1_bias_0_%'").fetchone()[0]
     assert cid == "sha256:" + hashlib.sha256(b"b10").hexdigest()
-    assert completeness(db, "lab", profs) == []
+    assert lc.completeness(src) == []
 
 
 def test_pending_hash(tmp_path):
     root = tmp_path / "dtu"
     make_dtu(root, slots=[1])
-    db = open_db(":memory:")
-    cfg = {"id": "lab", "type": "posix", "root": str(root),
-           "identity": {"pending_ok": True}}
-    st = scan_source(cfg, load_profiles(PROFILES), db)
-    assert st["pending_hash"] == st["files"]
-    assert db.execute("SELECT COUNT(*) FROM file_content").fetchone()[0] == 0
+    lc = lab()
+    st = lc.scan(posix(root, pending_ok=True))
+    assert st.pending_hash == st.files
+    assert count(lc, "file_content") == 0
 
 
 def test_completeness_flags_missing_file(tmp_path):
     root = tmp_path / "dtu"
     make_dtu(root, skip=(5, f"DTU_DT-SCI_5_flat_0.500_1_{TS}.fits"))
-    db = open_db(":memory:")
-    cfg = {"id": "lab", "type": "posix", "root": str(root), "identity": {"pending_ok": False}}
-    profs = load_profiles(PROFILES)
-    scan_source(cfg, profs, db)
-    assert completeness(db, "lab", profs) == ["dtu_ptc_v0: slot 5: 5 files (expected 6)"]
-    assert completeness(db, "lab", {}) == []  # no profile, no instrument assumptions
+    lc = lab()
+    src = posix(root, pending_ok=False)
+    lc.scan(src)
+    assert lc.completeness(src) == ["dtu_ptc_v0: slot 5: 5 files (expected 6)"]
+    # no profile, no instrument assumptions
+    assert lc.catalog.completeness(src.id, ProfileSet()) == []
 
 
 def test_same_content_two_sources_share_id(tmp_path):
     """Migration: identical bytes at two sources give one file_content row, two locations."""
     a, b = tmp_path / "a", tmp_path / "b"
     make_dtu(a, slots=[1]); make_dtu(b, slots=[1])
-    db = open_db(":memory:")
-    profs = load_profiles(PROFILES)
+    lc = lab()
     for sid, r in (("a", a), ("b", b)):
-        scan_source({"id": sid, "type": "posix", "root": str(r),
-                     "identity": {"pending_ok": False}}, profs, db)
-    n_content = db.execute("SELECT COUNT(*) FROM file_content").fetchone()[0]
-    n_paths = db.execute("SELECT COUNT(*) FROM file_path").fetchone()[0]
-    n_loc = db.execute("SELECT COUNT(*) FROM location").fetchone()[0]
+        lc.scan(posix(r, id=sid, pending_ok=False))
+    n_content, n_paths, n_loc = (count(lc, t) for t in ("file_content", "file_path", "location"))
     assert n_paths == 2 * n_content and n_loc == n_paths
+
+
+def test_overlapping_profiles_are_reported(tmp_path):
+    root = tmp_path / "dtu"
+    make_dtu(root, slots=[1], levels=())
+    a = Profile.from_dict({"profile": "a", "match": {"rel_path_regex": "bias"}})
+    b = Profile.from_dict({"profile": "b", "match": {"rel_path_regex": "DTU"}})
+    lc = LabCatalog(":memory:", profiles=ProfileSet({"a": a, "b": b}))
+    st = lc.scan(posix(root, pending_ok=True))
+    assert len(st.overlaps) == 2 and st.overlaps[0][1] == ["a", "b"]
+    assert st.matched == 0  # never silently resolved
+
+
+def test_unknown_source_type():
+    with pytest.raises(ValueError, match="unknown source type"):
+        lab().backend(SourceConfig(id="x", type="s3", root=Path(".")))
 
 
 def test_annex_symlinks(tmp_path):
@@ -120,11 +141,10 @@ def test_annex_symlinks(tmp_path):
     missing = repo / f"DTU_DT-SCI_2_bias_0_{TS}.fits"
     os.symlink(repo / ".git" / "annex" / "objects" / "yy" / f"SHA256E-s9--{h2}.fits", missing)
 
-    db = open_db(":memory:")
-    cfg = {"id": "nas", "type": "annex", "root": str(repo), "identity": {"pending_ok": True}}
-    st = scan_source(cfg, load_profiles(PROFILES), db)
-    assert st["files"] == 2 and st["pending_hash"] == 0  # IDs come from keys, no hashing
-    ids = {r[0] for r in db.execute("SELECT content_id FROM file_path")}
+    lc = lab()
+    st = lc.scan(SourceConfig(id="nas", type="annex", root=repo, identity={"pending_ok": True}))
+    assert st.files == 2 and st.pending_hash == 0  # IDs come from keys, no hashing
+    ids = {r[0] for r in lc.catalog.db.execute("SELECT content_id FROM file_path")}
     assert ids == {f"sha256:{h}", f"sha256:{h2}"}
     # same bytes hashed by the posix backend match the annex-derived ID
     assert f"sha256:{hashlib.sha256(b'payload').hexdigest()}" in ids

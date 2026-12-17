@@ -11,9 +11,10 @@ from .base import Backend, Entry
 class PosixBackend(Backend):
     """Plain directory tree. Hashes are computed; (size, mtime) is only a cache hint."""
 
-    def __init__(self, cfg: dict):
-        super().__init__(cfg)
-        self.root = Path(cfg["root"])
+    type = "posix"
+
+    def __init__(self, source):
+        super().__init__(source)
         self._cache: dict[str, tuple[int, float, str]] = {}  # rel -> (size, mtime, id)
 
     def enumerate(self) -> Iterator[Entry]:

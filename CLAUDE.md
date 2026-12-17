@@ -98,6 +98,11 @@ is per run (-30 in 20261007-200849, -50 in 20261008-031855).
 Built: config formats, posix + annex backends, identity, schema, `labcatalog scan` (filename parsing,
 completeness check by a profile-declared field (`grouping.complete_by`), overlap report), header extraction into a raw-header DB (`extract`), and
 discovery (`discover`: registry in the `attribute` table + `<profile>.registry.yml`/`.draft.yml`).
+Code is class-based (see README layout table): `LabCatalog` (app.py) is the entry point and the CLI
+only parses and prints; config/storage/stages are classes (`SourceConfig`, `ProfileSet`, `Catalog`,
+`RawHeaderStore`, `Scanner`, `Extractor` with pluggable `HeaderReader`s, `Discoverer` -> `Registry`);
+backends, readers and named functions come from `PluginRegistry` (entry points `labcatalog.plugins`).
+Stateless value helpers (discover/values.py, identity.py) stay plain functions.
 Tests: `pytest` (synthetic DTU-shaped FITS; the POSIX symlink test skips on Windows without privilege).
 
 Learned from real DTU data (D:/testdata/DTU_dettest2, a datalad/git-annex repo):

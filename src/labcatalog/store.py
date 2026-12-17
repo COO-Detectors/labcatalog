@@ -1,0 +1,215 @@
+"""The two SQLite databases. All SQL lives here; pipeline stages call methods.
+
+- Catalog: paths, content, locations, discovered attributes (schema.sql).
+- RawHeaderStore: every header card of every HDU, keyed by content_id (raw_schema.sql). Kept in a
+  separate file because it is large and only discovery and re-extraction read it.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Iterable, Iterator
+from datetime import datetime, timezone
+from importlib import resources
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from .model import UNPROFILED, Card, FileRecord, Hdu, PathRow
+
+if TYPE_CHECKING:
+    from .config import ProfileSet
+    from .discover.registry import Registry
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _schema(name: str) -> str:
+    return resources.files("labcatalog").joinpath(name).read_text()
+
+
+class _Store:
+    SCHEMA = ""
+    WAL = False
+
+    def __init__(self, path: str | Path):
+        self.path = path
+        self.db = sqlite3.connect(path)
+        if self.WAL:
+            self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.executescript(_schema(self.SCHEMA))
+
+    def commit(self) -> None:
+        self.db.commit()
+
+    def close(self) -> None:
+        self.db.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.commit()
+        self.close()
+
+
+class Catalog(_Store):
+    SCHEMA = "schema.sql"
+
+    # -- paths and content ------------------------------------------------------------------
+
+    def upsert_path(self, source_id: str, rel_path: str, content_id: str | None,
+                    size: int | None, mtime: float | None, profile: str | None,
+                    fields: dict | None, status: str) -> None:
+        self.db.execute(
+            "INSERT INTO file_path(source_id, rel_path, content_id, size, mtime, profile, fields_json, status) "
+            "VALUES (?,?,?,?,?,?,?,?) "
+            # Keep a hash filled in later (extract/hasher) while (size, mtime) is unchanged.
+            "ON CONFLICT(source_id, rel_path) DO UPDATE SET "
+            "content_id=CASE WHEN excluded.content_id IS NOT NULL THEN excluded.content_id "
+            "  WHEN file_path.size IS excluded.size AND file_path.mtime IS excluded.mtime "
+            "  THEN file_path.content_id END, "
+            "status=CASE WHEN excluded.status='pending_hash' AND file_path.content_id IS NOT NULL "
+            "  AND file_path.size IS excluded.size AND file_path.mtime IS excluded.mtime "
+            "  THEN 'indexed' ELSE excluded.status END, "
+            "size=excluded.size, mtime=excluded.mtime, profile=excluded.profile, "
+            "fields_json=excluded.fields_json",
+            (source_id, rel_path, content_id, size, mtime, profile,
+             json.dumps(fields) if fields else None, status),
+        )
+
+    def record_content(self, source_id: str, rel_path: str, content_id: str,
+                       size: int | None, profile: str | None) -> None:
+        """Attach a known content_id to a path: content row, location, and the path row itself."""
+        self.db.execute(
+            "INSERT INTO file_content(content_id, size, profile) VALUES (?,?,?) "
+            "ON CONFLICT(content_id) DO NOTHING",
+            (content_id, size, profile),
+        )
+        self.db.execute(
+            "INSERT INTO location(content_id, source_id, uri) VALUES (?,?,?) "
+            "ON CONFLICT(content_id, source_id) DO UPDATE SET uri=excluded.uri",
+            (content_id, source_id, rel_path),
+        )
+        self.db.execute(
+            "UPDATE file_path SET content_id=?, status=CASE WHEN status='pending_hash' THEN 'indexed' "
+            "ELSE status END WHERE source_id=? AND rel_path=?",
+            (content_id, source_id, rel_path),
+        )
+
+    def mark_extracted(self, content_id: str) -> None:
+        self.db.execute("UPDATE file_content SET extracted_at=? WHERE content_id=?",
+                        (_now(), content_id))
+
+    def paths(self, source_id: str, only_profiled: bool = False) -> list[PathRow]:
+        q = "SELECT rel_path, content_id, size, mtime, profile FROM file_path WHERE source_id=?"
+        if only_profiled:
+            q += " AND profile IS NOT NULL"
+        return [PathRow(*r) for r in self.db.execute(q + " ORDER BY rel_path", (source_id,))]
+
+    def files(self, profile: str | None = None, source_id: str | None = None,
+              only: set[str] | None = None) -> list[FileRecord]:
+        """One record per distinct (profile, content). profile=UNPROFILED: unmatched files only.
+        only: keep content_ids in this set (e.g. successfully extracted)."""
+        q = ("SELECT source_id, rel_path, content_id, profile, fields_json FROM file_path "
+             "WHERE content_id IS NOT NULL")
+        args: list[Any] = []
+        if profile == UNPROFILED:
+            q += " AND profile IS NULL"
+        elif profile:
+            q += " AND profile=?"; args.append(profile)
+        if source_id:
+            q += " AND source_id=?"; args.append(source_id)
+        seen, out = set(), []
+        for sid, rel, cid, prof, fj in self.db.execute(q + " ORDER BY source_id, rel_path", args):
+            if (only is not None and cid not in only) or (prof, cid) in seen:
+                continue
+            seen.add((prof, cid))
+            fields = {k: v for k, v in json.loads(fj).items() if not k.startswith("_")} if fj else {}
+            out.append(FileRecord(cid, rel, sid, prof or UNPROFILED, fields))
+        return out
+
+    # -- checks -----------------------------------------------------------------------------
+
+    def completeness(self, source_id: str, profiles: ProfileSet) -> list[str]:
+        """For each profile declaring `grouping.complete_by: <filename field>` (e.g. one value per
+        detector), report values whose file counts differ from the most common count."""
+        out = []
+        for name, prof in profiles.items():
+            fld = prof.complete_by
+            if not fld:
+                continue
+            rows = self.db.execute(
+                "SELECT json_extract(fields_json, '$.' || ?) v, COUNT(*) FROM file_path "
+                "WHERE source_id=? AND profile=? AND fields_json IS NOT NULL GROUP BY v",
+                (fld, source_id, name),
+            ).fetchall()
+            if not rows:
+                continue
+            counts = [c for _, c in rows]
+            mode = max(set(counts), key=counts.count)
+            out += [f"{name}: {fld} {v}: {c} files (expected {mode})" for v, c in rows if c != mode]
+        return out
+
+    # -- discovery --------------------------------------------------------------------------
+
+    def store_registry(self, reg: Registry) -> None:
+        self.db.execute("DELETE FROM attribute WHERE profile=?", (reg.profile,))
+        for scope, sr in reg.scopes.items():
+            for kw, e in sr["keywords"].items():
+                self.db.execute(
+                    "INSERT INTO attribute(profile, scope, keyword, type, unit_guess, presence, "
+                    "cardinality, vmin, vmax, varies, info_json, discovered_at) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (reg.profile, scope, kw, e["type"], e.get("unit_guess"), e["presence"],
+                     e["cardinality"] if isinstance(e["cardinality"], int) else None,
+                     _s(e.get("min")), _s(e.get("max")), e["varies"],
+                     json.dumps(e, default=str), reg.generated))
+        self.db.commit()
+
+
+def _s(v):
+    return None if v is None else str(v)
+
+
+class RawHeaderStore(_Store):
+    SCHEMA = "raw_schema.sql"
+    WAL = True
+
+    def extracted(self, extractors: Iterable[str] | None = None) -> set[str]:
+        """content_ids extracted without error (by one of these extractor versions, if given)."""
+        q = "SELECT content_id, extractor FROM extraction WHERE error IS NULL"
+        keep = set(extractors) if extractors is not None else None
+        return {cid for cid, ex in self.db.execute(q) if keep is None or ex in keep}
+
+    def store(self, content_id: str, hdus: list[Hdu] | None, extractor: str,
+              error: str | None = None) -> None:
+        self.db.execute("DELETE FROM hdu WHERE content_id=?", (content_id,))
+        for h in hdus or []:
+            self.db.execute(
+                "INSERT INTO hdu(content_id, hdu_index, kind, extname, extver, n_cards, cards_json) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (content_id, h.index, h.kind, h.extname, h.extver, len(h.cards),
+                 json.dumps(h.cards, separators=(",", ":"))),
+            )
+        self.db.execute(
+            "INSERT INTO extraction(content_id, extracted_at, extractor, n_hdus, error) VALUES (?,?,?,?,?) "
+            "ON CONFLICT(content_id) DO UPDATE SET extracted_at=excluded.extracted_at, "
+            "extractor=excluded.extractor, n_hdus=excluded.n_hdus, error=excluded.error",
+            (content_id, _now(), extractor, len(hdus or []), error),
+        )
+
+    def hdus(self, content_ids: list[str]) -> Iterator[tuple[str, Hdu]]:
+        """(content_id, Hdu) for the given contents, in content_id then HDU order."""
+        for i in range(0, len(content_ids), 500):
+            batch = content_ids[i:i + 500]
+            q = ("SELECT content_id, hdu_index, kind, extname, extver, cards_json FROM hdu "
+                 f"WHERE content_id IN ({','.join('?' * len(batch))}) ORDER BY content_id, hdu_index")
+            for cid, idx, kind, extname, extver, cj in self.db.execute(q, batch):
+                yield cid, Hdu(idx, kind, extname, extver, [Card(*c) for c in json.loads(cj)])
+
+    def errors(self, limit: int = 5) -> list[tuple[str, str]]:
+        return self.db.execute(
+            "SELECT content_id, error FROM extraction WHERE error IS NOT NULL LIMIT ?",
+            (limit,)).fetchall()

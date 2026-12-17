@@ -1,4 +1,8 @@
 import hashlib
+import io
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -8,10 +12,11 @@ import yaml
 fits = pytest.importorskip("astropy.io.fits")
 pytestmark = pytest.mark.filterwarnings("ignore::astropy.io.fits.verify.VerifyWarning")
 
-from labcatalog.discover import discover, draft_profile, store_registry  # noqa: E402
-from labcatalog.extract import extract_source, open_raw_db, read_headers  # noqa: E402
-from labcatalog.profiles import load_profiles  # noqa: E402
-from labcatalog.scan import open_db, scan_source  # noqa: E402
+from labcatalog import LabCatalog, PluginRegistry, ProfileSet, SourceConfig  # noqa: E402
+from labcatalog.backends.annex import AnnexBackend  # noqa: E402
+from labcatalog.discover import Registry  # noqa: E402
+from labcatalog.extract import FitsHeaderReader  # noqa: E402
+from labcatalog.model import UNPROFILED  # noqa: E402
 
 PROFILES = Path(__file__).parent.parent / "profiles"
 TS = "2026-10-07T200912.224"
@@ -20,8 +25,6 @@ SERIALS = {1: "22452-03-03", 2: "22452-04-01", 3: "22452-05-07"}
 
 def fits_bytes(primary: list[tuple], amps=("AMPE", "AMPF"), seed=0) -> bytes:
     """DTU-shaped file: primary header + per-amp (compressed) image + bias table per amp."""
-    import io
-
     ph = fits.Header()
     for kw, v in primary:  # Header.append keeps duplicates, as the real files have them
         ph.append((kw, v))
@@ -63,59 +66,64 @@ def make_tree(root: Path, slots=(1, 2, 3), levels=(0.5, 1.0, 1.5, 2.0)):
     (root / "metadata.yml").write_text("a: 1\n")
 
 
+def lab(tmp_path, profiles=True) -> LabCatalog:
+    return LabCatalog(":memory:", tmp_path / "raw.db",
+                      ProfileSet.load(PROFILES if profiles else None))
+
+
+def posix(root) -> SourceConfig:
+    return SourceConfig(id="lab", type="posix", root=Path(root), identity={"pending_ok": True})
+
+
 def test_read_headers_keeps_every_card(tmp_path):
     p = tmp_path / "x.fits"
     p.write_bytes(fits_bytes(dtu_primary(1, "flat", 1.0, 0, 3)))
+    reader = FitsHeaderReader()
     with open(p, "rb") as f:
-        hdus = read_headers(f)
-    assert [h["kind"] for h in hdus] == ["primary", "compimage", "bintable", "compimage", "bintable"]
-    assert [h["extname"] for h in hdus][:3] == ["PRIMARY", "AMPE", "ARCHON_BIASES"]
-    illum = [c for c in hdus[0]["cards"] if c[0] == "ILLUM"]
-    assert [(c[1], c[2]) for c in illum] == [("str", "False"), ("int", 0)]  # duplicates kept
-    seq = next(c for c in hdus[0]["cards"] if c[0] == "SEQNUM")
-    assert seq[2] == "3"  # FITS trailing padding stripped
-    assert any(c[0] == "TTYPE1" and c[2] == "label" for c in hdus[2]["cards"])
-
-
-def _run(root, tmp_path, cfg_extra=None):
-    db, raw = open_db(":memory:"), open_raw_db(tmp_path / "raw.db")
-    cfg = {"id": "lab", "type": "posix", "root": str(root), "identity": {"pending_ok": True}}
-    cfg.update(cfg_extra or {})
-    scan_source(cfg, load_profiles(PROFILES), db)
-    st = extract_source(cfg, db, raw)
-    return db, raw, st
+        assert reader.can_read(f)
+        hdus = reader.read(f)
+    assert [h.kind for h in hdus] == ["primary", "compimage", "bintable", "compimage", "bintable"]
+    assert [h.extname for h in hdus][:3] == ["PRIMARY", "AMPE", "ARCHON_BIASES"]
+    illum = [c for c in hdus[0].cards if c.keyword == "ILLUM"]
+    assert [(c.vtype, c.value) for c in illum] == [("str", "False"), ("int", 0)]  # duplicates kept
+    seq = next(c for c in hdus[0].cards if c.keyword == "SEQNUM")
+    assert seq.value == "3"  # FITS trailing padding stripped
+    assert any(c.keyword == "TTYPE1" and c.value == "label" for c in hdus[2].cards)
 
 
 def test_extract_fills_hashes_and_is_incremental(tmp_path):
     root = tmp_path / "dtu"
     make_tree(root, slots=(1,), levels=(1.0,))
-    db, raw, st = _run(root, tmp_path)
-    assert st["extracted"] == 4 and st["not_fits"] == 1 and st["hashed"] == 4
+    lc, src = lab(tmp_path), posix(root)
+    lc.scan(src)
+    st = lc.extract(src)
+    assert (st.extracted, st.unsupported, st.hashed) == (4, 1, 4)
     p = root / f"DTU_DT-SCI_1_bias_0_{TS}.fits"
     cid = "sha256:" + hashlib.sha256(p.read_bytes()).hexdigest()
-    row = db.execute("SELECT content_id, status FROM file_path WHERE rel_path=?", (p.name,)).fetchone()
-    assert row == (cid, "indexed")
-    assert raw.execute("SELECT n_hdus FROM extraction WHERE content_id=?", (cid,)).fetchone() == (5,)
+    q = "SELECT content_id, status FROM file_path WHERE rel_path=?"
+    assert lc.catalog.db.execute(q, (p.name,)).fetchone() == (cid, "indexed")
+    assert lc.raw.db.execute("SELECT n_hdus FROM extraction WHERE content_id=?",
+                             (cid,)).fetchone() == (5,)
     # rescan keeps the hash (size/mtime unchanged); re-extract skips everything
-    cfg = {"id": "lab", "type": "posix", "root": str(root), "identity": {"pending_ok": True}}
-    scan_source(cfg, load_profiles(PROFILES), db)
-    assert db.execute("SELECT content_id FROM file_path WHERE rel_path=?", (p.name,)).fetchone()[0] == cid
-    st2 = extract_source(cfg, db, raw)
-    assert st2["extracted"] == 0 and st2["skipped_done"] == 4
+    lc.scan(src)
+    assert lc.catalog.db.execute(q, (p.name,)).fetchone()[0] == cid
+    st2 = lc.extract(src)
+    assert st2.extracted == 0 and st2.skipped_done == 4
 
 
 def test_discovery_on_dtu_shaped_files(tmp_path):
     root = tmp_path / "dtu"
     make_tree(root)
-    db, raw, st = _run(root, tmp_path)
-    assert st["extracted"] == 3 * (2 + 4 * 2)
-    regs = discover(db, raw)
+    lc, src = lab(tmp_path), posix(root)
+    lc.scan(src)
+    assert lc.extract(src).extracted == 3 * (2 + 4 * 2)
+    regs = lc.discover()
     assert set(regs) == {"dtu_ptc_v0"}
     reg = regs["dtu_ptc_v0"]
-    assert reg["files"] == 30 and reg["runs"] == 1
-    assert set(reg["scopes"]) == {"primary", "AMPE|AMPF", "ARCHON_BIASES"}
+    assert reg.files == 30 and reg.runs == 1 and reg.extractor == "headers-1"
+    assert set(reg.scopes) == {"primary", "AMPE|AMPF", "ARCHON_BIASES"}
 
-    p = reg["scopes"]["primary"]["keywords"]
+    p = reg.scopes["primary"]["keywords"]
     assert p["LAMPLVL"]["filename_relations"]["level"] == "equals"
     assert p["CCD_SERN"]["filename_relations"]["slot"] == "one_to_one"
     assert p["DTU_POS"]["filename_relations"]["slot"] == "equals"
@@ -129,16 +137,18 @@ def test_discovery_on_dtu_shaped_files(tmp_path):
     assert p["ILLUM"]["varies"] == "constant"
     assert p["T_DET_1"]["varies"] == "per_file" and p["T_DET_1"]["type"] == "float"
 
-    amp = reg["scopes"]["AMPE|AMPF"]
+    amp = reg.scopes["AMPE|AMPF"]
     assert amp["hdus"] == 60 and amp["shapes"] == {"6x4": 60}
     assert amp["keywords"]["TAPCHAN"]["varies"] == "per_hdu"
     assert amp["keywords"]["TAPGAIN"]["varies"] == "constant"
-    assert reg["scopes"]["ARCHON_BIASES"]["columns"][0]["names"] == ["label", "Vset"]
+    assert reg.scopes["ARCHON_BIASES"]["columns"][0]["names"] == ["label", "Vset"]
 
-    store_registry(db, reg)
-    assert db.execute("SELECT varies FROM attribute WHERE keyword='TAPCHAN'").fetchone() == ("per_hdu",)
+    # discover() stored the registry in the attribute table
+    assert lc.catalog.db.execute(
+        "SELECT varies FROM attribute WHERE keyword='TAPCHAN'").fetchone() == ("per_hdu",)
+    assert Registry.from_dict(yaml.safe_load(reg.to_yaml())) == reg
 
-    draft = yaml.safe_load(draft_profile(reg, "archon_base"))
+    draft = yaml.safe_load(reg.draft("archon_base").render())
     assert draft["extends"] == "archon_base"
     assert draft["fields"]["lamplvl"] == {"scope": "primary", "keyword": "LAMPLVL", "type": "float",
                                           "level": "file"}
@@ -147,17 +157,20 @@ def test_discovery_on_dtu_shaped_files(tmp_path):
     assert draft["constants"]["AMPE|AMPF"]["TAPGAIN"] == 1.0
     assert draft["fields"]["dtu_pos"]["keyword"] == "DTU_POS"
 
+    # written drafts carry the profile's own `extends`
+    _, draft_path = lc.write_discovery(reg, tmp_path / "out")
+    assert yaml.safe_load(draft_path.read_text())["extends"] == "archon_base"
+
 
 def test_zero_config_without_profiles(tmp_path):
     root = tmp_path / "dtu"
     make_tree(root, slots=(1, 2), levels=(1.0,))
-    db, raw = open_db(":memory:"), open_raw_db(tmp_path / "raw.db")
-    cfg = {"id": "lab", "type": "posix", "root": str(root), "identity": {"pending_ok": True}}
-    scan_source(cfg, {}, db)
-    assert extract_source(cfg, db, raw)["extracted"] == 8
-    reg = discover(db, raw)["_unprofiled"]
-    assert reg["files"] == 8 and reg["filename_fields"] == []
-    assert reg["scopes"]["primary"]["keywords"]["CCD_SERN"]["cardinality"] == 2
+    lc, src = lab(tmp_path, profiles=False), posix(root)
+    lc.scan(src)
+    assert lc.extract(src).extracted == 8
+    reg = lc.discover()[UNPROFILED]
+    assert reg.files == 8 and reg.filename_fields == []
+    assert reg.scopes["primary"]["keywords"]["CCD_SERN"]["cardinality"] == 2
 
 
 def _annex_repo(tmp_path, content: bytes, present: bool):
@@ -181,31 +194,29 @@ def _annex_repo(tmp_path, content: bytes, present: bool):
 def test_annex_link_text_pointers(tmp_path, present):
     content = fits_bytes(dtu_primary(1, "flat", 1.0, 0, 3))
     repo, key = _annex_repo(tmp_path, content, present)
-    db, raw = open_db(":memory:"), open_raw_db(tmp_path / "raw.db")
-    cfg = {"id": "nas", "type": "annex", "root": str(repo),
-           "identity": {"pending_ok": True, "on_other_backend": "compute"}}
-    st = scan_source(cfg, load_profiles(PROFILES), db)
-    assert st["matched"] == 1
+    lc = lab(tmp_path)
+    src = SourceConfig(id="nas", type="annex", root=repo,
+                       identity={"pending_ok": True, "on_other_backend": "compute"})
+    assert lc.scan(src).matched == 1
     rel = f"PTC/SCI/20261007-200849/DTU_DT-SCI_1_flat_1.000_0_{TS}.fits"
-    size, cid = db.execute("SELECT size, content_id FROM file_path WHERE rel_path=?", (rel,)).fetchone()
+    size, cid = lc.catalog.db.execute(
+        "SELECT size, content_id FROM file_path WHERE rel_path=?", (rel,)).fetchone()
     assert size == len(content)  # from the key, not the 100-byte pointer
     want = "sha256:" + hashlib.sha256(content).hexdigest()
     assert cid == (want if present else None)  # never the hash of the link text
 
-    ex = extract_source(cfg, db, raw)
+    ex = lc.extract(src)
     if present:
-        assert ex["extracted"] == 1
-        assert raw.execute("SELECT kind FROM hdu WHERE content_id=? AND hdu_index=1",
-                           (want,)).fetchone() == ("compimage",)
+        assert ex.extracted == 1
+        assert lc.raw.db.execute("SELECT kind FROM hdu WHERE content_id=? AND hdu_index=1",
+                                 (want,)).fetchone() == ("compimage",)
     else:
-        assert ex["absent"] == 1 and ex["extracted"] == 0
+        assert ex.absent == 1 and ex.extracted == 0
 
 
 def test_compressed_and_plain_amps_share_a_scope(tmp_path):
     """Same amplifier HDU written tile-compressed in one file and plain in another (opmd does
     both): one scope, not two scopes whose identical names overwrite each other."""
-    import io
-
     root = tmp_path / "mixed"
     root.mkdir()
     for i, comp in enumerate((True, False)):
@@ -218,18 +229,16 @@ def test_compressed_and_plain_amps_share_a_scope(tmp_path):
         buf = io.BytesIO()
         fits.HDUList([fits.PrimaryHDU(), *amps]).writeto(buf)
         (root / f"f{i}.fits").write_bytes(buf.getvalue())
-    db, raw = open_db(":memory:"), open_raw_db(tmp_path / "raw.db")
-    cfg = {"id": "lab", "type": "posix", "root": str(root), "identity": {"pending_ok": True}}
-    scan_source(cfg, {}, db)
-    extract_source(cfg, db, raw)
-    scopes = discover(db, raw)["_unprofiled"]["scopes"]
+    lc, src = lab(tmp_path, profiles=False), posix(root)
+    lc.scan(src)
+    lc.extract(src)
+    scopes = lc.discover()[UNPROFILED].scopes
     sc = scopes["SEGMENT00|SEGMENT10"]  # astropy upper-cases EXTNAME
     assert (sc["hdus"], sc["files"], sc["kind"]) == (4, 2, "compimage+image")
     assert [s for s in scopes if s.startswith("SEGMENT")] == ["SEGMENT00|SEGMENT10"]
 
 
 def _git(repo, *args, input=None):
-    import subprocess
     return subprocess.run(["git", "-C", str(repo), *args], input=input, capture_output=True,
                           check=True).stdout
 
@@ -238,11 +247,8 @@ def test_annex_targets_from_git_index(tmp_path):
     """WSL symlinks cannot be read from Windows, so link targets come from the git index. Covers
     pointer text stored in symlink mode ('/annex/objects/<key>' plus newline) and locating the
     object by key, and ':' in names (stored on NTFS by WSL as U+F03A)."""
-    import shutil
     if shutil.which("git") is None:
         pytest.skip("git not installed")
-    from labcatalog.backends.annex import AnnexBackend
-
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q")
@@ -254,16 +260,62 @@ def test_annex_targets_from_git_index(tmp_path):
     rel = "run/reductions/PTC2018-08-10T10:08:21.fits"
     blob = _git(repo, "hash-object", "-w", "--stdin",
                 input=f"/annex/objects/{key}\n".encode()).decode().strip()
-    _git(repo, "-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo", f"120000,{blob},{rel}")
+    _git(repo, "-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo",
+         f"120000,{blob},{rel}")
 
-    b = AnnexBackend({"id": "r", "type": "annex", "root": str(repo), "identity": {}})
+    b = AnnexBackend(SourceConfig(id="r", type="annex", root=repo))
     assert b._git_links() == {rel: f"/annex/objects/{key}"}
     assert rel in b._tracked
     k, o = b._target(repo / "run" / "reductions" / "x.fits", b._git_links()[rel])
     assert k == key and o == obj
 
-    import os
     if os.name == "nt":  # WSL's on-disk spelling maps back to the git name, and vice versa
-        disk = repo / "run" / "reductions" / "PTC2018-08-10T10\uf03a08\uf03a21.fits"
+        disk = repo / "run" / "reductions" / "PTC2018-08-10T100821.fits"
         assert b._rel(disk) == rel
         assert b._disk(rel) == disk
+
+
+# -- plugins --------------------------------------------------------------------------------
+
+class _TxtReader(FitsHeaderReader):
+    """A toy reader for '#hdr KEY=VALUE' text files, standing in for a plugin's format."""
+    name, version = "toytxt", "toytxt-1"
+
+    def can_read(self, f):
+        ok = f.read(4) == b"#hdr"
+        f.seek(0)
+        return ok
+
+    def read(self, f):
+        from labcatalog.model import Card, Hdu
+        pairs = [tok.split("=", 1) for tok in f.read().decode().split()[1:]]
+        return [Hdu(0, "primary", "PRIMARY", None, [Card(k, "str", v, None) for k, v in pairs])]
+
+
+class _ToyPlugin:
+    name, version = "toy", "0.1"
+
+    def register(self, registry):
+        registry.add_reader(_TxtReader())
+        registry.add_function("toy.double", lambda x: 2 * x)
+
+
+def test_plugin_registry_adds_readers_and_functions(tmp_path):
+    reg = PluginRegistry.default(load_entry_points=False)
+    reg.add_plugin(_ToyPlugin())
+    assert reg.plugins == {"toy": "0.1"}
+    assert reg.function("toy.double")(21) == 42
+    with pytest.warns(UserWarning, match="no plugin provides"):
+        assert reg.function("missing.fn") is None
+    with pytest.raises(TypeError):
+        reg.add_plugin(object())
+
+    root = tmp_path / "txt"
+    root.mkdir()
+    (root / "a.hdr").write_text("#hdr GAIN=2.5 MODE=fast\n")
+    lc = LabCatalog(":memory:", tmp_path / "raw.db", plugins=reg)
+    src = posix(root)
+    lc.scan(src)
+    assert lc.extract(src).extracted == 1
+    kws = lc.discover()[UNPROFILED].scopes["primary"]["keywords"]
+    assert kws["GAIN"]["type"] == "float" and kws["GAIN"]["stored_as"] == "str"

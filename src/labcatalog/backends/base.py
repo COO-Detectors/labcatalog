@@ -3,7 +3,10 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import BinaryIO, Iterator
+from typing import TYPE_CHECKING, BinaryIO, Iterator
+
+if TYPE_CHECKING:
+    from ..config import SourceConfig
 
 
 @dataclass
@@ -16,14 +19,19 @@ class Entry:
 
 
 class Backend(ABC):
-    def __init__(self, cfg: dict):
-        self.cfg = cfg
-        self.id: str = cfg["id"]
-        self.identity: dict = cfg.get("identity", {})
+    """One source's files. Subclasses are registered by source `type` (see plugins.py)."""
+
+    type: str = ""
+
+    def __init__(self, source: SourceConfig):
+        self.source = source
+        self.id: str = source.id
+        self.root = source.root
+        self.identity: dict = source.identity
 
     @abstractmethod
     def enumerate(self) -> Iterator[Entry]:
-        """Yield every file in the source with repo-relative paths."""
+        """Yield every file in the source with repo-relative POSIX paths."""
 
     @abstractmethod
     def content_id(self, entry: Entry) -> str | None:

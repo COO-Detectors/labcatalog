@@ -37,9 +37,10 @@ class AnnexBackend(Backend):
     reading content. Other key types (MD5E, ...) are hashed on demand when the content is present
     and identity.on_other_backend == "compute"."""
 
-    def __init__(self, cfg: dict):
-        super().__init__(cfg)
-        self.root = Path(cfg["root"])
+    type = "annex"
+
+    def __init__(self, source):
+        super().__init__(source)
         self._links: dict[str, str] | None = None
         self._tracked: set[str] = set()
         self._objects: dict[str, Path] | None = None
