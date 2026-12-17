@@ -12,6 +12,7 @@ class Entry:
     size: int | None
     mtime: float | None
     content_present: bool = True
+    annex_key: str | None = None  # set for git-annex pointers
 
 
 class Backend(ABC):

@@ -36,39 +36,64 @@ def scan_source(source_cfg: dict, profiles: dict[str, dict], db: sqlite3.Connect
             stats["pending_hash"] += 1
         stats["matched" if status != "unmatched" else "unmatched"] += 1
 
-        if cid:
-            db.execute(
-                "INSERT INTO file_content(content_id, size, profile) VALUES (?,?,?) "
-                "ON CONFLICT(content_id) DO NOTHING",
-                (cid, entry.size, prof_name),
-            )
         db.execute(
             "INSERT INTO file_path(source_id, rel_path, content_id, size, mtime, profile, fields_json, status) "
             "VALUES (?,?,?,?,?,?,?,?) "
-            "ON CONFLICT(source_id, rel_path) DO UPDATE SET content_id=excluded.content_id, "
+            # Keep a hash filled in later (extract/hasher) while (size, mtime) is unchanged.
+            "ON CONFLICT(source_id, rel_path) DO UPDATE SET "
+            "content_id=CASE WHEN excluded.content_id IS NOT NULL THEN excluded.content_id "
+            "  WHEN file_path.size IS excluded.size AND file_path.mtime IS excluded.mtime "
+            "  THEN file_path.content_id END, "
+            "status=CASE WHEN excluded.status='pending_hash' AND file_path.content_id IS NOT NULL "
+            "  AND file_path.size IS excluded.size AND file_path.mtime IS excluded.mtime "
+            "  THEN 'indexed' ELSE excluded.status END, "
             "size=excluded.size, mtime=excluded.mtime, profile=excluded.profile, "
-            "fields_json=excluded.fields_json, status=excluded.status",
+            "fields_json=excluded.fields_json",
             (backend.id, entry.rel_path, cid, entry.size, entry.mtime, prof_name,
              json.dumps(fields) if fields else None, status),
         )
         if cid:
-            db.execute(
-                "INSERT INTO location(content_id, source_id, uri) VALUES (?,?,?) "
-                "ON CONFLICT(content_id, source_id) DO UPDATE SET uri=excluded.uri",
-                (cid, backend.id, entry.rel_path),
-            )
+            record_content(db, backend.id, entry.rel_path, cid, entry.size, prof_name)
     db.commit()
     return stats
 
 
-def completeness(db: sqlite3.Connection, source_id: str) -> list[str]:
-    """Report CCD slots whose file counts differ from the most common count."""
-    rows = db.execute(
-        "SELECT json_extract(fields_json,'$.slot') s, COUNT(*) FROM file_path "
-        "WHERE source_id=? AND fields_json IS NOT NULL GROUP BY s", (source_id,)
-    ).fetchall()
-    if not rows:
-        return []
-    counts = [c for _, c in rows]
-    mode = max(set(counts), key=counts.count)
-    return [f"slot {s}: {c} files (expected {mode})" for s, c in rows if c != mode]
+def record_content(db: sqlite3.Connection, source_id: str, rel_path: str, cid: str,
+                   size: int | None, profile: str | None) -> None:
+    """Attach a known content_id to a path: content row, location, and the path row itself."""
+    db.execute(
+        "INSERT INTO file_content(content_id, size, profile) VALUES (?,?,?) "
+        "ON CONFLICT(content_id) DO NOTHING",
+        (cid, size, profile),
+    )
+    db.execute(
+        "INSERT INTO location(content_id, source_id, uri) VALUES (?,?,?) "
+        "ON CONFLICT(content_id, source_id) DO UPDATE SET uri=excluded.uri",
+        (cid, source_id, rel_path),
+    )
+    db.execute(
+        "UPDATE file_path SET content_id=?, status=CASE WHEN status='pending_hash' THEN 'indexed' "
+        "ELSE status END WHERE source_id=? AND rel_path=?",
+        (cid, source_id, rel_path),
+    )
+
+
+def completeness(db: sqlite3.Connection, source_id: str, profiles: dict[str, dict]) -> list[str]:
+    """For each profile declaring `grouping.complete_by: <filename field>` (e.g. one value per
+    detector), report values whose file counts differ from the most common count."""
+    out = []
+    for name, prof in profiles.items():
+        field = (prof.get("grouping") or {}).get("complete_by")
+        if not field:
+            continue
+        rows = db.execute(
+            "SELECT json_extract(fields_json, '$.' || ?) v, COUNT(*) FROM file_path "
+            "WHERE source_id=? AND profile=? AND fields_json IS NOT NULL GROUP BY v",
+            (field, source_id, name),
+        ).fetchall()
+        if not rows:
+            continue
+        counts = [c for _, c in rows]
+        mode = max(set(counts), key=counts.count)
+        out += [f"{name}: {field} {v}: {c} files (expected {mode})" for v, c in rows if c != mode]
+    return out

@@ -64,7 +64,7 @@ def test_posix_scan_and_hashing(tmp_path):
     assert st["pending_hash"] == 0
     cid = db.execute("SELECT content_id FROM file_path WHERE rel_path LIKE '%_1_bias_0_%'").fetchone()[0]
     assert cid == "sha256:" + hashlib.sha256(b"b10").hexdigest()
-    assert completeness(db, "lab") == []
+    assert completeness(db, "lab", profs) == []
 
 
 def test_pending_hash(tmp_path):
@@ -83,8 +83,10 @@ def test_completeness_flags_missing_file(tmp_path):
     make_dtu(root, skip=(5, f"DTU_DT-SCI_5_flat_0.500_1_{TS}.fits"))
     db = open_db(":memory:")
     cfg = {"id": "lab", "type": "posix", "root": str(root), "identity": {"pending_ok": False}}
-    scan_source(cfg, load_profiles(PROFILES), db)
-    assert completeness(db, "lab") == ["slot 5: 5 files (expected 6)"]
+    profs = load_profiles(PROFILES)
+    scan_source(cfg, profs, db)
+    assert completeness(db, "lab", profs) == ["dtu_ptc_v0: slot 5: 5 files (expected 6)"]
+    assert completeness(db, "lab", {}) == []  # no profile, no instrument assumptions
 
 
 def test_same_content_two_sources_share_id(tmp_path):
@@ -110,7 +112,10 @@ def test_annex_symlinks(tmp_path):
     key = f"SHA256E-s7--{h}.fits"
     (objdir / key).write_bytes(b"payload")
     present = repo / f"DTU_DT-SCI_1_bias_0_{TS}.fits"
-    os.symlink(objdir / key, present)
+    try:
+        os.symlink(objdir / key, present)
+    except OSError:  # Windows without symlink privilege; link-text form is tested elsewhere
+        pytest.skip("cannot create symlinks here")
     h2 = "c" * 64  # content not fetched: dangling symlink
     missing = repo / f"DTU_DT-SCI_2_bias_0_{TS}.fits"
     os.symlink(repo / ".git" / "annex" / "objects" / "yy" / f"SHA256E-s9--{h2}.fits", missing)

@@ -1,53 +1,196 @@
 from __future__ import annotations
 
 import os
+import posixpath
+import subprocess
 from pathlib import Path
 from typing import BinaryIO, Iterator
 
-from ..identity import hash_file, parse_annex_key
+from ..identity import annex_key_info, hash_file, parse_annex_key
 from .base import Backend, Entry
+
+_POINTER_MAX = 1024  # annex pointers are one short line; anything larger is content
+# Symlinks made by WSL (or Cygwin-style LX links) on an NTFS volume: Windows cannot follow or
+# readlink them, so the link target has to come from git instead of the filesystem.
+_IO_REPARSE_TAG_LX_SYMLINK = 0xA000001D
+# WSL/Cygwin store characters NTFS forbids (e.g. ':' in ISO timestamps) as U+F000 + ord(c). Rel
+# paths keep the repo name as git has it; the on-disk name is only used to open the file. Some
+# repos already contain private-use characters in git (e.g. U+F022, an older Windows mapping of
+# ':'), so a disk name is only translated when git does not know it as it stands.
+_NTFS_ILLEGAL = '\\:*?"<>|'
+_FROM_DISK = {0xF000 + ord(c): c for c in _NTFS_ILLEGAL}
+_TO_DISK = {ord(c): chr(0xF000 + ord(c)) for c in _NTFS_ILLEGAL if c != "\\"}
+
+
 
 
 class AnnexBackend(Backend):
-    """git-annex working tree. Annexed files are symlinks into .git/annex/objects whose
-    target basename is the annex key, so the content ID is parsed without reading content
-    (when the backend is SHA256/SHA256E). Content may be absent (dangling symlink)."""
+    """git-annex working tree. An annexed file appears in one of three forms:
+
+    - a symlink into .git/annex/objects (POSIX, locked);
+    - a small regular file whose bytes are that link target (core.symlinks=false, e.g. Windows
+      checkouts of a locked repo);
+    - an unlocked pointer file containing "/annex/objects/<key>" (content not populated);
+    - a WSL symlink seen from Windows (unreadable reparse point): the target is read from git.
+
+    The target basename is the annex key, so SHA256/SHA256E keys give the content ID without
+    reading content. Other key types (MD5E, ...) are hashed on demand when the content is present
+    and identity.on_other_backend == "compute"."""
 
     def __init__(self, cfg: dict):
         super().__init__(cfg)
         self.root = Path(cfg["root"])
+        self._links: dict[str, str] | None = None
+        self._tracked: set[str] = set()
+        self._objects: dict[str, Path] | None = None
+
+    def _object(self, key: str) -> Path | None:
+        """Path of the local annex object for key, found by listing .git/annex/objects once.
+        Used when the pointer does not say where the object is (unlocked pointers, and links
+        written as "/annex/objects/<key>")."""
+        if self._objects is None:
+            self._objects = {}
+            try:
+                gd = subprocess.run(["git", "-C", str(self.root), "rev-parse",
+                                     "--path-format=absolute", "--git-common-dir"],
+                                    capture_output=True, check=True, text=True).stdout.strip()
+            except (OSError, subprocess.CalledProcessError):
+                return None
+            objs = Path(gd) / "annex" / "objects"
+            for dirpath, dirs, files in os.walk(objs):
+                for f in files:  # .../<key>/<key>
+                    if f == os.path.basename(dirpath):
+                        self._objects[f] = Path(dirpath) / f
+        return self._objects.get(key)
+
+    def _rel(self, p: Path) -> str:
+        """Repo-relative POSIX path of p, with WSL character mapping undone where git needs it."""
+        rel = p.relative_to(self.root).as_posix()
+        if os.name != "nt" or not any(0xF000 < ord(c) < 0xF100 for c in rel):
+            return rel
+        self._git_links()
+        if rel in self._tracked:
+            return rel
+        alt = rel.translate(_FROM_DISK)
+        return alt if alt in self._tracked else rel
+
+    def _disk(self, rel: str) -> Path:
+        p = self.root / rel
+        if os.name == "nt" and any(c in rel for c in _NTFS_ILLEGAL[1:]):
+            p = self.root / rel.translate(_TO_DISK)
+        return p
+
+    def _git_links(self) -> dict[str, str]:
+        """rel_path -> symlink target for every symlink in the git index under root."""
+        if self._links is not None:
+            return self._links
+        self._links = {}
+        try:
+            ls = subprocess.run(["git", "-C", str(self.root), "ls-files", "-s", "-z"],
+                                capture_output=True, check=True).stdout
+        except (OSError, subprocess.CalledProcessError):
+            return self._links
+        links = []  # (rel_path, blob)
+        for rec in ls.split(b"\0"):
+            if not rec:
+                continue
+            meta, path = rec.split(b"\t", 1)
+            self._tracked.add(path.decode("utf-8", "surrogateescape"))
+            if not meta.startswith(b"120000 "):
+                continue
+            links.append((path.decode("utf-8", "surrogateescape"), meta.split()[1].decode()))
+        if not links:
+            return self._links
+        out = subprocess.run(["git", "-C", str(self.root), "cat-file", "--batch"],
+                             input=b"".join(b.encode() + b"\n" for _, b in links),
+                             capture_output=True, check=True).stdout
+        pos = 0
+        for rel, _ in links:  # "<sha> blob <size>\n<content>\n" per entry, in order
+            nl = out.index(b"\n", pos)
+            size = int(out[pos:nl].split()[2])
+            # strip: some repos hold pointer-file text ("/annex/objects/<key>\n") in symlink mode
+            self._links[rel] = out[nl + 1:nl + 1 + size].decode("utf-8", "surrogateescape").strip()
+            pos = nl + 1 + size + 1
+        return self._links
+
+    def _target(self, p: Path, target: str) -> tuple[str, Path | None]:
+        key = os.path.basename(target)  # link text may use either separator on Windows
+        obj = Path(os.path.normpath(p.parent / target))
+        if target.startswith("/annex/objects/") or not obj.exists():
+            obj = self._object(key) or obj
+        return key, obj
+
+    def _pointer(self, p: Path) -> tuple[str, Path | None] | None:
+        """(key, object path or None if unknown) when p is an annex pointer, else None."""
+        try:
+            tag = getattr(os.lstat(p), "st_reparse_tag", 0)
+        except OSError:
+            tag = 0
+        if tag == _IO_REPARSE_TAG_LX_SYMLINK:
+            target = self._git_links().get(self._rel(p))
+            if target and "annex/objects/" in target:
+                return self._target(p, target)
+            return None
+        if p.is_symlink():
+            return self._target(p, os.readlink(p))
+        try:
+            if p.stat().st_size > _POINTER_MAX:
+                return None
+            text = p.read_bytes().decode("ascii").strip()
+        except (OSError, UnicodeDecodeError):
+            return None
+        if "\n" in text or "annex/objects/" not in text:
+            return None
+        key = posixpath.basename(text)
+        if annex_key_info(key) is None:
+            return None
+        if text.startswith("/annex/objects/"):  # unlocked, unpopulated pointer
+            return key, self._object(key)
+        return self._target(p, text)
 
     def enumerate(self) -> Iterator[Entry]:
         for dirpath, dirs, files in os.walk(self.root):
-            dirs[:] = [d for d in dirs if d != ".git"]
+            dirs[:] = [d for d in dirs if d not in (".git", ".datalad")]
             for name in sorted(files):
                 p = Path(dirpath) / name
-                rel = str(p.relative_to(self.root))
-                if p.is_symlink():
-                    key = os.path.basename(os.readlink(p))
-                    parsed = parse_annex_key(key)
-                    size = parsed[1] if parsed else None
-                    yield Entry(rel, size, None, content_present=p.exists())
-                else:  # regular file: git-tracked, or an unlocked annexed file
-                    st = p.stat()
+                rel = self._rel(p)
+                ptr = self._pointer(p)
+                if ptr:
+                    key, obj = ptr
+                    info = annex_key_info(key)
+                    yield Entry(rel, info[1] if info else None, None,
+                                content_present=bool(obj and obj.exists()), annex_key=key)
+                else:  # regular file: git-tracked, or an unlocked annexed file with content
+                    try:
+                        st = p.stat()
+                    except OSError:  # e.g. a non-annex WSL symlink Windows cannot follow
+                        yield Entry(rel, None, None, content_present=False)
+                        continue
                     yield Entry(rel, st.st_size, st.st_mtime, content_present=True)
 
     def content_id(self, entry: Entry) -> str | None:
-        p = self.root / entry.rel_path
-        if p.is_symlink():
-            parsed = parse_annex_key(os.path.basename(os.readlink(p)))
+        p = self._disk(entry.rel_path)
+        ptr = self._pointer(p)
+        if ptr:
+            key, obj = ptr
+            parsed = parse_annex_key(key)
             if parsed:
                 return parsed[0]
-            if self.identity.get("on_other_backend") == "compute" and entry.content_present:
-                return hash_file(p)
+            if (self.identity.get("on_other_backend") == "compute"
+                    and obj is not None and obj.exists()):
+                return hash_file(obj)
             return None
-        # Non-symlink: compute when allowed, otherwise leave pending.
+        # Non-pointer: compute when allowed, otherwise leave pending.
         if self.identity.get("pending_ok", True):
             return None
         return hash_file(p)
 
     def open(self, rel_path: str) -> BinaryIO:
-        p = self.root / rel_path
-        if not p.exists():
-            raise FileNotFoundError(f"content not present for {rel_path} (try: git annex get)")
+        p = self._disk(rel_path)
+        ptr = self._pointer(p)
+        if ptr:
+            obj = ptr[1]
+            if obj is None or not obj.exists():
+                raise FileNotFoundError(f"content not present for {rel_path} (try: git annex get)")
+            return open(obj, "rb")
         return open(p, "rb")

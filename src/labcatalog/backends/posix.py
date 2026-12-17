@@ -21,7 +21,7 @@ class PosixBackend(Backend):
             for name in sorted(files):
                 p = Path(dirpath) / name
                 st = p.stat()
-                yield Entry(str(p.relative_to(self.root)), st.st_size, st.st_mtime)
+                yield Entry(p.relative_to(self.root).as_posix(), st.st_size, st.st_mtime)
 
     def content_id(self, entry: Entry) -> str | None:
         if self.identity.get("pending_ok", False) and not self.identity.get("hash_now", False):

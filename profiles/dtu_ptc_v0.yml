@@ -18,6 +18,7 @@ field_types:
 grouping:
   exposure_key: [imtype, level, rep, ts]   # slot excluded: all CCDs share one exposure
   test_run: {rule: one_directory, type: ptc}
+  complete_by: slot                        # every CCD slot should have the same file count
   independent_variable: level              # UNCONFIRMED until headers are inspected
 
 sidecars:

@@ -2,11 +2,26 @@
 
 Metadata catalog for **lab detector test data** (CCD/CMOS/IR characterization: PTC, QE, dark,
 linearity, ...), not on-sky astronomy. FITS first. Many instruments, mostly STA Archon controllers
-but different acquisition software each, so all instrument knowledge must live in config, not code.
+but different acquisition software each, so instrument knowledge lives in profiles and instrument
+plugins, never in labcatalog's core code.
 
 ## Core design rules
-1. **No instrument knowledge in code.** Everything instrument-specific is in `profiles/*.yml`.
-   If you are about to write `if "ARCHON" in header`, it belongs in a profile.
+1. **No instrument knowledge in core code.** Instrument specifics live in `profiles/*.yml` and, where
+   YAML is not enough, in **instrument plugins**: separate Python packages (or modules outside
+   `src/labcatalog`) that a profile references by name. If you are about to write `if "ARCHON" in header`
+   in the core, it belongs in a profile or a plugin. Instrument specifics include keyword names, filename
+   fields (`slot`, `level`), what a quantity means (e.g. which cards make up exposure time), derived
+   quantities (sums of split s/ms cards) and header corrections for DAQ bugs. Core code provides generic
+   mechanisms (typed fields, derived-field expressions, grouping/completeness rules) and the plugin
+   interface; profiles and plugins supply the specifics.
+   - Prefer YAML: a plugin is for logic a profile cannot express (conditional meanings such as "MONOWL
+     is a wavelength only when the lamp is on", custom sidecar or table parsers, wrapping an existing
+     translator such as an astro_metadata_translator / obs_lsst class).
+   - The core never imports a plugin by name: plugins are found through a registry (e.g. Python entry
+     points, group `labcatalog.plugins`) and called through a small typed interface (not built). A
+     missing plugin degrades to zero-config behaviour for that profile, with a warning, never a crash.
+   - Plugin outputs are versioned like profiles (plugin name + version recorded with what it derived),
+     so a re-run with a changed plugin is detectable.
 2. **Zero-config must work.** With no profile, ingest raw headers + run discovery and still get a
    browsable catalog. Profiles improve it (units, canonical mappings, grouping); they are not required.
 3. **Sources vs profiles are separate.** `sources.yml` = where files live and how they are identified
@@ -17,7 +32,9 @@ but different acquisition software each, so all instrument knowledge must live i
 5. **Layered metadata:** raw (every header card, kept in a separate DB) -> discovered (auto attribute
    registry per profile: type, unit guess, presence rate, cardinality, min/max) -> curated (human-approved,
    versioned YAML mappings) -> small canonical core (device, image type, exposure time, timestamp,
-   detector temp, test run). Discovery *proposes*, a human approves.
+   detector temp, test run). The core names concepts only; each profile says how its instrument fills
+   them, and anything beyond the core (dark vs lit time, voltages, ...) is a profile field, never a core
+   column. Discovery *proposes*, a human approves.
 
 ## Identity and storage
 - File identity is `content_id = "sha256:<hex>"`, never a path or row id.
@@ -60,19 +77,91 @@ time series get per-exposure aggregates. Calibrations are versioned with validit
 Filenames: `DTU_DT-SCI_{slot}_{bias|flat}[_{level}]_{rep}_{timestamp}.fits`. Per CCD: 5 bias, 100 levels
 (0.000-3.000) x 2 reps of flats. All 8 CCDs share timestamps -> one exposure = 8 files (slot excluded
 from exposure key). Levels were taken in shuffled order, so grouping by time order fails; run = directory.
-Flat cadence is constant (~126 s, 3 s longer than bias), so `level` is probably source intensity, not
-exposure time: UNCONFIRMED. Level 0.000 flats are effectively darks.
+`level` is the **LED illumination time in seconds**: level 1.514 flats carry `integrate_illum_s=1`,
+`integrate_illum_ms=514`; the run plan is in constant cards `min_etime='0.0'`, `max_etime='3.0'`,
+`N_BIASES='5'`, `N_PAIRS='100'`, `LED='GREEN'`. Confirmed on levels 0.000, 0.485, 1.514, 2.939 (2 slots,
+2 runs). The flat cadence is constant because readout (~80 s) dominates.
+DTU timing (instrument-specific: belongs in profiles/dtu_ptc_v0.yml or archon_base, or a DTU plugin,
+never in core code or the core schema). Archon timing-core parameters (confirmed by the user): `integrate_s` + `integrate_ms` = dark integration
+(whole seconds + milliseconds); `integrate_illum_s` + `integrate_illum_ms` = integration with the light on.
+Both are split s/ms pairs, so each time is `s + ms/1000`: needs a generic derived-field expression in the
+profile format (not built), with the DTU formula written in the profile.
+Confirmed on 4 levels: lit = level exactly and dark + lit = 3.000 s = `max_etime` (level 0.000: dark 3.000;
+0.485: 2.515 + 0.485; 1.514: 1.485 + 1.514; 2.939: 0.060 + 2.939). Biases are all zeros. `ILLUM=1` on every
+flat including level 0.000, which is therefore a 3 s dark taken with the flat sequence.
+Other PTC header facts: no duplicated cards (unlike the dark runs); `IMAGE_TYPE='None'` and `TEST_TYPE`
+undefined (not populated, so image type must come from the filename); `T_DET_1` stays within 0.002 K of
+-108.15 over 9 h while `T_DET_2` moves 0.02 K (very stable, not necessarily a setpoint); `backbias_volts`
+is per run (-30 in 20261007-200849, -50 in 20261008-031855).
 
 ## Status
 Built: config formats, posix + annex backends, identity, schema, `labcatalog scan` (filename parsing,
-completeness check per slot, overlap report), 8 tests (`pytest`).
+completeness check by a profile-declared field (`grouping.complete_by`), overlap report), header extraction into a raw-header DB (`extract`), and
+discovery (`discover`: registry in the `attribute` table + `<profile>.registry.yml`/`.draft.yml`).
+Tests: `pytest` (synthetic DTU-shaped FITS; the POSIX symlink test skips on Windows without privilege).
+
+Learned from real DTU data (D:/testdata/DTU_dettest2, a datalad/git-annex repo):
+- Annex keys are **MD5E**, so content_id needs hashing (`on_other_backend: compute`). On Windows
+  (core.symlinks=false) annexed files are 152-byte files holding the link text; the annex backend
+  recognises those and unlocked `/annex/objects/` pointers. Rel paths are POSIX everywhere.
+- The PTC fixture (`DTU_fullfp_bringup/PTC/SCI/20261007-200849`, ~52 GB) lives on the `deimosdev`
+  remote (needs campus network/VPN). Present locally: 15 files from fixtures/fetch_dtu.txt (all but
+  slot 1 flat_3.000_0 and slot 5 flat_0.485_0, which did not arrive).
+  4 more real DTU darks in Documents/work/DEIMOS/leakage_results (run zero-config).
+- Header quirks: a ~25-card block duplicated in the primary HDU, `ILLUM` both 'False' and 0
+  (conflicting duplicate), numbers as padded strings (SEQNUM, VBB, etime_illum), HIERARCH mixed case,
+  `MJD-0BS` (zero, sic). Per amp: CompImageHDU (AMPE, AMPF; TAPCHAN/TAPLR/DETSEC/BIASSEC per amp)
+  followed by ARCHON_BIASES and ARCHON_CLOCKS bintables. 2025 files differ (ARCHON_RAW, one table set).
+- Bias/clock **voltages are table rows** in ARCHON_BIASES (label, Vset, Vmeas, Iset, Imeas), not cards.
+  Headers-only extraction sees just the columns; test-condition voltages need a small-table extractor.
+
+## Second fixture: opmd_teststand (Oxford OPMD, different DAQ)
+D:/testdata/opmd_teststand: git-annex, **SHA256E** keys (content_id from the key, no hashing), 112k tracked
+files, one device `Oxford/CCD/E2V-CCD250-034/{testtype}/{n}/{YYYYMMDD-hhmmss}/`. Filenames
+`E2V-CCD250-034_{testtype}_{imtype}_{NNN|level}[_flat1|_{wl}nm]_{YYYYMMDDhhmmss}.fits`. 28 raw frames from
+fixtures/fetch_opmd.txt present (2018-2024: dark, fe55 x2, flat PTC 2019/2020/2021, lambda, sflat, trap),
+plus 94 speckle `reductions/` products already present (they pollute zero-config discovery: a profile
+needs to exclude or separately match `reductions/`).
+How it differs from DTU (each difference is profile material):
+- Layout: primary + 16 amp HDUs `Segment00..07,10..17` (CHANNEL, DATASEC/DETSEC/BIASSEC, AVERAGE,
+  STDEV), tile-compressed in 22 files and plain in 5; then **header-only image extensions** holding
+  conditions: `CCD_COND` (measured V_/I_ per amp: V_OD1..16, V_OG*, V_RD*, I_*), `SS_OXTESTCOND`
+  (setpoints `V_OD{n}ST`, `V_GD{n}SET`, `V_BSSST`, clock rails VIPH/VPRH/..., photodiode DIODE_R + cal,
+  LAMPCUR, PUMPPRES), `SS_OXTIMING` (LIGHT, LED_ENABLE, PDELAY, ...), `TEST_COND` (pressures, heaters).
+  `spectrum` frames: no amps, an `SS_OXSPEC` table (wls, amplitude).
+- Voltages are **per-amp header cards** (setpoint and measured in different HDUs), where DTU has table
+  rows: the `bias_voltage` concept needs keyword-pattern mappings with the amp/name as qualifier.
+- Exposure time is `EXPTIME` directly (DTU: sums of s/ms cards). The filename level is EXPTIME rounded
+  to 2 dp (`001.49` <-> 1.488), whereas DTU's level is lit time exactly: same field name, different meaning.
+- Image type in `IMGTYPE` (BIAS/FLAT/DARK/FE55/PPUMP/SPECTRUM); test type in `TESTTYPE`; temperature
+  `CCDTEMP` measured + `TEMP_SET` setpoint; back bias `VBB`.
+- Wavelength `MONOWL` (nm) only from ~2020; it is recorded on darks too (monochromator position, light
+  off), so it means "wavelength" only when LIGHT/LAMPCUR say the light is on. The 2018 lambda run has no
+  MONOWL: wavelength is only in the filename (`_300nm`).
+- DAQ quirks over time: 2018 lambda `SEQNUM='000_300nm'` (filename fragment, so SEQNUM is `mixed`);
+  sflat `TESTTYPE='SFLAT_%03D'` (unformatted template); 2018 fe55 has no EXPTIME and no SS_OXTIMING.
+- Sidecars: `metadata.json` and `git_repo_patch.patch` per run (some in plain git, some annexed).
+Annex forms seen here (all handled by backends/annex.py, tested in test_extract_discover.py):
+- Raw files are **WSL symlinks** (reparse tag 0xA000001D): Windows cannot readlink/open them, so the
+  backend reads link targets from the git index (`ls-files -s` + `cat-file --batch`).
+- Older entries hold pointer text `/annex/objects/<key>\n` in symlink mode; the object is then found
+  by key in a one-time listing of `.git/annex/objects`.
+- Names with `:` are stored by WSL on NTFS as U+F03A; some git paths already contain U+F022 (an older
+  Windows mapping of `:`). Rel paths keep git's spelling; the disk spelling is only used to open.
+- Windows git-annex `find` cannot see the WSL symlinks; use `whereis` on explicit paths, or fetch in WSL.
+Zero-config scan of the whole repo takes ~1.5 min on Windows.
 
 Next, in order:
-1. Header extraction (astropy, headers only, all HDUs) and the discovery CLI: keyword inventory, type
-   inference, constant-vs-varying analysis, draft profile output. Needs real DTU headers (one bias + one
-   flat from the same CCD, one flat from another CCD) and the two sidecars.
-2. Sidecar parsing + joins; exposure/test_run rows; stable keys (run key TBD from `metadata.yml`).
-3. Background hasher; raw-header DB.
-4. Datasette config generator; annotations ingest; custom plots (PTC, QE curves).
-5. Tiled FITS adapter spike.
-Then test against a structurally different instrument to flush out DTU-specific assumptions.
+1. Concept layer (design agreed in chat, not built): `concepts.yml` vocabulary; profile `concepts:`
+   mappings with source types keyword, expr (DTU s+ms sums), keyword pattern with qualifier (opmd
+   `V_OD{n}ST`), table (DTU ARCHON_BIASES rows), sidecar, plugin (named function from an instrument
+   plugin); generic `condition` long table; generated wide views. Core concept names/units follow
+   astro_metadata_translator's ObservationInfo where they overlap (exposure_time vs dark_time fits
+   DTU's lit vs total time). Then curate dtu_ptc_v0 and write an opmd profile against it.
+2. Small-table extraction (ARCHON_BIASES/CLOCKS rows) as declared per profile.
+3. Sidecar parsing + joins (metadata.yml holds the full Archon config, module props, file manifest,
+   test_metadata); exposure/test_run rows; stable keys.
+4. Background hasher.
+5. Datasette config generator; annotations ingest; custom plots (PTC, QE curves).
+6. Tiled FITS adapter spike.
+opmd_teststand is the second instrument: keep both fixtures passing as the concept layer is built.
