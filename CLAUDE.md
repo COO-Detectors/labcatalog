@@ -187,7 +187,13 @@ nothing gets its tables dropped. The scan's rule still holds: an empty enumerati
 sidecar_link rows carry source_id; each sidecar pass replaces its source's links (a gone run or
 file is unlinked) and then prunes unlinked forms. Generated tables have (unenforced) foreign keys:
 files/exposures run_key -> runs, pivots content_id -> files; `LAYOUT` in tables.py versions the
-DDL (bump it to rebuild every table once). No indexes on concept columns yet.
+DDL (bump it to rebuild every table once). Indexes (`<table>__ix_<col>`) are synced every
+resolve, apart from the table spec (an index edit never rebuilds a table): the sort column per
+kind (timestamp / timestamp_min) plus profile `browse.indexes` (list = all kinds, or a mapping per
+kind; on aggregates a concept means `<c>_min`/`<c>_max`, text `<c>`); unknown names warn; then
+`PRAGMA optimize`. dtu_v0 indexes exposure_time, dark_time, detector_temp, back_bias, device.
+At 2M synthetic rows an indexed range query or newest-first page takes <1 ms (230 ms without);
+three indexes take ~4 s to build. Datasette's row counts and facet counts still scan.
 Datasette (browse.py, `labcatalog datasette --db X [--profiles P] [--out metadata.yml]`): Datasette
 0.65 metadata (`datasette X -m metadata.yml`; extra `serve`) from the catalog itself: concept
 descriptions and units (pint: unknown unit names become `custom_units`, offset units like degC
@@ -305,8 +311,7 @@ Zero-config scan of the whole repo takes ~1.5 min on Windows.
 
 Next, in order:
 1. Concept layer, rest: an opmd profile against the vocabulary (pattern sources for `V_OD{n}ST`,
-   MONOWL as wavelength only with the light on: a `when:` condition or a plugin); indexes on
-   concept columns people range-search (from the profile `browse:` section?).
+   MONOWL as wavelength only with the light on: a `when:` condition or a plugin).
 2. Sidecars, rest: time-window joins (monochromator/photodiode logs) with per-exposure aggregates;
    more DTU run-plan concepts (e.g. the VBB sweep); stable keys.
 3. Background hasher.

@@ -76,6 +76,7 @@ them per table kind:
 browse:
   facets: {files: [test_type, image_type, slot, led], exposures: [test_type, image_type]}
   sort_desc: {runs: timestamp_min}
+  indexes: [exposure_time, detector_temp, back_bias]   # or a mapping per kind
   run_page:                       # shown on each run's page
     sidecars:                     # run-scope sidecars, whole or one key path
       - {sidecar: run_metadata, path: test_metadata}
@@ -96,6 +97,10 @@ JSON/CSV exports keep the stored values). It acts on databases whose metadata ha
 
 Plots and analysis (PTC, QE, ...) are done with the external analysis tool eregion, not in the
 browse UI.
+
+`indexes:` names the conditions people search by range or value; on exposures and runs a number
+concept means its `_min` and `_max` columns. `resolve` creates and drops indexes to match (the
+sort column of each table is always indexed) without rebuilding any table.
 
 Files and exposures link to their run row, and pivots to their file row. Rows of files that left
 a source (after a full scan) or a profile are removed at the next `resolve`.

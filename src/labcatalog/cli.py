@@ -111,10 +111,13 @@ def cmd_resolve(args) -> int:
             print(f"  {c}: no value in {n} files")
         for c, n in sorted(st.bad.items()):
             print(f"  {c}: unusable value in {n} files, e.g. {st.bad_examples[c]}")
-        for label, names in (("rebuilt", st.tables.rebuilt), ("updated", st.tables.updated),
-                             ("dropped", st.tables.dropped)):
+        for label, names in (("tables rebuilt", st.tables.rebuilt),
+                             ("tables updated", st.tables.updated),
+                             ("tables dropped", st.tables.dropped),
+                             ("indexes created", st.tables.indexed),
+                             ("indexes dropped", st.tables.unindexed)):
             if names:
-                print(f"  tables {label}: {', '.join(names)}")
+                print(f"  {label}: {', '.join(names)}")
         for w in st.warnings:
             print(f"  WARNING {w}")
     return 0

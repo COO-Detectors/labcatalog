@@ -252,7 +252,9 @@ class Resolver:
         for p in sorted(scope):
             self._update_run_pages(self.profiles[p])
         tables = ConceptTables(self.catalog)
-        st.tables = tables.update(scope, touched, runs, full=force)
+        st.tables = tables.update(
+            scope, touched, runs, full=force,
+            indexes={p: (self.profiles[p].get("browse") or {}).get("indexes") for p in scope})
         for p in sorted(self.catalog.generated_profiles() - set(self.profiles)):
             st.tables.dropped += tables.drop_profile(p)  # the profile is gone
         self.catalog.commit()

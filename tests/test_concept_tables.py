@@ -149,3 +149,56 @@ def test_older_catalog_gets_the_new_resolution_columns(tmp_path):
     cat = Catalog(path)
     assert cat.resolutions() == {("sha256:a", "p"): ("h", (None, None, None))}
     cat.close()
+
+
+def indexes(db, table):
+    return sorted(n for (n,) in db.execute(
+        "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=? AND name LIKE '%__ix_%'",
+        (table,)))
+
+
+def browse_indexes(tmp_path, value):
+    import yaml
+    pdir = tmp_path / "profiles_ix"
+    shutil.rmtree(pdir, ignore_errors=True)
+    shutil.copytree(PROFILES, pdir)
+    y = pdir / "dtu_v0.yml"
+    d = yaml.safe_load(y.read_text())
+    d.setdefault("browse", {})["indexes"] = value
+    y.write_text(yaml.safe_dump(d))
+    return ProfileSet.load(pdir)
+
+
+def test_indexes_default_and_declared(tmp_path):
+    lc, _ = resolved(tmp_path)
+    st = lc.resolve()
+    db = lc.catalog.db
+    # by default only the sort column of each kind
+    assert indexes(db, "dtu_v0__files") == ["dtu_v0__files__ix_timestamp"]
+    assert indexes(db, "dtu_v0__runs") == ["dtu_v0__runs__ix_timestamp_min"]
+    assert len(st.tables.indexed) == 3
+    assert lc.resolve().tables.indexed == []            # in step: nothing to do
+    # a list applies to every kind; on aggregates a number concept means its _min and _max
+    lc.profiles = browse_indexes(tmp_path, ["exposure_time", "led"])
+    st = lc.resolve()
+    assert indexes(db, "dtu_v0__files") == ["dtu_v0__files__ix_exposure_time",
+                                            "dtu_v0__files__ix_led",
+                                            "dtu_v0__files__ix_timestamp"]
+    assert indexes(db, "dtu_v0__exposures") == [
+        "dtu_v0__exposures__ix_exposure_time_max", "dtu_v0__exposures__ix_exposure_time_min",
+        "dtu_v0__exposures__ix_led", "dtu_v0__exposures__ix_timestamp_min"]
+    plan = " ".join(r[3] for r in db.execute(
+        "EXPLAIN QUERY PLAN SELECT * FROM dtu_v0__files WHERE exposure_time BETWEEN 1 AND 2"))
+    assert "dtu_v0__files__ix_exposure_time" in plan
+    # a mapping per kind; indexes no longer wanted are dropped; unknown names warn
+    lc.profiles = browse_indexes(tmp_path, {"runs": ["back_bias", "nope"], "bogus": []})
+    st = lc.resolve()
+    assert indexes(db, "dtu_v0__files") == ["dtu_v0__files__ix_timestamp"]
+    assert indexes(db, "dtu_v0__runs") == ["dtu_v0__runs__ix_back_bias_max",
+                                           "dtu_v0__runs__ix_back_bias_min",
+                                           "dtu_v0__runs__ix_timestamp_min"]
+    assert len(st.tables.unindexed) == 8      # files 2, exposures 3, runs 3
+    assert sum("browse.indexes" in w for w in st.warnings) == 2
+    # a rebuilt table gets its indexes back
+    st = lc.resolve(force=True)
+    assert indexes(db, "dtu_v0__runs")[0] == "dtu_v0__runs__ix_back_bias_max"

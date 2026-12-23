@@ -16,6 +16,12 @@ kept up to date incrementally (contents re-resolved or regrouped, and their runs
 column set changed (a profile mapping a new concept, a new qualifier) is rebuilt. `generated_table`
 lists them with the spec they were built for. Foreign keys (files/exposures run_key -> runs,
 pivot content_id -> files) let a browser link rows; they are not enforced.
+
+Indexes (named `<table>__ix_<column>`) are kept in step with what is wanted after every update:
+the default sort column of each kind (timestamp / timestamp_min) and the concepts a profile lists
+in `browse.indexes` (a list for all three kinds, or a mapping per kind). On aggregate tables a
+concept means its `<c>_min` and `<c>_max` columns (text: `<c>`); a column name works too. Files and
+exposures are indexed by (run_key, exposure_key) anyway (index / primary key), for run pages.
 """
 from __future__ import annotations
 
@@ -32,6 +38,7 @@ SQLTYPE = {"float": "REAL", "int": "INTEGER", "bool": "INTEGER", "str": "TEXT", 
 KINDS = ("files", "exposures", "runs")
 LAYOUT = 2              # bump when the generated DDL changes: every table is rebuilt once
 MAX_QUALIFIERS = 1000   # SQLite's default limit is 2000 columns
+SORT_INDEX = {"files": "timestamp", "exposures": "timestamp_min", "runs": "timestamp_min"}
 BATCH = 500
 
 
@@ -53,6 +60,8 @@ class TableStats:
     rebuilt: list[str] = field(default_factory=list)
     updated: list[str] = field(default_factory=list)
     dropped: list[str] = field(default_factory=list)
+    indexed: list[str] = field(default_factory=list)      # indexes created
+    unindexed: list[str] = field(default_factory=list)    # indexes dropped
     warnings: list[str] = field(default_factory=list)
 
 
@@ -62,13 +71,62 @@ class ConceptTables:
         self.db = catalog.db
 
     def update(self, profiles: Iterable[str], touched: Mapping[str, set[str]],
-               runs: Mapping[str, set[str]], full: bool = False) -> TableStats:
+               runs: Mapping[str, set[str]], full: bool = False,
+               indexes: Mapping[str, object] | None = None) -> TableStats:
         """Bring each profile's tables up to date. touched: profile -> content_ids re-resolved
-        or regrouped; runs: profile -> run_keys those files are in or left. full rebuilds all."""
+        or regrouped; runs: profile -> run_keys those files are in or left. full rebuilds all.
+        indexes: profile -> its `browse.indexes` value."""
         st = TableStats()
         for p in sorted(profiles):
             self._profile(p, touched.get(p, set()), runs.get(p, set()), full, st)
+            if self.db.execute("SELECT 1 FROM generated_table WHERE profile=? LIMIT 1",
+                               (p,)).fetchone():
+                self._indexes(p, (indexes or {}).get(p), st)
+        if st.indexed:
+            self.db.execute("PRAGMA optimize")   # statistics for the planner
         return st
+
+    # -- indexes ----------------------------------------------------------------------------
+
+    def _indexes(self, p: str, declared: object, st: TableStats) -> None:
+        if declared is None:
+            declared = {}
+        if isinstance(declared, list):
+            declared = {k: declared for k in KINDS}
+        if not isinstance(declared, dict) or not all(isinstance(v, list) for v in declared.values()):
+            st.warnings.append(f"profile {p}: browse.indexes must be a list of concepts or a "
+                               f"mapping kind -> list; ignored")
+            declared = {}
+        for k in sorted(set(declared) - set(KINDS)):
+            st.warnings.append(f"profile {p}: browse.indexes.{k}: not one of {', '.join(KINDS)}")
+        for kind in KINDS:
+            name = table_name(p, kind)
+            cols = [r[1] for r in self.db.execute(f"PRAGMA table_info({q(name)})")]
+            if not cols:
+                continue
+            want: list[list[str]] = []
+            if SORT_INDEX[kind] in cols:
+                want.append([SORT_INDEX[kind]])
+            for c in declared.get(kind, []):
+                c = str(c)
+                found = ([c] if c in cols else
+                         [x for x in (c + "_min", c + "_max") if x in cols] if kind != "files"
+                         else [])
+                if not found:
+                    st.warnings.append(f"profile {p}: browse.indexes: {name} has no column {c!r}"
+                                       + (" (nor _min/_max)" if kind != "files" else ""))
+                want += [[x] for x in found if [x] not in want]
+            wanted = {f"{name}__ix_{'__'.join(w)}": w for w in want}
+            have = {n for (n,) in self.db.execute(
+                "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=?", (name,))
+                if n.startswith(name + "__ix_")}
+            for n in sorted(have - set(wanted)):
+                self.db.execute(f"DROP INDEX {q(n)}")
+                st.unindexed.append(n)
+            for n in sorted(set(wanted) - have):
+                self.db.execute(f"CREATE INDEX {q(n)} ON {q(name)}("
+                                f"{', '.join(q(c) for c in wanted[n])})")
+                st.indexed.append(n)
 
     # -- one profile ------------------------------------------------------------------------
 

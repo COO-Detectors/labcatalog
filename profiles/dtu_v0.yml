@@ -148,6 +148,8 @@ browse:
     files: [test_type, image_type, slot, led]
     exposures: [test_type, image_type]
     runs: [test_type, led]
+  # range-searched conditions; on exposures/runs each means its _min and _max columns
+  indexes: [exposure_time, dark_time, detector_temp, back_bias, device]
   run_page:                                  # shown on each run's page, from its sidecars
     sidecars:
       - {sidecar: run_metadata, path: test_metadata}
