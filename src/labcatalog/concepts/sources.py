@@ -1,0 +1,263 @@
+"""Concept mappings: how one profile fills one concept. A mapping is a dict with exactly one
+source key; the others are options.
+
+  keyword: NAME            header card (primary HDU, or `scope: <EXTNAME regex>`; for a
+                           qualified concept, one value per matching HDU, qualifier = EXTNAME)
+  field: NAME              a path/filename field (after `derive:`)
+  expr: "a + b / 1000"     arithmetic over keywords, field.X, concept.X (see expr.py)
+  pattern: REGEX           every card whose keyword matches (in `scope`); qualifier = the group
+                           named `q` (or group 1, or the keyword)
+  table: EXTNAME           rows of a profile-declared table (`tables:`): `column:` value,
+                           qualifier = the row key; `rows:` regex filters row keys
+  plugin: NAME             a function an instrument plugin registered: fn(view) -> value,
+                           {qualifier: value} or None
+  sidecar: ...             not built yet (warned and skipped)
+
+Options: unit (the source's unit, converted to the concept's), map ({raw value: value}),
+occurrence (first|last, for duplicated cards), and type/description/qualified when the profile
+defines the concept itself.
+"""
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from ..model import Hdu, TableData
+from .expr import ExprError, Missing, compile_expr
+from .units import convert
+from .vocabulary import Concept
+
+SOURCE_KEYS = ("keyword", "field", "expr", "pattern", "table", "plugin", "sidecar")
+OPTION_KEYS = {"unit", "map", "occurrence", "scope", "column", "rows", "type", "description",
+               "qualified", "core"}
+FILE_LEVEL = -1  # hdu_index of a value that belongs to the whole file
+
+
+class MappingError(ValueError):
+    """A profile's concept mapping is invalid (reported at load, before any file is read)."""
+
+
+class BadValue(ValueError):
+    """A source value cannot be turned into the concept's type (counted per concept)."""
+
+
+@dataclass
+class FileView:
+    """What a mapping can read for one file."""
+    fields: dict[str, Any]
+    hdus: list[Hdu]
+    tables: list[TableData] = field(default_factory=list)
+    concept: Callable[[str], list[tuple[str, int, Any]]] | None = None
+
+    def card(self, hdu: Hdu, keyword: str, occurrence: str = "first") -> Any:
+        vals = [c.value for c in hdu.cards if c.keyword == keyword and c.vtype != "commentary"]
+        if not vals:
+            raise Missing(keyword)
+        return vals[0] if occurrence == "first" else vals[-1]
+
+    def scoped(self, scope: re.Pattern | None) -> list[Hdu]:
+        if scope is None:
+            return self.hdus[:1]
+        return [h for h in self.hdus if h.index and scope.fullmatch(h.extname or "")]
+
+
+Value = tuple[str, int, Any]  # (qualifier, hdu_index, value)
+
+
+def _typed(c: Concept, v: Any) -> Any:
+    if v is None:
+        raise Missing(c.name)
+    try:
+        if c.type == "float":
+            if isinstance(v, str):
+                v = v.strip()
+            return float(v)
+        if c.type == "int":
+            f = float(v.strip() if isinstance(v, str) else v)
+            if f != int(f):
+                raise ValueError("not an integer")
+            return int(f)
+        if c.type == "bool":
+            if isinstance(v, str):
+                s = v.strip().lower()
+                if s in ("true", "t", "1", "yes"):
+                    return True
+                if s in ("false", "f", "0", "no"):
+                    return False
+                raise ValueError("not a boolean")
+            return bool(v)
+        if c.type == "datetime":
+            if not isinstance(v, str):
+                raise ValueError("not an ISO 8601 string")
+            return datetime.fromisoformat(v.strip().replace("Z", "+00:00")).isoformat()
+        return v.strip() if isinstance(v, str) else str(v)
+    except (TypeError, ValueError) as e:
+        raise BadValue(f"{c.name}: {v!r}: {e}") from None
+
+
+class ConceptMapping:
+    """A compiled mapping for one concept."""
+
+    def __init__(self, concept: Concept, m: Mapping[str, Any], functions: Mapping[str, Any]):
+        self.concept, self.spec = concept, dict(m)
+        keys = [k for k in SOURCE_KEYS if k in m]
+        if len(keys) != 1:
+            raise MappingError(f"{concept.name}: give exactly one of {', '.join(SOURCE_KEYS)} "
+                               f"(got {keys or 'none'})")
+        unknown = set(m) - set(SOURCE_KEYS) - OPTION_KEYS
+        if unknown:
+            raise MappingError(f"{concept.name}: unknown option(s) {sorted(unknown)}")
+        self.kind, self.arg = keys[0], m[keys[0]]
+        self.unit = m.get("unit", concept.unit)
+        if (self.unit is None) != (concept.unit is None):
+            raise MappingError(f"{concept.name}: concept unit {concept.unit!r}, source unit "
+                               f"{self.unit!r}")
+        try:
+            convert(0.0, self.unit, concept.unit)
+        except ValueError as e:
+            raise MappingError(f"{concept.name}: {e}") from None
+        self.vmap = m.get("map")
+        self.occurrence = m.get("occurrence", "first")
+        scope = m.get("scope")
+        self.scope = re.compile(scope) if scope else None
+        self.needs: set[str] = set()        # other concepts used (expr concept.X)
+        self.fn = None
+        if self.kind == "expr":
+            try:
+                self.eval, names = compile_expr(str(self.arg))
+            except ExprError as e:
+                raise MappingError(f"{concept.name}: {e}") from None
+            self.needs = {n for ns, n in names if ns == "concept"}
+        elif self.kind == "pattern":
+            self.rx = re.compile(self.arg)
+            if not concept.qualified:
+                raise MappingError(f"{concept.name}: a pattern source needs a qualified concept")
+        elif self.kind == "table":
+            if "column" not in m:
+                raise MappingError(f"{concept.name}: a table source needs `column:`")
+            if not concept.qualified:
+                raise MappingError(f"{concept.name}: a table source needs a qualified concept")
+            self.rows = re.compile(m["rows"]) if m.get("rows") else None
+        elif self.kind == "plugin":
+            self.fn = functions.get(self.arg)  # None: plugin missing, warned by the resolver
+        if self.kind not in ("keyword", "pattern") and self.scope is not None:
+            raise MappingError(f"{concept.name}: `scope` only applies to keyword and pattern")
+
+    @property
+    def available(self) -> bool:
+        """False for sources that cannot give values here (sidecar, a plugin not installed)."""
+        return not (self.kind == "sidecar" or (self.kind == "plugin" and self.fn is None))
+
+    # -- evaluation -------------------------------------------------------------------------
+
+    def values(self, view: FileView, errors: list[str] | None = None) -> list[Value]:
+        """Typed, unit-converted values; [] when the file has no value (Missing). A value that
+        cannot be typed is dropped and described in `errors` (the others are kept)."""
+        try:
+            raw = self._raw(view)
+        except Missing:
+            return []
+        except BadValue as e:
+            if errors is not None:
+                errors.append(str(e))
+            return []
+        out = []
+        for q, idx, v in raw:
+            if self.vmap is not None and v in self.vmap:
+                v = self.vmap[v]
+            try:
+                v = _typed(self.concept, v)
+            except Missing:
+                continue
+            except BadValue as e:
+                if errors is not None:
+                    errors.append(f"{e}" + (f" [{q}]" if q else ""))
+                continue
+            if self.concept.type in ("float", "int") and self.unit != self.concept.unit:
+                v = convert(float(v), self.unit, self.concept.unit)
+            out.append((q, idx, v))
+        return out
+
+    def _raw(self, view: FileView) -> list[Value]:
+        c, k = self.concept, self.kind
+        if k == "field":
+            if self.arg not in view.fields:
+                raise Missing(self.arg)
+            return [("", FILE_LEVEL, view.fields[self.arg])]
+        if k == "keyword":
+            hdus = view.scoped(self.scope)
+            if c.qualified and self.scope is not None:
+                out = []
+                for h in hdus:
+                    try:
+                        out.append((h.extname or f"#{h.index}", h.index,
+                                    view.card(h, self.arg, self.occurrence)))
+                    except Missing:
+                        pass
+                return out
+            for h in hdus:
+                try:
+                    return [("", FILE_LEVEL, view.card(h, self.arg, self.occurrence))]
+                except Missing:
+                    continue
+            raise Missing(self.arg)
+        if k == "pattern":
+            out, seen = [], set()
+            for h in view.scoped(self.scope):
+                for card in h.cards:
+                    m = self.rx.fullmatch(card.keyword)
+                    if not m or card.vtype == "commentary":
+                        continue
+                    q = m.groupdict().get("q") or (m.group(1) if m.groups() else card.keyword)
+                    if q not in seen:
+                        seen.add(q)
+                        out.append((q, FILE_LEVEL, card.value))
+            return out
+        if k == "table":
+            # the same table often repeats (one per amplifier): first value per row key wins
+            out, seen = [], set()
+            col = self.spec["column"]
+            for t in view.tables:
+                if t.extname.upper() != str(self.arg).upper() or col not in t.columns:
+                    continue
+                j = 2 + t.columns.index(col)
+                for row in t.rows:
+                    q = str(row[0]).strip()
+                    if not q or q in seen or (self.rows and not self.rows.fullmatch(q)):
+                        continue
+                    seen.add(q)
+                    out.append((q, FILE_LEVEL, row[j]))
+            return out
+        if k == "expr":
+            def lookup(ns: str, name: str) -> Any:
+                if ns == "field":
+                    if name not in view.fields:
+                        raise Missing(name)
+                    return view.fields[name]
+                if ns == "concept":
+                    vals = view.concept(name) if view.concept else []
+                    if not vals:
+                        raise Missing(name)
+                    return vals[0][2]
+                return view.card(view.hdus[0], name) if view.hdus else _missing(name)
+            try:
+                return [("", FILE_LEVEL, self.eval(lookup))]
+            except (TypeError, ZeroDivisionError) as e:
+                raise BadValue(f"{c.name}: {e}") from None
+        if k == "plugin":
+            if self.fn is None:
+                raise Missing(self.arg)
+            r = self.fn(view)
+            if r is None:
+                raise Missing(self.arg)
+            if isinstance(r, Mapping):
+                return [(str(q), FILE_LEVEL, v) for q, v in r.items()]
+            return [("", FILE_LEVEL, r)]
+        raise Missing(k)  # sidecar: not built
+
+
+def _missing(name: str):
+    raise Missing(name)

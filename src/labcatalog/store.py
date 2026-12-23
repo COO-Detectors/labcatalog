@@ -189,6 +189,60 @@ class Catalog(_Store):
 
     # -- checks -----------------------------------------------------------------------------
 
+    # -- concepts ---------------------------------------------------------------------------
+
+    def resolutions(self) -> dict[tuple[str, str], str]:
+        """(content_id, profile) -> mapping_hash of what is already resolved."""
+        return {(cid, prof): h for cid, prof, h in self.db.execute(
+            "SELECT content_id, profile, mapping_hash FROM resolution")}
+
+    def store_conditions(self, content_id: str, profile: str, variant: str | None,
+                         mapping_hash: str, plugins: dict[str, str],
+                         values: list[tuple[str, str, int, Any]]) -> None:
+        """Replace a content's concept values under a profile. values: (concept, qualifier,
+        hdu_index, value); bools and numbers go to value_num, everything else to value_text."""
+        self.db.execute("DELETE FROM condition WHERE content_id=? AND profile=?",
+                        (content_id, profile))
+        self.db.executemany(
+            "INSERT OR IGNORE INTO condition(content_id, profile, concept, qualifier, hdu_index, "
+            "value_num, value_text) VALUES (?,?,?,?,?,?,?)",
+            [(content_id, profile, c, q, i,
+              float(v) if isinstance(v, (int, float)) else None,
+              None if isinstance(v, (int, float)) else str(v)) for c, q, i, v in values])
+        self.db.execute(
+            "INSERT INTO resolution(content_id, profile, variant, mapping_hash, plugins_json, "
+            "resolved_at, n_values) VALUES (?,?,?,?,?,?,?) ON CONFLICT(content_id, profile) DO "
+            "UPDATE SET variant=excluded.variant, mapping_hash=excluded.mapping_hash, "
+            "plugins_json=excluded.plugins_json, resolved_at=excluded.resolved_at, "
+            "n_values=excluded.n_values",
+            (content_id, profile, variant, mapping_hash,
+             json.dumps(plugins, sort_keys=True) if plugins else None, _now(), len(values)))
+
+    def store_vocabulary(self, concepts: Iterable[Any]) -> None:
+        self.db.execute("DELETE FROM concept")
+        self.db.executemany(
+            "INSERT INTO concept(name, type, unit, core, qualified, origin, description, obs_info) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            [(c.name, c.type, c.unit, int(c.core), int(c.qualified), c.origin, c.description,
+              c.obs_info) for c in concepts])
+
+    def build_concept_view(self) -> list[str]:
+        """(Re)create `file_concepts`: one row per (content, profile) with a column per core
+        concept (unqualified, file-level values), plus the file's paths. Returns the columns."""
+        cols = [(n, t) for n, t in self.db.execute(
+            "SELECT name, type FROM concept WHERE core=1 AND qualified=0 ORDER BY rowid")]
+        sel = ",\n  ".join(
+            f"MAX(CASE WHEN c.concept='{n}' THEN c.{'value_text' if t in ('str', 'datetime') else 'value_num'} END) AS \"{n}\""
+            for n, t in cols)
+        self.db.execute("DROP VIEW IF EXISTS file_concepts")
+        self.db.execute(
+            "CREATE VIEW file_concepts AS SELECT r.content_id, r.profile, r.variant"
+            + (",\n  " + sel if sel else "") +
+            "\nFROM resolution r LEFT JOIN condition c ON c.content_id=r.content_id "
+            "AND c.profile=r.profile AND c.qualifier='' AND c.hdu_index=-1 "
+            "GROUP BY r.content_id, r.profile")
+        return [n for n, _ in cols]
+
     def completeness(self, source_id: str, profiles: ProfileSet) -> list[str]:
         """For each profile declaring `grouping.complete_by: <filename field>` (e.g. one value per
         detector), report, within each run (directory), values whose file counts differ from the

@@ -65,3 +65,46 @@ CREATE TABLE IF NOT EXISTS attribute (
     discovered_at TEXT,
     PRIMARY KEY (profile, scope, keyword)
 );
+
+-- Concept layer (`resolve`). Vocabulary in use: the shipped concepts.yml plus concepts profiles
+-- define themselves (origin = profile name). Rewritten by every resolve.
+CREATE TABLE IF NOT EXISTS concept (
+    name        TEXT PRIMARY KEY,
+    type        TEXT NOT NULL,     -- str | int | float | bool | datetime
+    unit        TEXT,
+    core        INTEGER NOT NULL DEFAULT 0,
+    qualified   INTEGER NOT NULL DEFAULT 0,
+    origin      TEXT NOT NULL,     -- 'vocabulary' or a profile
+    description TEXT,
+    obs_info    TEXT               -- matching astro_metadata_translator ObservationInfo property
+);
+
+-- Long table of resolved concept values: one row per (content, profile, concept, qualifier,
+-- HDU). Numbers (and bools as 0/1) in value_num, in the concept's unit; text and datetimes
+-- (ISO 8601) in value_text. qualifier '' = unqualified; hdu_index -1 = the whole file.
+CREATE TABLE IF NOT EXISTS condition (
+    content_id TEXT NOT NULL,
+    profile    TEXT NOT NULL,
+    concept    TEXT NOT NULL,
+    qualifier  TEXT NOT NULL DEFAULT '',
+    hdu_index  INTEGER NOT NULL DEFAULT -1,
+    value_num  REAL,
+    value_text TEXT,
+    PRIMARY KEY (content_id, profile, concept, qualifier, hdu_index)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_condition_num  ON condition(concept, qualifier, value_num);
+CREATE INDEX IF NOT EXISTS idx_condition_text ON condition(concept, qualifier, value_text);
+
+-- What resolved a content under a profile: the mapping hash covers the effective `concepts:`
+-- (variant merged), the vocabulary entries used and the versions of plugins called, so a changed
+-- profile, vocabulary or plugin re-resolves exactly the files it affects.
+CREATE TABLE IF NOT EXISTS resolution (
+    content_id   TEXT NOT NULL,
+    profile      TEXT NOT NULL,
+    variant      TEXT,
+    mapping_hash TEXT NOT NULL,
+    plugins_json TEXT,             -- {plugin name: version} of plugins whose functions ran
+    resolved_at  TEXT NOT NULL,
+    n_values     INTEGER NOT NULL,
+    PRIMARY KEY (content_id, profile)
+) WITHOUT ROWID;

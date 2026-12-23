@@ -19,6 +19,7 @@ Package `src/labcatalog/`:
 | `backends/` | `Backend`, `PosixBackend`, `AnnexBackend` | `enumerate`, `content_id`, `open` per storage type |
 | `scan.py` | `Scanner`, `ScanStats` | bind a source's files to profiles; paths, content IDs, locations |
 | `extract/` | `HeaderReader`, `FitsHeaderReader`, `Extractor` | every card of every header unit into the raw DB; hashes content with no ID yet |
+| `concepts/` | `Vocabulary`, `Concept`, `ConceptMapping`, `Resolver` | concept vocabulary, per-profile mappings, and `resolve` into the `condition` table |
 | `discover/` | `Discoverer`, `KeywordStats`, `ScopeStats`, `Registry`, `ProfileDraft` | attribute registry per profile and HDU scope, and a commented draft profile |
 | `plugins.py` | `PluginRegistry`, `Plugin` | backends, header readers and named functions, from the core and from entry-point plugins |
 | `identity.py` | (functions) | `content_id = "sha256:<hex>"`, annex key parsing |
@@ -48,6 +49,7 @@ pytest
 labcatalog scan --sources sources.example.yml --profiles profiles --db catalog.db
 labcatalog extract --sources sources.yml --profiles profiles --db catalog.db --raw-db raw.db --scan
 labcatalog discover --db catalog.db --raw-db raw.db --profiles profiles --out discovered/
+labcatalog resolve --db catalog.db --raw-db raw.db --profiles profiles
 ```
 
 Zero-config: `--root DIR` instead of `--sources` treats one directory as a source (git-annex is detected).
@@ -57,10 +59,9 @@ Files no profile matched are discovered as `_unprofiled`.
 
 ## Not built yet
 
-Sidecar parsing, background hasher, exposure/run grouping rows,
-annotations, Datasette config generation, Tiled adapter. The `stable_keys` entry in `dtu_v0.yml` is
-a placeholder, and its timing formulas are comments until the profile format has derived-field
-expressions.
+Sidecar parsing (and the `sidecar` concept source), background hasher, exposure/run grouping
+rows, annotations, Datasette config generation, Tiled adapter. The `stable_keys` entry in
+`dtu_v0.yml` is a placeholder.
 
 ## Profiles: path fields, derive, variants
 
@@ -93,4 +94,28 @@ only the tables. Declared columns a file lacks are left out; a table over `max_r
 the header, before reading data) or without its key column is recorded as a table error.
 `discover` treats each table as a scope `<EXTNAME>.rows` whose keywords are `<row key>.<column>`,
 so a bias voltage gets the same variation analysis and draft entry as a header card.
+
+## Concepts
+
+`src/labcatalog/concepts/concepts.yml` names the concepts and their units (no instrument
+knowledge); `core: true` ones are the columns of the `file_concepts` view. A profile says how its
+instrument fills them:
+
+```yaml
+concepts:
+  device: {keyword: CCD_SERN}
+  image_type: {field: imtype}
+  exposure_time: {expr: "integrate_illum_s + integrate_illum_ms / 1000", unit: s}
+  detector_temp: {keyword: T_DET_1, unit: degC}        # converted to the concept's K
+  bias_voltage: {table: ARCHON_BIASES, column: Vmeas}  # one value per row key
+  gain: {keyword: TAPGAIN, scope: "AMP.", unit: electron/adu}  # one value per amp HDU
+  od_setpoint: {pattern: "V_OD(?P<q>\\d+)ST", scope: SS_OXTESTCOND, type: float, unit: V,
+                qualified: true}                       # a profile-defined concept
+  wavelength: {plugin: my_lamp_wavelength}             # a function an instrument plugin registers
+```
+
+`labcatalog resolve` writes every value to the `condition` long table (numbers in the concept's
+unit in `value_num`, text and ISO datetimes in `value_text`; qualifier and HDU per row) and
+regenerates `file_concepts`. Files are re-resolved only when their mapping (variant merged,
+vocabulary entry, plugin version) changes. `--concepts FILE` adds a deployment's own vocabulary.
 

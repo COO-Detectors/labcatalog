@@ -1,0 +1,45 @@
+# Concept vocabulary: names and canonical units only, no instrument knowledge. Each profile says
+# how its instrument fills a concept (profile `concepts:`); a profile may also define concepts of
+# its own (with type and unit) for anything beyond this list.
+#
+# core: true  -> a column of the generated `file_concepts` view (the small canonical core).
+# qualified   -> one value per qualifier (e.g. bias_voltage per bias line); long table only.
+# obs_info    -> the astro_metadata_translator ObservationInfo property it corresponds to.
+version: 1
+concepts:
+  device:
+    {type: str, core: true, obs_info: detector_serial,
+     description: "Unique device (detector) identifier, e.g. a serial number"}
+  image_type:
+    {type: str, core: true, obs_info: observation_type,
+     description: "bias, dark, flat, ..."}
+  test_type:
+    {type: str, core: true,
+     description: "Test the file belongs to: ptc, dark, superflat, ..."}
+  test_run:
+    {type: str, core: true,
+     description: "Test run identifier (one acquisition of one test)"}
+  timestamp:
+    {type: datetime, core: true, obs_info: datetime_begin,
+     description: "Start of the exposure (ISO 8601, UTC)"}
+  exposure_time:
+    {type: float, unit: s, core: true, obs_info: exposure_time,
+     description: "Time the detector was exposed to light"}
+  dark_time:
+    {type: float, unit: s, core: true, obs_info: dark_time,
+     description: "Total time dark current accumulated (exposure plus any dark padding)"}
+  detector_temp:
+    {type: float, unit: K, core: true,
+     description: "Detector temperature (measured)"}
+  detector_temp_setpoint:
+    {type: float, unit: K, description: "Detector temperature setpoint"}
+  wavelength:
+    {type: float, unit: nm, description: "Illumination wavelength (only when the light is on)"}
+  bias_voltage:
+    {type: float, unit: V, qualified: true, description: "Measured bias voltage, per bias line"}
+  bias_voltage_setpoint:
+    {type: float, unit: V, qualified: true, description: "Bias voltage setpoint, per bias line"}
+  back_bias:
+    {type: float, unit: V, description: "Substrate (back) bias voltage"}
+  gain:
+    {type: float, unit: electron/adu, qualified: true, description: "Gain, per amplifier"}

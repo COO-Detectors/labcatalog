@@ -40,6 +40,8 @@ class PluginRegistry:
         self.readers: list[HeaderReader] = []
         self.functions: dict[str, Callable[..., Any]] = {}
         self.plugins: dict[str, str] = {}  # name -> version of each loaded plugin
+        self.function_owner: dict[str, str] = {}  # function name -> plugin that registered it
+        self._registering: str | None = None
 
     @classmethod
     def default(cls, load_entry_points: bool = True) -> PluginRegistry:
@@ -64,7 +66,11 @@ class PluginRegistry:
     def add_plugin(self, plugin: Plugin) -> None:
         if not isinstance(plugin, Plugin):
             raise TypeError(f"{plugin!r} is not a labcatalog Plugin (name, version, register)")
-        plugin.register(self)
+        self._registering = plugin.name
+        try:
+            plugin.register(self)
+        finally:
+            self._registering = None
         self.plugins[plugin.name] = plugin.version
 
     def add_backend(self, cls: type[Backend], type: str | None = None) -> None:
@@ -74,8 +80,17 @@ class PluginRegistry:
         self.readers.append(reader)
 
     def add_function(self, name: str, fn: Callable[..., Any]) -> None:
-        """A named function profiles may reference (e.g. a derived-field computation)."""
+        """A named function profiles may reference (e.g. a derived-field computation). Results
+        are recorded with the registering plugin's name and version."""
+        if name in self.functions:
+            warnings.warn(f"function {name!r} registered twice; the later one wins", stacklevel=2)
         self.functions[name] = fn
+        self.function_owner[name] = self._registering or "core"
+
+    def function_version(self, name: str) -> tuple[str, str]:
+        """(plugin name, version) that provides a function."""
+        owner = self.function_owner.get(name, "core")
+        return owner, self.plugins.get(owner, "core")
 
     def function(self, name: str) -> Callable[..., Any] | None:
         fn = self.functions.get(name)

@@ -143,6 +143,21 @@ Tsweep, consistency), tdi (IPhisweep) 2,832, bintest 2,320, vcho 1,840, manual 3
 Built: config formats, posix + annex backends, identity, schema, `labcatalog scan` (filename parsing,
 completeness check per run (directory) by a profile-declared field (`grouping.complete_by`), overlap report), header extraction into a raw-header DB (`extract`), and
 discovery (`discover`: registry in the `attribute` table + `<profile>.registry.yml`/`.draft.yml`).
+Concept layer (`resolve`, package `concepts/`): vocabulary `concepts/concepts.yml` (core concepts
+device, image_type, test_type, test_run, timestamp, exposure_time, dark_time, detector_temp, plus
+shared qualified ones such as bias_voltage; names follow ObservationInfo where they overlap) and
+profile `concepts:` mappings, merged through extends/variants (`null` unmaps). Sources: keyword
+(optionally `scope:` EXTNAME regex, per HDU for a qualified concept), field, expr (safe arithmetic:
+names = primary keywords, `field.X`, `concept.X`, `kw('MJD-0BS')`), pattern (qualifier from group
+`q`), table (declared table rows, qualifier = row key), plugin (registered function; plugin name +
+version recorded), sidecar (not built: warned). `unit:` converts to the concept's unit. A profile
+can define its own concepts by giving `type:` (it cannot redefine a vocabulary one). Output:
+`condition` long table (value_num/value_text, qualifier, hdu_index), `resolution` (mapping hash ->
+incremental), `concept` table, generated `file_concepts` wide view of the core concepts. Profile
+errors (unknown concept, two sources, unit mismatch, cycles) fail before any file is read; bad
+values are counted per concept, never crash. dtu_v0 maps the core plus back_bias, bias_voltage(_setpoint)
+from ARCHON_BIASES, and DTU-only dark_only_time, led, slot: on 256 real files lit = level,
+dark = 0.8 s (superflat), T_DET_1 = 160.00 K.
 Small tables a profile declares (`tables:`: extname, key column, label column, columns, max_rows)
 are read by `extract` in the same pass as headers, by column name, into the raw DB (`table_data`
 -> content-addressed `table_blob`: the same Archon table repeats per amp and across an exposure's
@@ -214,12 +229,9 @@ Annex forms seen here (all handled by backends/annex.py, tested in test_extract_
 Zero-config scan of the whole repo takes ~1.5 min on Windows.
 
 Next, in order:
-1. Concept layer (design agreed in chat, not built): `concepts.yml` vocabulary; profile `concepts:`
-   mappings with source types keyword, expr (DTU s+ms sums), keyword pattern with qualifier (opmd
-   `V_OD{n}ST`), table (DTU ARCHON_BIASES rows), sidecar, plugin (named function from an instrument
-   plugin); generic `condition` long table; generated wide views. Core concept names/units follow
-   astro_metadata_translator's ObservationInfo where they overlap (exposure_time vs dark_time fits
-   DTU's lit vs total time). Then curate dtu_v0 and write an opmd profile against it.
+1. Concept layer, rest: an opmd profile against the vocabulary (pattern sources for `V_OD{n}ST`,
+   MONOWL as wavelength only with the light on: a `when:` condition or a plugin); per-profile wide
+   views for profile concepts and pivots of qualified ones; exposure/test_run aggregates.
 2. Sidecar parsing + joins (metadata.yml holds the full Archon config, module props, file manifest,
    test_metadata); exposure/test_run rows; stable keys.
 3. Background hasher.

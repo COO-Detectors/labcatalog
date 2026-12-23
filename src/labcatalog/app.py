@@ -1,10 +1,11 @@
 """LabCatalog: the one object a script or the CLI needs. Holds the profiles, the plugin registry
-and both databases, and runs the pipeline stages (scan -> extract -> discover)."""
+and both databases, and runs the pipeline stages (scan -> extract -> discover; extract -> resolve)."""
 from __future__ import annotations
 
 from pathlib import Path
 
 from .backends.base import Backend
+from .concepts import Resolver, ResolveStats, Vocabulary
 from .config import ProfileSet, SourceConfig
 from .discover import Discoverer, Registry
 from .extract import Extractor, ExtractStats
@@ -16,8 +17,10 @@ from .store import Catalog, RawHeaderStore
 
 class LabCatalog:
     def __init__(self, db: str | Path, raw_db: str | Path | None = None,
-                 profiles: ProfileSet | None = None, plugins: PluginRegistry | None = None):
+                 profiles: ProfileSet | None = None, plugins: PluginRegistry | None = None,
+                 vocabulary: Vocabulary | None = None):
         self.profiles = profiles if profiles is not None else ProfileSet()
+        self.vocabulary = vocabulary if vocabulary is not None else Vocabulary.load()
         self.plugins = plugins if plugins is not None else PluginRegistry.default()
         self.catalog = Catalog(db)
         self._raw_path = raw_db
@@ -58,6 +61,12 @@ class LabCatalog:
             for reg in regs.values():
                 self.catalog.store_registry(reg)
         return regs
+
+    def resolve(self, profile: str | None = None, source_id: str | None = None,
+                force: bool = False) -> ResolveStats:
+        """Fill concepts from raw headers, tables and path fields (profile `concepts:`)."""
+        return Resolver(self.catalog, self.raw, self.profiles, self.plugins,
+                        self.vocabulary).run(profile, source_id, force)
 
     def write_discovery(self, reg: Registry, out_dir: Path | str) -> tuple[Path, Path]:
         """Write <profile>[.<variant>].registry.yml and .draft.yml; returns both paths."""

@@ -19,5 +19,8 @@ labcatalog = "labcatalog.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+labcatalog = ["*.sql", "concepts/*.yml"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

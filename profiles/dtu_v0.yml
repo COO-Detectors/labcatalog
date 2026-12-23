@@ -87,6 +87,37 @@ variants:
     vcho:
       grouping: {independent_variable: [vrd, vog]}
 
+# Concepts (vocabulary: src/labcatalog/concepts/concepts.yml). Archon timing core: integration time
+# is split into whole seconds + milliseconds; integrate_illum_* = with the light on (= the filename
+# level, confirmed PTC, superflat, bintest), integrate_* = dark padding before it. So the lit time
+# is exposure_time and dark + lit is dark_time (ObservationInfo meanings). Biases are all zeros.
+concepts:
+  device: {keyword: CCD_SERN}
+  image_type: {field: imtype}
+  test_type: {field: test_type}
+  test_run: {field: run}
+  timestamp: {keyword: TIMEUTC}
+  exposure_time: {expr: "integrate_illum_s + integrate_illum_ms / 1000", unit: s}
+  dark_time:
+    expr: "integrate_s + integrate_ms / 1000 + integrate_illum_s + integrate_illum_ms / 1000"
+    unit: s
+  # T_DET_1 in degC (presumed: -108.15 and -113.15 are 165.00 K and 160.00 K exactly). Which of
+  # T_DET_1/T_DET_2 is the detector sensor is not confirmed.
+  detector_temp: {keyword: T_DET_1, unit: degC}
+  # backbias_volts is missing from superflat flat frames (present on their biases); the run's
+  # VBB is in metadata.yml test_metadata, so those flats need the sidecar source (not built).
+  back_bias: {keyword: backbias_volts, unit: V}
+  bias_voltage: {table: ARCHON_BIASES, column: Vmeas, unit: V}
+  bias_voltage_setpoint: {table: ARCHON_BIASES, column: Vset, unit: V}
+  # DTU concepts beyond the vocabulary
+  dark_only_time:
+    expr: "integrate_s + integrate_ms / 1000"
+    type: float
+    unit: s
+    description: "Dark padding before the lit integration (Archon integrate_s/_ms)"
+  led: {keyword: LED, type: str, description: "LED used for illumination"}
+  slot: {field: slot, type: int, description: "Focal plane slot of the detector"}
+
 # Small tables read into the raw store as rows, by column name (the column order differs between
 # bias and flat frames). Bias/clock voltages are rows here, not header cards. key = the column that
 # names a row; label = a human description kept with it.

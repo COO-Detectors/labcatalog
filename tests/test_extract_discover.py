@@ -54,6 +54,9 @@ def fits_bytes(primary: list[tuple], amps=("AMPE", "AMPF"), seed=0, flip=False) 
 def dtu_primary(slot, imtype, level, rep, seq):
     return [("CCD_SERN", SERIALS[slot]), ("DTU_POS", slot), ("SEQNUM", f"{seq}    "),
             ("integrate_s", 0 if imtype == "bias" else 120), ("LAMPLVL", level),
+            ("integrate_ms", 0), ("integrate_illum_s", int(level)),
+            ("integrate_illum_ms", round((level - int(level)) * 1000)),
+            ("backbias_volts", "-30.0"), ("LED", "GREEN"),
             ("T_DET_1", -113.0 - 0.01 * seq - slot), ("ILLUM", "False"), ("ILLUM", 0),
             ("TIMEUTC", f"2026-10-07T20:{seq:02d}:12.224")]
 

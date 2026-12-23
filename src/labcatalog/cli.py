@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from .app import LabCatalog
+from .concepts import MappingError, Vocabulary
 from .config import ProfileSet, SourceConfig
 
 
@@ -19,7 +20,9 @@ def _sources(args) -> list[SourceConfig]:
 
 
 def _open(args) -> LabCatalog:
-    return LabCatalog(args.db, getattr(args, "raw_db", None), ProfileSet.load(args.profiles))
+    concepts = getattr(args, "concepts", None)
+    return LabCatalog(args.db, getattr(args, "raw_db", None), ProfileSet.load(args.profiles),
+                      vocabulary=Vocabulary.load(concepts) if concepts else None)
 
 
 def _add_common(p):
@@ -88,6 +91,25 @@ def cmd_discover(args) -> int:
     return 0
 
 
+def cmd_resolve(args) -> int:
+    with _open(args) as lc:
+        try:
+            st = lc.resolve(profile=args.profile, source_id=args.source, force=args.force)
+        except MappingError as e:
+            print(f"labcatalog: {e}", file=sys.stderr)
+            return 2
+        print(" ".join(f"{k}={v}" for k, v in st.as_dict().items()))
+        if not st.files:
+            print("nothing to resolve: no extracted file has a profile with `concepts:`")
+        for c, n in sorted(st.missing.items()):
+            print(f"  {c}: no value in {n} files")
+        for c, n in sorted(st.bad.items()):
+            print(f"  {c}: unusable value in {n} files, e.g. {st.bad_examples[c]}")
+        for w in st.warnings:
+            print(f"  WARNING {w}")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="labcatalog")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -111,6 +133,14 @@ def main(argv=None) -> int:
     di.add_argument("--profile", help="only this profile (_unprofiled for unmatched files)")
     di.add_argument("--out", type=Path, help="write <profile>.registry.yml and .draft.yml here")
     di.set_defaults(func=cmd_discover)
+
+    rs = sub.add_parser("resolve", help="fill concepts (profile `concepts:`) into the catalog")
+    _add_common(rs)
+    rs.add_argument("--raw-db", required=True, type=Path, help="raw header DB")
+    rs.add_argument("--profile", help="only this profile")
+    rs.add_argument("--concepts", type=Path, help="extra vocabulary file (adds concepts)")
+    rs.add_argument("--force", action="store_true", help="re-resolve already resolved files")
+    rs.set_defaults(func=cmd_resolve)
 
     args = ap.parse_args(argv)
     return args.func(args)
