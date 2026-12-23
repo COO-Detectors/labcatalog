@@ -160,7 +160,8 @@ class ScopeStats:
     hdus: int = 0
     files: set = field(default_factory=set)              # content_ids
     shapes: Counter = field(default_factory=Counter)
-    columns: Counter = field(default_factory=Counter)
+    columns: Counter = field(default_factory=Counter)        # sorted column names -> HDUs
+    column_orders: Counter = field(default_factory=Counter)  # columns as stored -> HDUs
     commentary: int = 0
     keywords: dict[str, KeywordStats] = field(default_factory=lambda: defaultdict(KeywordStats))
 
@@ -197,7 +198,10 @@ class ScopeStats:
                                  if f"NAXIS{i}" in hdr)] += 1
         if hdu.kind in ("bintable", "table"):
             n_cols = int(hdr.get("TFIELDS", 0) or 0)
-            self.columns[tuple(hdr.get(f"TTYPE{i}") for i in range(1, n_cols + 1))] += 1
+            names = [str(hdr.get(f"TTYPE{i}")) for i in range(1, n_cols + 1)]
+            # by name: the same columns in another order are the same table (DTU bias vs flat)
+            self.columns[tuple(sorted(names, key=str.lower))] += 1
+            self.column_orders[tuple(names)] += 1
         for kw, obs in occ.items():
             self.keywords[kw].add(obs, f)
 
@@ -209,7 +213,7 @@ class ScopeStats:
                                                  if kw in p.keywords]) for kw in names}
         for p in parts:
             out.members += p.members; out.hdus += p.hdus; out.files |= p.files
-            out.shapes += p.shapes; out.columns += p.columns; out.commentary += p.commentary
+            out.shapes += p.shapes; out.columns += p.columns; out.column_orders += p.column_orders; out.commentary += p.commentary
         return out
 
     def report(self, files: list[FileRecord], field_names: list[str], n_files: int) -> dict:
@@ -225,6 +229,8 @@ class ScopeStats:
             rep["shapes"] = dict(self.shapes.most_common())
         if self.columns:
             rep["columns"] = [{"names": list(c), "hdus": n} for c, n in self.columns.most_common()]
+            if len(self.column_orders) > len(self.columns):
+                rep["column_orders"] = len(self.column_orders)  # same names, stored in other orders
         if self.commentary:
             rep["commentary_cards"] = self.commentary
 

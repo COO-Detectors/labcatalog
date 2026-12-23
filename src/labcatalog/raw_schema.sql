@@ -19,3 +19,33 @@ CREATE TABLE IF NOT EXISTS hdu (
     cards_json TEXT NOT NULL,
     PRIMARY KEY (content_id, hdu_index)
 ) WITHOUT ROWID;
+
+-- Small tables a profile declares (`tables:`), one row per table HDU. Compact JSON:
+--   {"key": col, "label": col|null, "columns": [...], "rows": [[key, label, v1, v2, ...], ...]}
+-- Columns are read by name; values are plain JSON (NaN -> null).
+-- Stored once per distinct table (table_blob, keyed by a hash of data_json): the same Archon
+-- table repeats per amplifier and across every file of an exposure, often of a run.
+CREATE TABLE IF NOT EXISTS table_blob (
+    blob_hash TEXT PRIMARY KEY,         -- sha256 hex of data_json
+    data_json TEXT NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS table_data (
+    content_id TEXT NOT NULL,
+    hdu_index  INTEGER NOT NULL,
+    extname    TEXT NOT NULL,
+    n_rows     INTEGER NOT NULL,
+    blob_hash  TEXT NOT NULL REFERENCES table_blob(blob_hash),
+    PRIMARY KEY (content_id, hdu_index)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_table_data_blob ON table_data(blob_hash);
+
+-- Which table specs have been read for a content, so a new or changed spec re-reads only tables.
+CREATE TABLE IF NOT EXISTS table_extraction (
+    content_id   TEXT PRIMARY KEY,
+    spec_hash    TEXT NOT NULL,     -- hash of the declared specs used
+    extractor    TEXT NOT NULL,     -- reader name:tables_version
+    extracted_at TEXT NOT NULL,
+    n_tables     INTEGER,
+    error        TEXT               -- NULL on success
+);

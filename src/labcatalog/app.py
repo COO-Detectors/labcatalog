@@ -45,7 +45,7 @@ class LabCatalog:
 
     def extract(self, source: SourceConfig, *, limit: int | None = None, force: bool = False,
                 only_profiled: bool = False, progress: Progress | None = None) -> ExtractStats:
-        ex = Extractor(self.catalog, self.raw, self.plugins.readers)
+        ex = Extractor(self.catalog, self.raw, self.plugins.readers, self.profiles)
         return ex.run(self.backend(source), limit=limit, force=force,
                       only_profiled=only_profiled, progress=progress)
 

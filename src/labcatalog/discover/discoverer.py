@@ -4,14 +4,34 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable
+from itertools import chain
 from datetime import datetime, timezone
 
 from ..config import ProfileSet
-from ..model import FileRecord, Hdu
+from ..model import Card, FileRecord, Hdu, TableData
 from ..store import Catalog, RawHeaderStore
 from .registry import Registry
 from .stats import ScopeStats
 from .values import natural_key
+
+
+def _vtype(v) -> str:
+    if v is None:
+        return "undef"
+    return {bool: "bool", int: "int", float: "float"}.get(type(v), "str")
+
+
+def table_rows_hdu(t: TableData) -> Hdu:
+    """A table's rows as a pseudo-HDU '<EXTNAME>.rows' so discovery treats each (row key, column)
+    like a header card: keyword '<key>.<column>' (row '#<n>' when the key is empty), the row label
+    as the card comment. A bias voltage then shows up as e.g. 'XVN1.Vset', per file."""
+    cards = []
+    for n, row in enumerate(t.rows):
+        key, label, values = row[0], row[1], row[2:]
+        name = str(key).strip() if key not in (None, "") else f"#{n}"
+        for col, v in zip(t.columns, values):
+            cards.append(Card(f"{name}.{col}", _vtype(v), v, label or None))
+    return Hdu(t.hdu_index, "table_rows", f"{t.extname}.rows", None, cards)
 
 
 class Discoverer:
@@ -36,7 +56,10 @@ class Discoverer:
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         regs = {}
         for (prof, variant), pf in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")):
-            reg = self.analyse(prof, pf, self.raw.hdus([f.content_id for f in pf]), now)
+            cids = [f.content_id for f in pf]
+            hdus = chain(self.raw.hdus(cids),
+                         ((cid, table_rows_hdu(t)) for cid, t in self.raw.tables(cids)))
+            reg = self.analyse(prof, pf, hdus, now)
             reg.variant = variant
             regs[reg.name] = reg
         return regs

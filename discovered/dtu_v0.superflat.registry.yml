@@ -1,6 +1,6 @@
 profile: dtu_v0
 variant: superflat
-generated: '2026-12-23T04:34:04+00:00'
+generated: '2026-12-23T04:47:55+00:00'
 extractor: headers-1
 files: 16
 runs: 1
@@ -828,26 +828,4481 @@ scopes:
     presence: 1.0
     columns:
     - names:
-      - Imeas
-      - Vset
       - enable
-      - order
+      - Imeas
       - Iset
       - label
       - name
-      - Vmeas
-      hdus: 8
-    - names:
-      - Imeas
-      - Vset
-      - label
-      - Iset
       - order
-      - enable
-      - name
       - Vmeas
-      hdus: 8
+      - Vset
+      hdus: 16
+    column_orders: 2
     keywords: {}
+  ARCHON_BIASES.rows:
+    kind: table_rows
+    members:
+      ARCHON_BIASES.rows: 16
+    hdus: 16
+    files: 16
+    presence: 1.0
+    keywords:
+      HVHC1.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: SCI E Output Drain
+      HVHC1.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 22.224
+        max: 22.23
+        examples:
+        - - 22.224
+          - 8
+        - - 22.23
+          - 8
+        comment: SCI E Output Drain
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVHC1.Iset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 27
+        max: 27
+        examples:
+        - - 27.0
+          - 16
+        comment: SCI E Output Drain
+      HVHC1.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1
+          - 16
+        comment: SCI E Output Drain
+      HVHC1.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 28.999
+        max: 29
+        examples:
+        - - 29.0
+          - 8
+        - - 28.999
+          - 8
+        comment: SCI E Output Drain
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+        same_values_as:
+        - HVHC2.Vmeas
+        - HVHC3.Vmeas
+        - HVHC4.Vmeas
+      HVHC1.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 29
+        max: 29
+        examples:
+        - - 29.0
+          - 16
+        comment: SCI E Output Drain
+      HVHC2.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: SCI F Output Drain
+      HVHC2.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 22.463
+        max: 22.499
+        examples:
+        - - 22.463
+          - 8
+        - - 22.499
+          - 8
+        comment: SCI F Output Drain
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVHC2.Iset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 27
+        max: 27
+        examples:
+        - - 27.0
+          - 16
+        comment: SCI F Output Drain
+      HVHC2.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1
+          - 16
+        comment: SCI F Output Drain
+      HVHC2.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 28.999
+        max: 29
+        examples:
+        - - 29.0
+          - 8
+        - - 28.999
+          - 8
+        comment: SCI F Output Drain
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+        same_values_as:
+        - HVHC1.Vmeas
+        - HVHC3.Vmeas
+        - HVHC4.Vmeas
+      HVHC2.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 29
+        max: 29
+        examples:
+        - - 29.0
+          - 16
+        comment: SCI F Output Drain
+      HVHC3.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: SCI2 E Output Drain
+      HVHC3.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 22.435
+        max: 22.496
+        examples:
+        - - 22.435
+          - 8
+        - - 22.496
+          - 8
+        comment: SCI2 E Output Drain
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVHC3.Iset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 27
+        max: 27
+        examples:
+        - - 27.0
+          - 16
+        comment: SCI2 E Output Drain
+      HVHC3.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1
+          - 16
+        comment: SCI2 E Output Drain
+      HVHC3.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 28.999
+        max: 29
+        examples:
+        - - 29.0
+          - 8
+        - - 28.999
+          - 8
+        comment: SCI2 E Output Drain
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+        same_values_as:
+        - HVHC1.Vmeas
+        - HVHC2.Vmeas
+        - HVHC4.Vmeas
+      HVHC3.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 29
+        max: 29
+        examples:
+        - - 29.0
+          - 16
+        comment: SCI2 E Output Drain
+      HVHC4.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: SCI2 F Output Drain
+      HVHC4.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 22.556
+        max: 22.597
+        examples:
+        - - 22.556
+          - 8
+        - - 22.597
+          - 8
+        comment: SCI2 F Output Drain
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVHC4.Iset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 27
+        max: 27
+        examples:
+        - - 27.0
+          - 16
+        comment: SCI2 F Output Drain
+      HVHC4.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1
+          - 16
+        comment: SCI2 F Output Drain
+      HVHC4.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 28.999
+        max: 29
+        examples:
+        - - 29.0
+          - 8
+        - - 28.999
+          - 8
+        comment: SCI2 F Output Drain
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+        same_values_as:
+        - HVHC1.Vmeas
+        - HVHC2.Vmeas
+        - HVHC3.Vmeas
+      HVHC4.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 29
+        max: 29
+        examples:
+        - - 29.0
+          - 16
+        comment: SCI2 F Output Drain
+      HVHC5.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      HVHC5.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: -0.102
+        max: -0.035
+        examples:
+        - - -0.102
+          - 8
+        - - -0.035
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVHC5.Iset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      HVHC5.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      HVHC5.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.002
+        max: 0.002
+        examples:
+        - - 0.002
+          - 16
+      HVHC5.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      HVLC1.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      HVLC1.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: -0.008
+        max: 0.002
+        examples:
+        - - -0.008
+          - 8
+        - - 0.002
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC1.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      HVLC1.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      HVLC1.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      HVLC1.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      HVLC10.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: FCS2 Reset Drain A
+      HVLC10.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.503
+        max: 0.521
+        examples:
+        - - 0.503
+          - 8
+        - - 0.521
+          - 8
+        comment: FCS2 Reset Drain A
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC10.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: FCS2 Reset Drain A
+      HVLC10.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2
+        max: 2
+        examples:
+        - - 2
+          - 16
+        comment: FCS2 Reset Drain A
+      HVLC10.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 14.5
+        max: 14.5
+        examples:
+        - - 14.5
+          - 16
+        comment: FCS2 Reset Drain A
+      HVLC10.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 14.5
+        max: 14.5
+        examples:
+        - - 14.5
+          - 16
+        comment: FCS2 Reset Drain A
+      HVLC11.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: FCS2 Reset Drain B
+      HVLC11.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.502
+        max: 0.514
+        examples:
+        - - 0.502
+          - 8
+        - - 0.514
+          - 8
+        comment: FCS2 Reset Drain B
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC11.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: FCS2 Reset Drain B
+      HVLC11.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2
+        max: 2
+        examples:
+        - - 2
+          - 16
+        comment: FCS2 Reset Drain B
+      HVLC11.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 14.499
+        max: 14.499
+        examples:
+        - - 14.499
+          - 16
+        comment: FCS2 Reset Drain B
+      HVLC11.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 14.5
+        max: 14.5
+        examples:
+        - - 14.5
+          - 16
+        comment: FCS2 Reset Drain B
+      HVLC12.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: FCS Overflow Drain
+      HVLC12.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.523
+        max: 0.524
+        examples:
+        - - 0.523
+          - 8
+        - - 0.524
+          - 8
+        comment: FCS Overflow Drain
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC12.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: FCS Overflow Drain
+      HVLC12.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2
+        max: 2
+        examples:
+        - - 2
+          - 16
+        comment: FCS Overflow Drain
+      HVLC12.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 14.899
+        max: 14.9
+        examples:
+        - - 14.9
+          - 8
+        - - 14.899
+          - 8
+        comment: FCS Overflow Drain
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC12.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 14.9
+        max: 14.9
+        examples:
+        - - 14.9
+          - 16
+        comment: FCS Overflow Drain
+      HVLC13.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: FCS1 Output Drain A
+      HVLC13.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 2.808
+        max: 2.812
+        examples:
+        - - 2.808
+          - 8
+        - - 2.812
+          - 8
+        comment: FCS1 Output Drain A
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC13.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: FCS1 Output Drain A
+      HVLC13.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2
+        max: 2
+        examples:
+        - - 2
+          - 16
+        comment: FCS1 Output Drain A
+      HVLC13.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 24.299
+        max: 24.3
+        examples:
+        - - 24.3
+          - 8
+        - - 24.299
+          - 8
+        comment: FCS1 Output Drain A
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+        same_values_as:
+        - HVLC15.Vmeas
+      HVLC13.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 24.3
+        max: 24.3
+        examples:
+        - - 24.3
+          - 16
+        comment: FCS1 Output Drain A
+      HVLC14.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: FCS1 Output Drain B
+      HVLC14.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 2.723
+        max: 2.728
+        examples:
+        - - 2.723
+          - 8
+        - - 2.728
+          - 8
+        comment: FCS1 Output Drain B
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC14.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: FCS1 Output Drain B
+      HVLC14.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2
+        max: 2
+        examples:
+        - - 2
+          - 16
+        comment: FCS1 Output Drain B
+      HVLC14.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 24.299
+        max: 24.299
+        examples:
+        - - 24.299
+          - 16
+        comment: FCS1 Output Drain B
+      HVLC14.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 24.3
+        max: 24.3
+        examples:
+        - - 24.3
+          - 16
+        comment: FCS1 Output Drain B
+      HVLC15.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: FCS2 Output Drain A
+      HVLC15.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 2.799
+        max: 2.811
+        examples:
+        - - 2.799
+          - 8
+        - - 2.811
+          - 8
+        comment: FCS2 Output Drain A
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC15.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: FCS2 Output Drain A
+      HVLC15.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2
+        max: 2
+        examples:
+        - - 2
+          - 16
+        comment: FCS2 Output Drain A
+      HVLC15.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 24.299
+        max: 24.3
+        examples:
+        - - 24.3
+          - 8
+        - - 24.299
+          - 8
+        comment: FCS2 Output Drain A
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+        same_values_as:
+        - HVLC13.Vmeas
+      HVLC15.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 24.3
+        max: 24.3
+        examples:
+        - - 24.3
+          - 16
+        comment: FCS2 Output Drain A
+      HVLC16.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: FCS2 Output Drain B
+      HVLC16.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 3.21
+        max: 3.223
+        examples:
+        - - 3.21
+          - 8
+        - - 3.223
+          - 8
+        comment: FCS2 Output Drain B
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC16.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: FCS2 Output Drain B
+      HVLC16.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2
+        max: 2
+        examples:
+        - - 2
+          - 16
+        comment: FCS2 Output Drain B
+      HVLC16.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 24.299
+        max: 24.299
+        examples:
+        - - 24.299
+          - 16
+        comment: FCS2 Output Drain B
+      HVLC16.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 24.3
+        max: 24.3
+        examples:
+        - - 24.3
+          - 16
+        comment: FCS2 Output Drain B
+      HVLC17.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      HVLC17.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: -0.002
+        max: 0.008
+        examples:
+        - - -0.002
+          - 8
+        - - 0.008
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC17.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      HVLC17.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      HVLC17.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      HVLC17.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      HVLC18.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      HVLC18.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: -0.013
+        max: -0.011
+        examples:
+        - - -0.011
+          - 8
+        - - -0.013
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC18.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      HVLC18.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      HVLC18.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      HVLC18.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      HVLC19.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      HVLC19.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: -0.012
+        max: 0.002
+        examples:
+        - - -0.012
+          - 8
+        - - 0.002
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC19.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      HVLC19.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      HVLC19.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      HVLC19.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      HVLC2.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: SCI1 Guard Drain
+      HVLC2.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.826
+        max: 0.835
+        examples:
+        - - 0.826
+          - 8
+        - - 0.835
+          - 8
+        comment: SCI1 Guard Drain
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC2.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: SCI1 Guard Drain
+      HVLC2.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1
+          - 16
+        comment: SCI1 Guard Drain
+      HVLC2.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 23.999
+        max: 23.999
+        examples:
+        - - 23.999
+          - 16
+        comment: SCI1 Guard Drain
+      HVLC2.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 24
+        max: 24
+        examples:
+        - - 24.0
+          - 16
+        comment: SCI1 Guard Drain
+      HVLC20.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      HVLC20.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: -0.005
+        max: 0.004
+        examples:
+        - - -0.005
+          - 8
+        - - 0.004
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC20.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      HVLC20.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      HVLC20.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      HVLC20.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      HVLC21.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: SCI2 E Reset Drain
+      HVLC21.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.598
+        max: 0.609
+        examples:
+        - - 0.598
+          - 8
+        - - 0.609
+          - 8
+        comment: SCI2 E Reset Drain
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC21.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: SCI2 E Reset Drain
+      HVLC21.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1
+          - 16
+        comment: SCI2 E Reset Drain
+      HVLC21.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 17.499
+        max: 17.499
+        examples:
+        - - 17.499
+          - 16
+        comment: SCI2 E Reset Drain
+      HVLC21.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 17.5
+        max: 17.5
+        examples:
+        - - 17.5
+          - 16
+        comment: SCI2 E Reset Drain
+      HVLC22.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: SCI2 F Reset Drain
+      HVLC22.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.609
+        max: 0.62
+        examples:
+        - - 0.609
+          - 8
+        - - 0.62
+          - 8
+        comment: SCI2 F Reset Drain
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC22.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: SCI2 F Reset Drain
+      HVLC22.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1
+          - 16
+        comment: SCI2 F Reset Drain
+      HVLC22.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 17.499
+        max: 17.5
+        examples:
+        - - 17.5
+          - 8
+        - - 17.499
+          - 8
+        comment: SCI2 F Reset Drain
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+        same_values_as:
+        - HVLC6.Vmeas
+      HVLC22.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 17.5
+        max: 17.5
+        examples:
+        - - 17.5
+          - 16
+        comment: SCI2 F Reset Drain
+      HVLC23.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      HVLC23.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: -0.022
+        max: -0.004
+        examples:
+        - - -0.022
+          - 8
+        - - -0.004
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC23.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      HVLC23.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      HVLC23.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      HVLC23.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      HVLC24.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      HVLC24.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: -0.016
+        max: -0.005
+        examples:
+        - - -0.016
+          - 8
+        - - -0.005
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC24.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      HVLC24.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      HVLC24.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      HVLC24.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      HVLC3.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: SCI2 Guard drain
+      HVLC3.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.842
+        max: 0.852
+        examples:
+        - - 0.842
+          - 8
+        - - 0.852
+          - 8
+        comment: SCI2 Guard drain
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC3.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: SCI2 Guard drain
+      HVLC3.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1
+          - 16
+        comment: SCI2 Guard drain
+      HVLC3.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 23.999
+        max: 23.999
+        examples:
+        - - 23.999
+          - 16
+        comment: SCI2 Guard drain
+      HVLC3.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 24
+        max: 24
+        examples:
+        - - 24.0
+          - 16
+        comment: SCI2 Guard drain
+      HVLC4.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      HVLC4.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.002
+        max: 0.003
+        examples:
+        - - 0.002
+          - 8
+        - - 0.003
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+        same_values_as:
+        - LVLC12.Imeas
+      HVLC4.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      HVLC4.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      HVLC4.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      HVLC4.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      HVLC5.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: SCI1 E Reset Drain
+      HVLC5.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.601
+        max: 0.617
+        examples:
+        - - 0.601
+          - 8
+        - - 0.617
+          - 8
+        comment: SCI1 E Reset Drain
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC5.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: SCI1 E Reset Drain
+      HVLC5.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1
+          - 16
+        comment: SCI1 E Reset Drain
+      HVLC5.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 17.499
+        max: 17.499
+        examples:
+        - - 17.499
+          - 16
+        comment: SCI1 E Reset Drain
+      HVLC5.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 17.5
+        max: 17.5
+        examples:
+        - - 17.5
+          - 16
+        comment: SCI1 E Reset Drain
+      HVLC6.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: SCI1 F Reset Drain
+      HVLC6.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.606
+        max: 0.623
+        examples:
+        - - 0.606
+          - 8
+        - - 0.623
+          - 8
+        comment: SCI1 F Reset Drain
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC6.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: SCI1 F Reset Drain
+      HVLC6.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1
+          - 16
+        comment: SCI1 F Reset Drain
+      HVLC6.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 17.499
+        max: 17.5
+        examples:
+        - - 17.5
+          - 8
+        - - 17.499
+          - 8
+        comment: SCI1 F Reset Drain
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+        same_values_as:
+        - HVLC22.Vmeas
+      HVLC6.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 17.5
+        max: 17.5
+        examples:
+        - - 17.5
+          - 16
+        comment: SCI1 F Reset Drain
+      HVLC7.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      HVLC7.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: -0.016
+        max: -0.006
+        examples:
+        - - -0.016
+          - 8
+        - - -0.006
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC7.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      HVLC7.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      HVLC7.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      HVLC7.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      HVLC8.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: FCS1 Reset Drain A
+      HVLC8.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.467
+        max: 0.484
+        examples:
+        - - 0.467
+          - 8
+        - - 0.484
+          - 8
+        comment: FCS1 Reset Drain A
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC8.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: FCS1 Reset Drain A
+      HVLC8.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2
+        max: 2
+        examples:
+        - - 2
+          - 16
+        comment: FCS1 Reset Drain A
+      HVLC8.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 13.999
+        max: 14
+        examples:
+        - - 14.0
+          - 8
+        - - 13.999
+          - 8
+        comment: FCS1 Reset Drain A
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC8.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 14
+        max: 14
+        examples:
+        - - 14.0
+          - 16
+        comment: FCS1 Reset Drain A
+      HVLC9.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: FCS1 Reset Drain B
+      HVLC9.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.488
+        max: 0.495
+        examples:
+        - - 0.488
+          - 8
+        - - 0.495
+          - 8
+        comment: FCS1 Reset Drain B
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      HVLC9.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: FCS1 Reset Drain B
+      HVLC9.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2
+        max: 2
+        examples:
+        - - 2
+          - 16
+        comment: FCS1 Reset Drain B
+      HVLC9.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 14
+        max: 14
+        examples:
+        - - 14.0
+          - 16
+        comment: FCS1 Reset Drain B
+      HVLC9.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 14
+        max: 14
+        examples:
+        - - 14.0
+          - 16
+        comment: FCS1 Reset Drain B
+      LVHC1.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: SCI Summing Well - Low
+      LVHC1.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: -14.95
+        max: -14.945
+        examples:
+        - - -14.945
+          - 8
+        - - -14.95
+          - 8
+        comment: SCI Summing Well - Low
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVHC1.Iset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 20
+        max: 20
+        examples:
+        - - 20.0
+          - 16
+        comment: SCI Summing Well - Low
+      LVHC1.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 5
+        max: 5
+        examples:
+        - - 5
+          - 16
+        comment: SCI Summing Well - Low
+      LVHC1.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2
+        max: 2
+        examples:
+        - - 2.0
+          - 16
+        comment: SCI Summing Well - Low
+      LVHC1.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2
+        max: 2
+        examples:
+        - - 2.0
+          - 16
+        comment: SCI Summing Well - Low
+      LVHC2.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: SCI Summing Well - High
+      LVHC2.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 15.598
+        max: 15.701
+        examples:
+        - - 15.701
+          - 8
+        - - 15.598
+          - 8
+        comment: SCI Summing Well - High
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVHC2.Iset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 20
+        max: 20
+        examples:
+        - - 20.0
+          - 16
+        comment: SCI Summing Well - High
+      LVHC2.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 5
+        max: 5
+        examples:
+        - - 5
+          - 16
+        comment: SCI Summing Well - High
+      LVHC2.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 11
+        max: 11
+        examples:
+        - - 11.0
+          - 16
+        comment: SCI Summing Well - High
+      LVHC2.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 11
+        max: 11
+        examples:
+        - - 11.0
+          - 16
+        comment: SCI Summing Well - High
+      LVHC3.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: SCI Reset Gate - High
+      LVHC3.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 15.073
+        max: 15.214
+        examples:
+        - - 15.073
+          - 8
+        - - 15.214
+          - 8
+        comment: SCI Reset Gate - High
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVHC3.Iset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 20
+        max: 20
+        examples:
+        - - 20.0
+          - 16
+        comment: SCI Reset Gate - High
+      LVHC3.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 5
+        max: 5
+        examples:
+        - - 5
+          - 16
+        comment: SCI Reset Gate - High
+      LVHC3.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 12
+        max: 12
+        examples:
+        - - 12.0
+          - 16
+        comment: SCI Reset Gate - High
+      LVHC3.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 12
+        max: 12
+        examples:
+        - - 12.0
+          - 16
+        comment: SCI Reset Gate - High
+      LVHC4.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: SCI Reset Gate - Low
+      LVHC4.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: -14.494
+        max: -14.425
+        examples:
+        - - -14.494
+          - 8
+        - - -14.425
+          - 8
+        comment: SCI Reset Gate - Low
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVHC4.Iset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 20
+        max: 20
+        examples:
+        - - 20.0
+          - 16
+        comment: SCI Reset Gate - Low
+      LVHC4.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 5
+        max: 5
+        examples:
+        - - 5
+          - 16
+        comment: SCI Reset Gate - Low
+      LVHC4.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 5.5
+        max: 5.5
+        examples:
+        - - 5.5
+          - 16
+        comment: SCI Reset Gate - Low
+      LVHC4.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 5.5
+        max: 5.5
+        examples:
+        - - 5.5
+          - 16
+        comment: SCI Reset Gate - Low
+      LVHC5.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      LVHC5.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.276
+        max: 0.279
+        examples:
+        - - 0.276
+          - 8
+        - - 0.279
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVHC5.Iset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVHC5.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      LVHC5.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.572
+        max: 0.572
+        examples:
+        - - 0.572
+          - 16
+      LVHC5.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVHC6.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      LVHC6.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.008
+        max: 0.145
+        examples:
+        - - 0.008
+          - 8
+        - - 0.145
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVHC6.Iset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVHC6.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      LVHC6.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVHC6.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC1.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: LVDS Receiver Output Enable
+      LVLC1.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.089
+        max: 0.089
+        examples:
+        - - 0.089
+          - 16
+        comment: LVDS Receiver Output Enable
+      LVLC1.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: LVDS Receiver Output Enable
+      LVLC1.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6
+        max: 6
+        examples:
+        - - 6
+          - 16
+        comment: LVDS Receiver Output Enable
+      LVLC1.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 3.3
+        max: 3.3
+        examples:
+        - - 3.3
+          - 16
+        comment: LVDS Receiver Output Enable
+      LVLC1.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 3.3
+        max: 3.3
+        examples:
+        - - 3.3
+          - 16
+        comment: LVDS Receiver Output Enable
+      LVLC10.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: LastGateA FCS 1
+      LVLC10.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: -0.108
+        max: -0.099
+        examples:
+        - - -0.108
+          - 8
+        - - -0.099
+          - 8
+        comment: LastGateA FCS 1
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC10.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: LastGateA FCS 1
+      LVLC10.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 4
+        max: 4
+        examples:
+        - - 4
+          - 16
+        comment: LastGateA FCS 1
+      LVLC10.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: -4
+        max: -4
+        examples:
+        - - -4.0
+          - 16
+        comment: LastGateA FCS 1
+      LVLC10.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: -4
+        max: -4
+        examples:
+        - - -4.0
+          - 16
+        comment: LastGateA FCS 1
+      LVLC11.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: LastGateB FCS 1
+      LVLC11.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: -0.107
+        max: -0.104
+        examples:
+        - - -0.104
+          - 8
+        - - -0.107
+          - 8
+        comment: LastGateB FCS 1
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC11.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: LastGateB FCS 1
+      LVLC11.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 4
+        max: 4
+        examples:
+        - - 4
+          - 16
+        comment: LastGateB FCS 1
+      LVLC11.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: -4
+        max: -4
+        examples:
+        - - -4.0
+          - 16
+        comment: LastGateB FCS 1
+      LVLC11.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: -4
+        max: -4
+        examples:
+        - - -4.0
+          - 16
+        comment: LastGateB FCS 1
+      LVLC12.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: LastGateA FCS 2
+      LVLC12.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.002
+        max: 0.003
+        examples:
+        - - 0.002
+          - 8
+        - - 0.003
+          - 8
+        comment: LastGateA FCS 2
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+        same_values_as:
+        - HVLC4.Imeas
+      LVLC12.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: LastGateA FCS 2
+      LVLC12.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 4
+        max: 4
+        examples:
+        - - 4
+          - 16
+        comment: LastGateA FCS 2
+      LVLC12.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: -0.999
+        max: -0.999
+        examples:
+        - - -0.999
+          - 16
+        comment: LastGateA FCS 2
+      LVLC12.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: -1
+        max: -1
+        examples:
+        - - -1.0
+          - 16
+        comment: LastGateA FCS 2
+      LVLC13.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: LastGateB FCS 2
+      LVLC13.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: -0.014
+        max: -0.013
+        examples:
+        - - -0.013
+          - 8
+        - - -0.014
+          - 8
+        comment: LastGateB FCS 2
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC13.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: LastGateB FCS 2
+      LVLC13.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 4
+        max: 4
+        examples:
+        - - 4
+          - 16
+        comment: LastGateB FCS 2
+      LVLC13.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: -1
+        max: -0.999
+        examples:
+        - - -1.0
+          - 8
+        - - -0.999
+          - 8
+        comment: LastGateB FCS 2
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC13.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: -1
+        max: -1
+        examples:
+        - - -1.0
+          - 16
+        comment: LastGateB FCS 2
+      LVLC14.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: SCI E Output Gate 2
+      LVLC14.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.1
+        max: 0.107
+        examples:
+        - - 0.1
+          - 8
+        - - 0.107
+          - 8
+        comment: SCI E Output Gate 2
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC14.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: SCI E Output Gate 2
+      LVLC14.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 4
+        max: 4
+        examples:
+        - - 4
+          - 16
+        comment: SCI E Output Gate 2
+      LVLC14.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 3.5
+        max: 3.5
+        examples:
+        - - 3.5
+          - 16
+        comment: SCI E Output Gate 2
+      LVLC14.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 3.5
+        max: 3.5
+        examples:
+        - - 3.5
+          - 16
+        comment: SCI E Output Gate 2
+      LVLC15.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: SCI F Output Gate 2
+      LVLC15.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.08
+        max: 0.096
+        examples:
+        - - 0.08
+          - 8
+        - - 0.096
+          - 8
+        comment: SCI F Output Gate 2
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC15.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: SCI F Output Gate 2
+      LVLC15.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 4
+        max: 4
+        examples:
+        - - 4
+          - 16
+        comment: SCI F Output Gate 2
+      LVLC15.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 3.5
+        max: 3.5
+        examples:
+        - - 3.5
+          - 16
+        comment: SCI F Output Gate 2
+      LVLC15.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 3.5
+        max: 3.5
+        examples:
+        - - 3.5
+          - 16
+        comment: SCI F Output Gate 2
+      LVLC16.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      LVLC16.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.004
+        max: 0.004
+        examples:
+        - - 0.004
+          - 16
+      LVLC16.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      LVLC16.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      LVLC16.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC16.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC17.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      LVLC17.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.01
+        max: 0.016
+        examples:
+        - - 0.01
+          - 8
+        - - 0.016
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC17.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      LVLC17.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      LVLC17.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC17.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC18.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      LVLC18.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: -0.002
+        max: 0.002
+        examples:
+        - - -0.002
+          - 8
+        - - 0.002
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC18.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      LVLC18.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      LVLC18.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC18.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC19.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      LVLC19.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: -0.002
+        max: 0.003
+        examples:
+        - - -0.002
+          - 8
+        - - 0.003
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC19.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      LVLC19.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      LVLC19.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC19.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC2.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      LVLC2.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.016
+        max: 0.019
+        examples:
+        - - 0.016
+          - 8
+        - - 0.019
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC2.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      LVLC2.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      LVLC2.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC2.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC20.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      LVLC20.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.009
+        max: 0.01
+        examples:
+        - - 0.01
+          - 8
+        - - 0.009
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC20.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      LVLC20.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      LVLC20.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC20.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC21.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      LVLC21.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.006
+        max: 0.008
+        examples:
+        - - 0.006
+          - 8
+        - - 0.008
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC21.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      LVLC21.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      LVLC21.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC21.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC22.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: Video offset FCS
+      LVLC22.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.017
+        max: 0.018
+        examples:
+        - - 0.017
+          - 8
+        - - 0.018
+          - 8
+        comment: Video offset FCS
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC22.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: Video offset FCS
+      LVLC22.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6
+        max: 6
+        examples:
+        - - 6
+          - 16
+        comment: Video offset FCS
+      LVLC22.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.199
+        max: 0.199
+        examples:
+        - - 0.199
+          - 16
+        comment: Video offset FCS
+      LVLC22.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.2
+        max: 0.2
+        examples:
+        - - 0.2
+          - 16
+        comment: Video offset FCS
+      LVLC23.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: Video offset SCI
+      LVLC23.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.024
+        max: 0.041
+        examples:
+        - - 0.041
+          - 8
+        - - 0.024
+          - 8
+        comment: Video offset SCI
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC23.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: Video offset SCI
+      LVLC23.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6
+        max: 6
+        examples:
+        - - 6
+          - 16
+        comment: Video offset SCI
+      LVLC23.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.499
+        max: 0.5
+        examples:
+        - - 0.499
+          - 8
+        - - 0.5
+          - 8
+        comment: Video offset SCI
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC23.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.5
+        max: 0.5
+        examples:
+        - - 0.5
+          - 16
+        comment: Video offset SCI
+      LVLC24.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: Video offset SCI2
+      LVLC24.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.01
+        max: 0.023
+        examples:
+        - - 0.01
+          - 8
+        - - 0.023
+          - 8
+        comment: Video offset SCI2
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC24.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: Video offset SCI2
+      LVLC24.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6
+        max: 6
+        examples:
+        - - 6
+          - 16
+        comment: Video offset SCI2
+      LVLC24.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.5
+        max: 0.5
+        examples:
+        - - 0.5
+          - 16
+        comment: Video offset SCI2
+      LVLC24.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.5
+        max: 0.5
+        examples:
+        - - 0.5
+          - 16
+        comment: Video offset SCI2
+      LVLC3.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: SCI E Output Gate
+      LVLC3.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.089
+        max: 0.092
+        examples:
+        - - 0.089
+          - 8
+        - - 0.092
+          - 8
+        comment: SCI E Output Gate
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC3.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: SCI E Output Gate
+      LVLC3.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 4
+        max: 4
+        examples:
+        - - 4
+          - 16
+        comment: SCI E Output Gate
+      LVLC3.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 3.5
+        max: 3.5
+        examples:
+        - - 3.5
+          - 16
+        comment: SCI E Output Gate
+      LVLC3.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 3.5
+        max: 3.5
+        examples:
+        - - 3.5
+          - 16
+        comment: SCI E Output Gate
+      LVLC4.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: SCI F Output Gate
+      LVLC4.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.103
+        max: 0.113
+        examples:
+        - - 0.103
+          - 8
+        - - 0.113
+          - 8
+        comment: SCI F Output Gate
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC4.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: SCI F Output Gate
+      LVLC4.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 4
+        max: 4
+        examples:
+        - - 4
+          - 16
+        comment: SCI F Output Gate
+      LVLC4.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 3.5
+        max: 3.5
+        examples:
+        - - 3.5
+          - 16
+        comment: SCI F Output Gate
+      LVLC4.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 3.5
+        max: 3.5
+        examples:
+        - - 3.5
+          - 16
+        comment: SCI F Output Gate
+      LVLC5.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      LVLC5.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.011
+        max: 0.015
+        examples:
+        - - 0.011
+          - 8
+        - - 0.015
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC5.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      LVLC5.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      LVLC5.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC5.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC6.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      LVLC6.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0
+        max: 0.01
+        examples:
+        - - 0.0
+          - 8
+        - - 0.01
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC6.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      LVLC6.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      LVLC6.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC6.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC7.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      LVLC7.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0
+        max: 0.006
+        examples:
+        - - 0.0
+          - 8
+        - - 0.006
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC7.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      LVLC7.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      LVLC7.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC7.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC8.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      LVLC8.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: -0.003
+        max: 0
+        examples:
+        - - 0.0
+          - 8
+        - - -0.003
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC8.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      LVLC8.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      LVLC8.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC8.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC9.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      LVLC9.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: -0.002
+        max: 0.004
+        examples:
+        - - -0.002
+          - 8
+        - - 0.004
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      LVLC9.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      LVLC9.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      LVLC9.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      LVLC9.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      XVN1.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+        comment: SCI Backside
+      XVN1.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: -0.026
+        max: -0.026
+        examples:
+        - - -0.026
+          - 16
+        comment: SCI Backside
+      XVN1.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+        comment: SCI Backside
+      XVN1.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+        comment: SCI Backside
+      XVN1.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: -0.004
+        max: -0.004
+        examples:
+        - - -0.004
+          - 16
+        comment: SCI Backside
+      XVN1.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+        comment: SCI Backside
+      XVN2.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      XVN2.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.009
+        max: 0.009
+        examples:
+        - - 0.009
+          - 16
+      XVN2.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      XVN2.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      XVN2.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1.531
+        max: 1.531
+        examples:
+        - - 1.531
+          - 16
+      XVN2.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - -0.0
+          - 16
+      XVN3.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      XVN3.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.005
+        max: 0.005
+        examples:
+        - - 0.005
+          - 16
+      XVN3.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      XVN3.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      XVN3.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 1.535
+        max: 1.536
+        examples:
+        - - 1.535
+          - 8
+        - - 1.536
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      XVN3.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - -0.0
+          - 16
+      XVN4.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      XVN4.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.012
+        max: 0.012
+        examples:
+        - - 0.012
+          - 16
+      XVN4.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      XVN4.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      XVN4.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1.53
+        max: 1.53
+        examples:
+        - - 1.53
+          - 16
+      XVN4.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - -0.0
+          - 16
+      XVP1.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      XVP1.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.003
+        max: 0.004
+        examples:
+        - - 0.003
+          - 8
+        - - 0.004
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      XVP1.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      XVP1.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      XVP1.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1.535
+        max: 1.535
+        examples:
+        - - 1.535
+          - 16
+      XVP1.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      XVP2.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      XVP2.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: -0.014
+        max: -0.014
+        examples:
+        - - -0.014
+          - 16
+      XVP2.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      XVP2.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      XVP2.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1.529
+        max: 1.529
+        examples:
+        - - 1.529
+          - 16
+      XVP2.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      XVP3.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      XVP3.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: -0.031
+        max: -0.031
+        examples:
+        - - -0.031
+          - 16
+      XVP3.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      XVP3.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      XVP3.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 1.532
+        max: 1.533
+        examples:
+        - - 1.532
+          - 8
+        - - 1.533
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      XVP3.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
+      XVP4.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      XVP4.Imeas:
+        type: float
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0.006
+        max: 0.007
+        examples:
+        - - 0.006
+          - 8
+        - - 0.007
+          - 8
+        filename_relations:
+          imtype: one_to_one
+          rep: one_to_one
+          ts: one_to_one
+      XVP4.Iset:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - null
+          - 16
+      XVP4.order:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 16
+      XVP4.Vmeas:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1.521
+        max: 1.521
+        examples:
+        - - 1.521
+          - 16
+      XVP4.Vset:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 16
   ARCHON_CLOCKS:
     kind: bintable
     members:
@@ -857,19 +5312,1748 @@ scopes:
     presence: 1.0
     columns:
     - names:
+      - chan
       - enable
       - label
-      - chan
-      - slew_slow
       - slew_fast
-      - source
-      hdus: 8
-    - names:
-      - enable
-      - label
       - slew_slow
-      - chan
-      - slew_fast
       - source
-      hdus: 8
+      hdus: 16
+    column_orders: 2
     keywords: {}
+  ARCHON_CLOCKS.rows:
+    kind: table_rows
+    members:
+      ARCHON_CLOCKS.rows: 16
+    hdus: 16
+    files: 16
+    presence: 1.0
+    keywords:
+      FCS PPhase1.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 10
+        max: 10
+        examples:
+        - - 10
+          - 16
+      FCS PPhase1.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      FCS PPhase1.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 4.3333
+        max: 4.3333
+        examples:
+        - - 4.3333
+          - 16
+      FCS PPhase1.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.0303
+        max: 0.0303
+        examples:
+        - - 0.0303
+          - 16
+      FCS PPhase1.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 10
+        max: 10
+        examples:
+        - - 10
+          - 16
+      FCS PPhase2.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 9
+        max: 9
+        examples:
+        - - 9
+          - 16
+      FCS PPhase2.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      FCS PPhase2.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 4.3333
+        max: 4.3333
+        examples:
+        - - 4.3333
+          - 16
+      FCS PPhase2.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.0303
+        max: 0.0303
+        examples:
+        - - 0.0303
+          - 16
+      FCS PPhase2.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 9
+        max: 9
+        examples:
+        - - 9
+          - 16
+      FCS PPhase3L.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 8
+        max: 8
+        examples:
+        - - 8
+          - 16
+      FCS PPhase3L.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      FCS PPhase3L.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 4.3333
+        max: 4.3333
+        examples:
+        - - 4.3333
+          - 16
+      FCS PPhase3L.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.0303
+        max: 0.0303
+        examples:
+        - - 0.0303
+          - 16
+      FCS PPhase3L.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 8
+        max: 8
+        examples:
+        - - 8
+          - 16
+      FCS PPhase3U.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 7
+        max: 7
+        examples:
+        - - 7
+          - 16
+      FCS PPhase3U.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      FCS PPhase3U.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 4.3333
+        max: 4.3333
+        examples:
+        - - 4.3333
+          - 16
+      FCS PPhase3U.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.0303
+        max: 0.0303
+        examples:
+        - - 0.0303
+          - 16
+      FCS PPhase3U.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 7
+        max: 7
+        examples:
+        - - 7
+          - 16
+      FCS1_S2L.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 4
+        max: 4
+        examples:
+        - - 4
+          - 16
+      FCS1_S2L.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      FCS1_S2L.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 47.5
+        max: 47.5
+        examples:
+        - - 47.5
+          - 16
+      FCS1_S2L.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2.8528
+        max: 2.8528
+        examples:
+        - - 2.8528
+          - 16
+      FCS1_S2L.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 4
+        max: 4
+        examples:
+        - - 4
+          - 16
+      FCS1_S3L.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 10
+        max: 10
+        examples:
+        - - 10
+          - 16
+      FCS1_S3L.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      FCS1_S3L.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 47.5
+        max: 47.5
+        examples:
+        - - 47.5
+          - 16
+      FCS1_S3L.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2.8528
+        max: 2.8528
+        examples:
+        - - 2.8528
+          - 16
+      FCS1_S3L.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 10
+        max: 10
+        examples:
+        - - 10
+          - 16
+      FCS2_S2L.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 3
+        max: 3
+        examples:
+        - - 3
+          - 16
+      FCS2_S2L.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      FCS2_S2L.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 47.5
+        max: 47.5
+        examples:
+        - - 47.5
+          - 16
+      FCS2_S2L.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2.8528
+        max: 2.8528
+        examples:
+        - - 2.8528
+          - 16
+      FCS2_S2L.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 3
+        max: 3
+        examples:
+        - - 3
+          - 16
+      FCS2_S3L.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 5
+        max: 5
+        examples:
+        - - 5
+          - 16
+      FCS2_S3L.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      FCS2_S3L.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 47.5
+        max: 47.5
+        examples:
+        - - 47.5
+          - 16
+      FCS2_S3L.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2.8528
+        max: 2.8528
+        examples:
+        - - 2.8528
+          - 16
+      FCS2_S3L.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 5
+        max: 5
+        examples:
+        - - 5
+          - 16
+      FCS_RG.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 8
+        max: 8
+        examples:
+        - - 8
+          - 16
+      FCS_RG.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      FCS_RG.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 47.5
+        max: 47.5
+        examples:
+        - - 47.5
+          - 16
+      FCS_RG.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2.8528
+        max: 2.8528
+        examples:
+        - - 2.8528
+          - 16
+      FCS_RG.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 8
+        max: 8
+        examples:
+        - - 8
+          - 16
+      FCS_S1.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6
+        max: 6
+        examples:
+        - - 6
+          - 16
+      FCS_S1.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      FCS_S1.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 47.5
+        max: 47.5
+        examples:
+        - - 47.5
+          - 16
+      FCS_S1.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2.8528
+        max: 2.8528
+        examples:
+        - - 2.8528
+          - 16
+      FCS_S1.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6
+        max: 6
+        examples:
+        - - 6
+          - 16
+      FCS_SW.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 9
+        max: 9
+        examples:
+        - - 9
+          - 16
+      FCS_SW.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      FCS_SW.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 47.5
+        max: 47.5
+        examples:
+        - - 47.5
+          - 16
+      FCS_SW.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2.8528
+        max: 2.8528
+        examples:
+        - - 2.8528
+          - 16
+      FCS_SW.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 9
+        max: 9
+        examples:
+        - - 9
+          - 16
+      PCLK_A1_1.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 7
+        max: 7
+        examples:
+        - - 7
+          - 16
+      PCLK_A1_1.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      PCLK_A1_1.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6.6666
+        max: 6.6666
+        examples:
+        - - 6.6666
+          - 16
+      PCLK_A1_1.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.0303
+        max: 0.0303
+        examples:
+        - - 0.0303
+          - 16
+      PCLK_A1_1.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 7
+        max: 7
+        examples:
+        - - 7
+          - 16
+      PCLK_A1_2.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6
+        max: 6
+        examples:
+        - - 6
+          - 16
+      PCLK_A1_2.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      PCLK_A1_2.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6.6666
+        max: 6.6666
+        examples:
+        - - 6.6666
+          - 16
+      PCLK_A1_2.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.0303
+        max: 0.0303
+        examples:
+        - - 0.0303
+          - 16
+      PCLK_A1_2.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6
+        max: 6
+        examples:
+        - - 6
+          - 16
+      PCLK_A2_1.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 9
+        max: 9
+        examples:
+        - - 9
+          - 16
+      PCLK_A2_1.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      PCLK_A2_1.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6.6666
+        max: 6.6666
+        examples:
+        - - 6.6666
+          - 16
+      PCLK_A2_1.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.0303
+        max: 0.0303
+        examples:
+        - - 0.0303
+          - 16
+      PCLK_A2_1.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 9
+        max: 9
+        examples:
+        - - 9
+          - 16
+      PCLK_A2_2.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 4
+        max: 4
+        examples:
+        - - 4
+          - 16
+      PCLK_A2_2.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      PCLK_A2_2.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6.6666
+        max: 6.6666
+        examples:
+        - - 6.6666
+          - 16
+      PCLK_A2_2.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.0303
+        max: 0.0303
+        examples:
+        - - 0.0303
+          - 16
+      PCLK_A2_2.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 4
+        max: 4
+        examples:
+        - - 4
+          - 16
+      PCLK_A3_1.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 11
+        max: 11
+        examples:
+        - - 11
+          - 16
+      PCLK_A3_1.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      PCLK_A3_1.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6.6666
+        max: 6.6666
+        examples:
+        - - 6.6666
+          - 16
+      PCLK_A3_1.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.0303
+        max: 0.0303
+        examples:
+        - - 0.0303
+          - 16
+      PCLK_A3_1.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 11
+        max: 11
+        examples:
+        - - 11
+          - 16
+      PCLK_A3_2.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2
+        max: 2
+        examples:
+        - - 2
+          - 16
+      PCLK_A3_2.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      PCLK_A3_2.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6.6666
+        max: 6.6666
+        examples:
+        - - 6.6666
+          - 16
+      PCLK_A3_2.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.0303
+        max: 0.0303
+        examples:
+        - - 0.0303
+          - 16
+      PCLK_A3_2.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2
+        max: 2
+        examples:
+        - - 2
+          - 16
+      PCLK_B1_1.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 8
+        max: 8
+        examples:
+        - - 8
+          - 16
+      PCLK_B1_1.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      PCLK_B1_1.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6.6666
+        max: 6.6666
+        examples:
+        - - 6.6666
+          - 16
+      PCLK_B1_1.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.0303
+        max: 0.0303
+        examples:
+        - - 0.0303
+          - 16
+      PCLK_B1_1.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 8
+        max: 8
+        examples:
+        - - 8
+          - 16
+      PCLK_B1_2.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 5
+        max: 5
+        examples:
+        - - 5
+          - 16
+      PCLK_B1_2.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      PCLK_B1_2.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6.6666
+        max: 6.6666
+        examples:
+        - - 6.6666
+          - 16
+      PCLK_B1_2.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.0303
+        max: 0.0303
+        examples:
+        - - 0.0303
+          - 16
+      PCLK_B1_2.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 5
+        max: 5
+        examples:
+        - - 5
+          - 16
+      PCLK_B2_1.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 10
+        max: 10
+        examples:
+        - - 10
+          - 16
+      PCLK_B2_1.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      PCLK_B2_1.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6.6666
+        max: 6.6666
+        examples:
+        - - 6.6666
+          - 16
+      PCLK_B2_1.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.0303
+        max: 0.0303
+        examples:
+        - - 0.0303
+          - 16
+      PCLK_B2_1.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 10
+        max: 10
+        examples:
+        - - 10
+          - 16
+      PCLK_B2_2.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 3
+        max: 3
+        examples:
+        - - 3
+          - 16
+      PCLK_B2_2.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      PCLK_B2_2.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6.6666
+        max: 6.6666
+        examples:
+        - - 6.6666
+          - 16
+      PCLK_B2_2.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.0303
+        max: 0.0303
+        examples:
+        - - 0.0303
+          - 16
+      PCLK_B2_2.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 3
+        max: 3
+        examples:
+        - - 3
+          - 16
+      PCLK_B3_1.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 12
+        max: 12
+        examples:
+        - - 12
+          - 16
+      PCLK_B3_1.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      PCLK_B3_1.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6.6666
+        max: 6.6666
+        examples:
+        - - 6.6666
+          - 16
+      PCLK_B3_1.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.0303
+        max: 0.0303
+        examples:
+        - - 0.0303
+          - 16
+      PCLK_B3_1.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 12
+        max: 12
+        examples:
+        - - 12
+          - 16
+      PCLK_B3_2.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1
+          - 16
+      PCLK_B3_2.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      PCLK_B3_2.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6.6666
+        max: 6.6666
+        examples:
+        - - 6.6666
+          - 16
+      PCLK_B3_2.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.0303
+        max: 0.0303
+        examples:
+        - - 0.0303
+          - 16
+      PCLK_B3_2.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1
+          - 16
+      SCI_RGBACKUP1.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 12
+        max: 12
+        examples:
+        - - 12
+          - 16
+      SCI_RGBACKUP1.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      SCI_RGBACKUP1.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1.0
+          - 16
+      SCI_RGBACKUP1.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1.0
+          - 16
+      SCI_RGBACKUP1.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 12
+        max: 12
+        examples:
+        - - 12
+          - 16
+      SCI_RGBACKUP2.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1
+          - 16
+      SCI_RGBACKUP2.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      SCI_RGBACKUP2.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 47.5
+        max: 47.5
+        examples:
+        - - 47.5
+          - 16
+      SCI_RGBACKUP2.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2.8528
+        max: 2.8528
+        examples:
+        - - 2.8528
+          - 16
+      SCI_RGBACKUP2.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1
+          - 16
+      SCI_SWBACKUP1.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2
+        max: 2
+        examples:
+        - - 2
+          - 16
+      SCI_SWBACKUP1.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      SCI_SWBACKUP1.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 47.5
+        max: 47.5
+        examples:
+        - - 47.5
+          - 16
+      SCI_SWBACKUP1.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2.8528
+        max: 2.8528
+        examples:
+        - - 2.8528
+          - 16
+      SCI_SWBACKUP1.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2
+        max: 2
+        examples:
+        - - 2
+          - 16
+      SCI_SWBACKUP2.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 7
+        max: 7
+        examples:
+        - - 7
+          - 16
+      SCI_SWBACKUP2.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      SCI_SWBACKUP2.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 47.5
+        max: 47.5
+        examples:
+        - - 47.5
+          - 16
+      SCI_SWBACKUP2.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2.8528
+        max: 2.8528
+        examples:
+        - - 2.8528
+          - 16
+      SCI_SWBACKUP2.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 7
+        max: 7
+        examples:
+        - - 7
+          - 16
+      Serial E1.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 4
+        max: 4
+        examples:
+        - - 4
+          - 16
+      Serial E1.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      Serial E1.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 47.5
+        max: 47.5
+        examples:
+        - - 47.5
+          - 16
+      Serial E1.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2.8528
+        max: 2.8528
+        examples:
+        - - 2.8528
+          - 16
+      Serial E1.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 4
+        max: 4
+        examples:
+        - - 4
+          - 16
+      Serial E2.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 3
+        max: 3
+        examples:
+        - - 3
+          - 16
+      Serial E2.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      Serial E2.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 47.5
+        max: 47.5
+        examples:
+        - - 47.5
+          - 16
+      Serial E2.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2.8528
+        max: 2.8528
+        examples:
+        - - 2.8528
+          - 16
+      Serial E2.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 3
+        max: 3
+        examples:
+        - - 3
+          - 16
+      Serial EF.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2
+        max: 2
+        examples:
+        - - 2
+          - 16
+      Serial EF.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      Serial EF.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 47.5
+        max: 47.5
+        examples:
+        - - 47.5
+          - 16
+      Serial EF.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2.8528
+        max: 2.8528
+        examples:
+        - - 2.8528
+          - 16
+      Serial EF.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2
+        max: 2
+        examples:
+        - - 2
+          - 16
+      Serial F1.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6
+        max: 6
+        examples:
+        - - 6
+          - 16
+      Serial F1.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      Serial F1.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 47.5
+        max: 47.5
+        examples:
+        - - 47.5
+          - 16
+      Serial F1.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2.8528
+        max: 2.8528
+        examples:
+        - - 2.8528
+          - 16
+      Serial F1.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6
+        max: 6
+        examples:
+        - - 6
+          - 16
+      Serial F2.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 5
+        max: 5
+        examples:
+        - - 5
+          - 16
+      Serial F2.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      Serial F2.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 47.5
+        max: 47.5
+        examples:
+        - - 47.5
+          - 16
+      Serial F2.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2.8528
+        max: 2.8528
+        examples:
+        - - 2.8528
+          - 16
+      Serial F2.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 5
+        max: 5
+        examples:
+        - - 5
+          - 16
+      Spare1.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 11
+        max: 11
+        examples:
+        - - 11
+          - 16
+      Spare1.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      Spare1.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1.0
+          - 16
+      Spare1.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1.0
+          - 16
+      Spare1.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 11
+        max: 11
+        examples:
+        - - 11
+          - 16
+      Spare2.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 12
+        max: 12
+        examples:
+        - - 12
+          - 16
+      Spare2.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      Spare2.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1.0
+          - 16
+      Spare2.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1.0
+          - 16
+      Spare2.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 12
+        max: 12
+        examples:
+        - - 12
+          - 16
+      TGA1.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1
+          - 16
+      TGA1.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      TGA1.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6.6666
+        max: 6.6666
+        examples:
+        - - 6.6666
+          - 16
+      TGA1.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 12
+        max: 12
+        examples:
+        - - 12.0
+          - 16
+      TGA1.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1
+          - 16
+      TGA2.chan:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 11
+        max: 11
+        examples:
+        - - 11
+          - 16
+      TGA2.enable:
+        type: bool
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - false
+          - 16
+      TGA2.slew_fast:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 6.6666
+        max: 6.6666
+        examples:
+        - - 6.6666
+          - 16
+      TGA2.slew_slow:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 12
+        max: 12
+        examples:
+        - - 12.0
+          - 16
+      TGA2.source:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 11
+        max: 11
+        examples:
+        - - 11
+          - 16

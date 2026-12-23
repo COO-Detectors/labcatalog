@@ -23,7 +23,18 @@ TS = "2026-10-07T200912.224"
 SERIALS = {1: "22452-03-03", 2: "22452-04-01", 3: "22452-05-07"}
 
 
-def fits_bytes(primary: list[tuple], amps=("AMPE", "AMPF"), seed=0) -> bytes:
+def bias_table(seed=0, flip=False):
+    """ARCHON_BIASES-shaped table: rows keyed by `name`, label sometimes empty, Vmeas varies per
+    file. flip=True stores the same columns in another order, as real DTU flat vs bias frames do."""
+    cols = [fits.Column(name="label", format="8A", array=["VDD", ""]),
+            fits.Column(name="name", format="8A", array=["XVN1", "XVP2"]),
+            fits.Column(name="Vset", format="D", array=[24.0, 12.0]),
+            fits.Column(name="Vmeas", format="D", array=[24.0 + 0.01 * seed, 12.0]),
+            fits.Column(name="enable", format="L", array=[True, False])]
+    return fits.BinTableHDU.from_columns(cols[::-1] if flip else cols, name="ARCHON_BIASES")
+
+
+def fits_bytes(primary: list[tuple], amps=("AMPE", "AMPF"), seed=0, flip=False) -> bytes:
     """DTU-shaped file: primary header + per-amp (compressed) image + bias table per amp."""
     ph = fits.Header()
     for kw, v in primary:  # Header.append keeps duplicates, as the real files have them
@@ -34,9 +45,7 @@ def fits_bytes(primary: list[tuple], amps=("AMPE", "AMPF"), seed=0) -> bytes:
         img.header["TAPCHAN"] = 37 + i
         img.header["TAPGAIN"] = 1.0
         hdus.append(img)
-        cols = [fits.Column(name="label", format="8A", array=["VDD", "VRD"]),
-                fits.Column(name="Vset", format="D", array=[24.0, 12.0])]
-        hdus.append(fits.BinTableHDU.from_columns(cols, name="ARCHON_BIASES"))
+        hdus.append(bias_table(seed, flip))
     buf = io.BytesIO()
     fits.HDUList(hdus).writeto(buf)
     return buf.getvalue()
@@ -60,7 +69,7 @@ def make_tree(root: Path, slots=(1, 2, 3), levels=(0.5, 1.0, 1.5, 2.0)) -> Path:
     for rep in range(2):
         for s in slots:
             (root / f"DTU_DT-SCI_{s}_bias_{rep}_{TS}.fits").write_bytes(
-                fits_bytes(dtu_primary(s, "bias", 0.0, rep, seq), seed=seq))
+                fits_bytes(dtu_primary(s, "bias", 0.0, rep, seq), seed=seq, flip=True))
         seq += 1
     for lv in levels:
         for rep in range(2):
@@ -129,7 +138,7 @@ def test_discovery_on_dtu_shaped_files(tmp_path):
     reg = regs["dtu_v0[ptc]"]
     assert (reg.profile, reg.variant, reg.file_stem) == ("dtu_v0", "ptc", "dtu_v0.ptc")
     assert reg.files == 30 and reg.runs == 1 and reg.extractor == "headers-1"
-    assert set(reg.scopes) == {"primary", "AMPE|AMPF", "ARCHON_BIASES"}
+    assert set(reg.scopes) == {"primary", "AMPE|AMPF", "ARCHON_BIASES", "ARCHON_BIASES.rows"}
 
     p = reg.scopes["primary"]["keywords"]
     assert p["LAMPLVL"]["filename_relations"]["level"] == "equals"
@@ -149,7 +158,15 @@ def test_discovery_on_dtu_shaped_files(tmp_path):
     assert amp["hdus"] == 60 and amp["shapes"] == {"6x4": 60}
     assert amp["keywords"]["TAPCHAN"]["varies"] == "per_hdu"
     assert amp["keywords"]["TAPGAIN"]["varies"] == "constant"
-    assert reg.scopes["ARCHON_BIASES"]["columns"][0]["names"] == ["label", "Vset"]
+    # bias frames store the columns in another order: still one column set, by name
+    tab = reg.scopes["ARCHON_BIASES"]
+    assert tab["columns"] == [{"names": ["enable", "label", "name", "Vmeas", "Vset"], "hdus": 60}]
+    assert tab["column_orders"] == 2
+    # declared table rows: one pseudo-card per (row key, column), the row label as comment
+    rows = reg.scopes["ARCHON_BIASES.rows"]["keywords"]
+    assert rows["XVN1.Vmeas"]["varies"] == "per_file" and rows["XVN1.Vmeas"]["comment"] == "VDD"
+    assert rows["XVN1.Vset"]["varies"] == "constant" and rows["XVP2.enable"]["type"] == "bool"
+    assert "comment" not in rows["XVP2.Vset"]  # empty label
 
     # discover() stored the registry in the attribute table
     assert lc.catalog.db.execute(
@@ -349,3 +366,56 @@ def test_discovery_splits_test_types(tmp_path):
                              "dtu_v0.superflat.draft.yml", "dtu_v0.superflat.registry.yml"]
     assert "variants.cases.superflat" in (tmp_path / "out" / "dtu_v0.superflat.draft.yml").read_text()
     assert Registry.load(tmp_path / "out" / "dtu_v0.superflat.registry.yml").variant == "superflat"
+
+
+def test_tables_extracted_by_name_and_incrementally(tmp_path):
+    root = tmp_path / "dtu"
+    run = make_tree(root, slots=(1,), levels=(1.0,))
+    lc, src = lab(tmp_path), posix(root)
+    lc.scan(src)
+    st = lc.extract(src)
+    assert (st.tables_read, st.table_errors) == (4, 0)
+    bias = run / f"DTU_DT-SCI_1_bias_0_{TS}.fits"
+    cid = "sha256:" + hashlib.sha256(bias.read_bytes()).hexdigest()
+    tabs = [t for _, t in lc.raw.tables([cid])]
+    assert [t.extname for t in tabs] == ["ARCHON_BIASES", "ARCHON_BIASES"]
+    t = tabs[0]
+    # profile order, not file order (the bias frame stores the columns reversed); the dtu_v0
+    # columns this file lacks (Iset, Imeas, order) are left out
+    assert (t.key, t.label, t.columns) == ("name", "label", ["enable", "Vset", "Vmeas"])
+    assert t.rows[0] == ["XVN1", "VDD", True, 24.0, 24.0 + 0.01 * 0]
+    assert t.rows[1][:2] == ["XVP2", ""]
+
+    # nothing changed: neither headers nor tables are re-read
+    st2 = lc.extract(src)
+    assert (st2.extracted, st2.tables_read, st2.skipped_done) == (0, 0, 4)
+
+    # a changed table spec re-reads only the tables
+    pdir = tmp_path / "profiles2"
+    shutil.copytree(PROFILES, pdir)
+    y = pdir / "dtu_v0.yml"
+    y.write_text(y.read_text().replace("columns: [enable, Vset, Vmeas, Iset, Imeas, order]",
+                                       "columns: [Vset]"))
+    lc.profiles = ProfileSet.load(pdir)
+    st3 = lc.extract(src)
+    assert (st3.extracted, st3.tables_read) == (0, 4)
+    assert [t.columns for _, t in lc.raw.tables([cid])] == [["Vset"], ["Vset"]]
+
+
+def test_table_errors_are_recorded_and_retried(tmp_path):
+    root = tmp_path / "dtu"
+    make_tree(root, slots=(1,), levels=(1.0,))
+    pdir = tmp_path / "profiles2"
+    shutil.copytree(PROFILES, pdir)
+    y = pdir / "dtu_v0.yml"
+    y.write_text(y.read_text().replace("{extname: ARCHON_BIASES, key: name,",
+                                       "{extname: ARCHON_BIASES, key: nosuch,"))
+    lc = lab(tmp_path)
+    lc.profiles = ProfileSet.load(pdir)
+    src = posix(root)
+    lc.scan(src)
+    st = lc.extract(src)
+    assert (st.extracted, st.table_errors) == (4, 4)  # headers still stored
+    (_, err), *_ = lc.raw.table_errors()
+    assert "key column 'nosuch'" in err
+    assert lc.extract(src).table_errors == 4  # failed reads are retried, headers are not

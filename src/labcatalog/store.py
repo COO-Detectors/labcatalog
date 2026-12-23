@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import posixpath
 import sqlite3
@@ -16,7 +17,7 @@ from importlib import resources
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .model import UNPROFILED, Card, FileRecord, Hdu, PathRow
+from .model import UNPROFILED, Card, FileRecord, Hdu, PathRow, TableData
 
 if TYPE_CHECKING:
     from .config import ProfileSet
@@ -150,10 +151,12 @@ class Catalog(_Store):
                         (_now(), content_id))
 
     def paths(self, source_id: str, only_profiled: bool = False) -> list[PathRow]:
-        q = "SELECT rel_path, content_id, size, mtime, profile FROM file_path WHERE source_id=?"
+        q = ("SELECT rel_path, content_id, size, mtime, profile, fields_json FROM file_path "
+             "WHERE source_id=?")
         if only_profiled:
             q += " AND profile IS NOT NULL"
-        return [PathRow(*r) for r in self.db.execute(q + " ORDER BY rel_path", (source_id,))]
+        return [PathRow(*r[:5], json.loads(r[5]) if r[5] else None)
+                for r in self.db.execute(q + " ORDER BY rel_path", (source_id,))]
 
     def files(self, profile: str | None = None, source_id: str | None = None,
               only: set[str] | None = None,
@@ -270,6 +273,53 @@ class RawHeaderStore(_Store):
                  f"WHERE content_id IN ({','.join('?' * len(batch))}) ORDER BY content_id, hdu_index")
             for cid, idx, kind, extname, extver, cj in self.db.execute(q, batch):
                 yield cid, Hdu(idx, kind, extname, extver, [Card(*c) for c in json.loads(cj)])
+
+    # -- small tables -----------------------------------------------------------------------
+
+    def tables_done(self) -> dict[str, tuple[str, str]]:
+        """content_id -> (spec_hash, extractor) of table reads that succeeded."""
+        return {cid: (h, ex) for cid, h, ex in self.db.execute(
+            "SELECT content_id, spec_hash, extractor FROM table_extraction WHERE error IS NULL")}
+
+    def store_tables(self, content_id: str, tables: list[TableData] | None, spec_hash: str,
+                     extractor: str, error: str | None = None) -> None:
+        if error is None:  # keep earlier good rows if this read failed
+            self.db.execute("DELETE FROM table_data WHERE content_id=?", (content_id,))
+            for t in tables or []:
+                dj = json.dumps({"key": t.key, "label": t.label, "columns": t.columns,
+                                 "rows": t.rows}, separators=(",", ":"))
+                h = hashlib.sha256(dj.encode()).hexdigest()
+                self.db.execute("INSERT OR IGNORE INTO table_blob(blob_hash, data_json) VALUES (?,?)",
+                                (h, dj))
+                self.db.execute(
+                    "INSERT INTO table_data(content_id, hdu_index, extname, n_rows, blob_hash) "
+                    "VALUES (?,?,?,?,?)", (content_id, t.hdu_index, t.extname, len(t.rows), h))
+        self.db.execute(
+            "INSERT INTO table_extraction(content_id, spec_hash, extractor, extracted_at, n_tables, "
+            "error) VALUES (?,?,?,?,?,?) ON CONFLICT(content_id) DO UPDATE SET "
+            "spec_hash=excluded.spec_hash, extractor=excluded.extractor, "
+            "extracted_at=excluded.extracted_at, n_tables=excluded.n_tables, error=excluded.error",
+            (content_id, spec_hash, extractor, _now(), len(tables or []), error))
+
+    def tables(self, content_ids: list[str]) -> Iterator[tuple[str, TableData]]:
+        """(content_id, TableData) for the given contents, in content_id then HDU order."""
+        for i in range(0, len(content_ids), 500):
+            batch = content_ids[i:i + 500]
+            q = ("SELECT d.content_id, d.hdu_index, d.extname, b.data_json FROM table_data d "
+                 "JOIN table_blob b USING (blob_hash) "
+                 f"WHERE d.content_id IN ({','.join('?' * len(batch))}) "
+                 "ORDER BY d.content_id, d.hdu_index")
+            parsed: dict[str, dict] = {}
+            for cid, idx, extname, dj in self.db.execute(q, batch):
+                d = parsed.get(dj)
+                if d is None:
+                    d = parsed[dj] = json.loads(dj)
+                yield cid, TableData(idx, extname, d["key"], d["label"], d["columns"], d["rows"])
+
+    def table_errors(self, limit: int = 5) -> list[tuple[str, str]]:
+        return self.db.execute(
+            "SELECT content_id, error FROM table_extraction WHERE error IS NOT NULL LIMIT ?",
+            (limit,)).fetchall()
 
     def errors(self, limit: int = 5) -> list[tuple[str, str]]:
         return self.db.execute(

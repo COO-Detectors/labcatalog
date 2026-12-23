@@ -87,6 +87,17 @@ variants:
     vcho:
       grouping: {independent_variable: [vrd, vog]}
 
+# Small tables read into the raw store as rows, by column name (the column order differs between
+# bias and flat frames). Bias/clock voltages are rows here, not header cards. key = the column that
+# names a row; label = a human description kept with it.
+#   ARCHON_BIASES: 67 rows. name (XVN1, ...) is unique; label is often empty; Iset mostly NaN.
+#   ARCHON_CLOCKS: 36 rows, keyed by label.
+tables:
+  - {extname: ARCHON_BIASES, key: name, label: label,
+     columns: [enable, Vset, Vmeas, Iset, Imeas, order], max_rows: 500}
+  - {extname: ARCHON_CLOCKS, key: label,
+     columns: [chan, enable, source, slew_slow, slew_fast], max_rows: 500}
+
 # metadata.yml holds test_metadata (the run plan: LED, etime, etime_illum, n_biases, ...), the full
 # Archon config, module props and a file manifest.
 sidecars:

@@ -26,6 +26,19 @@ class Hdu:
     cards: list[Card]
 
 
+@dataclass
+class TableData:
+    """Rows of one small binary-table HDU, as a profile's `tables:` spec selects them.
+    Each row is [key, label, *values] with values in `columns` order (None for NaN or a
+    missing column). Plain JSON types only."""
+    hdu_index: int
+    extname: str
+    key: str                      # column giving each row's identity
+    label: str | None             # optional human-readable column
+    columns: list[str]
+    rows: list[list]
+
+
 class PathRow(NamedTuple):
     """A file_path row as the extractor needs it."""
     rel_path: str
@@ -33,6 +46,7 @@ class PathRow(NamedTuple):
     size: int | None
     mtime: float | None
     profile: str | None
+    fields: dict | None = None
 
 
 @dataclass

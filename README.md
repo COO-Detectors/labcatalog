@@ -76,3 +76,21 @@ test type this way:
 - `variants: {by: test_type, cases: {ptc: {...}}}` overrides config per value, merged like
   `extends`; values with no case use the defaults. `discover` writes one registry and draft per
   variant (`dtu_v0.ptc.registry.yml`, `dtu_v0.ptc.draft.yml`).
+
+## Small tables
+
+A profile can declare binary tables whose rows are metadata (DTU bias/clock voltages):
+
+```yaml
+tables:
+  - {extname: ARCHON_BIASES, key: name, label: label,
+     columns: [enable, Vset, Vmeas, Iset, Imeas, order], max_rows: 500}
+```
+
+`extract` reads them by column name (column order may differ between files), in the same pass as
+the headers, into the raw DB. Identical tables are stored once. Changing the declaration re-reads
+only the tables. Declared columns a file lacks are left out; a table over `max_rows` (checked from
+the header, before reading data) or without its key column is recorded as a table error.
+`discover` treats each table as a scope `<EXTNAME>.rows` whose keywords are `<row key>.<column>`,
+so a bias voltage gets the same variation analysis and draft entry as a header card.
+

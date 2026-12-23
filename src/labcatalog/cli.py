@@ -68,6 +68,9 @@ def cmd_extract(args) -> int:
             if s.errors:
                 for cid, err in lc.raw.errors():
                     print(f"  ERROR {cid}: {err}")
+            if s.table_errors:
+                for cid, err in lc.raw.table_errors():
+                    print(f"  TABLE ERROR {cid}: {err}")
     return 0
 
 

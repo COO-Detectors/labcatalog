@@ -116,7 +116,8 @@ flats per slot at level 0.800, VBB 0 V; 20261217-130119: 10 + 100, VBB -70 V. 16
   `test_metadata` in metadata.yml.
 - `T_DET_1` -113.15 (PTC run: -108.15). `ILLUM` duplicate conflict as in the PTC.
 - ARCHON_BIASES / ARCHON_CLOCKS column **order differs between bias and flat frames** (same names):
-  table extraction must go by column name; discovery currently counts the two orders as two column sets.
+  table extraction goes by column name, and discovery compares column sets by name (it reports
+  `column_orders` when one set is stored in several orders: ARCHON_CLOCKS has 11 in bintest).
 
 ## All DTU test types (profiles/dtu_v0.yml)
 Dry parse of every path in DTU_dettest (both campaigns, DTU_fullfp_bringup and
@@ -142,6 +143,14 @@ Tsweep, consistency), tdi (IPhisweep) 2,832, bintest 2,320, vcho 1,840, manual 3
 Built: config formats, posix + annex backends, identity, schema, `labcatalog scan` (filename parsing,
 completeness check per run (directory) by a profile-declared field (`grouping.complete_by`), overlap report), header extraction into a raw-header DB (`extract`), and
 discovery (`discover`: registry in the `attribute` table + `<profile>.registry.yml`/`.draft.yml`).
+Small tables a profile declares (`tables:`: extname, key column, label column, columns, max_rows)
+are read by `extract` in the same pass as headers, by column name, into the raw DB (`table_data`
+-> content-addressed `table_blob`: the same Archon table repeats per amp and across an exposure's
+8 files, so 256 DTU files hold 34 distinct tables). `table_extraction` records the spec hash, so a
+new or changed spec re-reads only tables; failed reads are retried and keep the headers. Discovery
+sees each table as a pseudo-scope `<EXTNAME>.rows` with keywords `<row key>.<column>` (e.g.
+`XVN1.Vmeas`, label as comment): DTU setpoints (Vset, Iset, enable) come out constant per run,
+measured Vmeas/Imeas per file and shared by the 8 slots of an exposure.
 Profiles: `archon_base` <- `dtu_v0` (all DTU test types: path/filename fields, derive, variants per
 test type, sidecars, timing notes). Scan reports `UNPARSED` files that match a profile but none of its
 path/filename patterns.
@@ -164,8 +173,9 @@ Learned from real DTU data (D:/testdata/DTU_dettest2, a datalad/git-annex repo):
   (conflicting duplicate), numbers as padded strings (SEQNUM, VBB, etime_illum), HIERARCH mixed case,
   `MJD-0BS` (zero, sic). Per amp: CompImageHDU (AMPE, AMPF; TAPCHAN/TAPLR/DETSEC/BIASSEC per amp)
   followed by ARCHON_BIASES and ARCHON_CLOCKS bintables. 2025 files differ (ARCHON_RAW, one table set).
-- Bias/clock **voltages are table rows** in ARCHON_BIASES (label, Vset, Vmeas, Iset, Imeas), not cards.
-  Headers-only extraction sees just the columns; test-condition voltages need a small-table extractor.
+- Bias/clock **voltages are table rows** in ARCHON_BIASES, not cards: 67 rows keyed by `name`
+  (XVN1, HVLC10, ...; `label` often empty), columns Vset, Vmeas, Iset (mostly NaN), Imeas, enable,
+  order. ARCHON_CLOCKS: 36 rows keyed by `label`. Both declared in dtu_v0 `tables:`.
 
 ## Second fixture: opmd_teststand (Oxford OPMD, different DAQ)
 D:/testdata/opmd_teststand: git-annex, **SHA256E** keys (content_id from the key, no hashing), 112k tracked
@@ -210,10 +220,9 @@ Next, in order:
    plugin); generic `condition` long table; generated wide views. Core concept names/units follow
    astro_metadata_translator's ObservationInfo where they overlap (exposure_time vs dark_time fits
    DTU's lit vs total time). Then curate dtu_v0 and write an opmd profile against it.
-2. Small-table extraction (ARCHON_BIASES/CLOCKS rows) as declared per profile.
-3. Sidecar parsing + joins (metadata.yml holds the full Archon config, module props, file manifest,
+2. Sidecar parsing + joins (metadata.yml holds the full Archon config, module props, file manifest,
    test_metadata); exposure/test_run rows; stable keys.
-4. Background hasher.
-5. Datasette config generator; annotations ingest; custom plots (PTC, QE curves).
-6. Tiled FITS adapter spike.
+3. Background hasher.
+4. Datasette config generator; annotations ingest; custom plots (PTC, QE curves).
+5. Tiled FITS adapter spike.
 opmd_teststand is the second instrument: keep both fixtures passing as the concept layer is built.
