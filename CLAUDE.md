@@ -143,6 +143,14 @@ Tsweep, consistency), tdi (IPhisweep) 2,832, bintest 2,320, vcho 1,840, manual 3
 Built: config formats, posix + annex backends, identity, schema, `labcatalog scan` (filename parsing,
 completeness check per run (directory) by a profile-declared field (`grouping.complete_by`), overlap report), header extraction into a raw-header DB (`extract`), and
 discovery (`discover`: registry in the `attribute` table + `<profile>.registry.yml`/`.draft.yml`).
+Discovery is one streaming pass with bounded memory per keyword: files are read run by run,
+file by file; "varies within a file / run" is detected from the first value of the current file
+and run (and, for merged scopes such as AMPE|AMPF, from scope pairs seen to disagree); min/max are
+running; distinct values (1,000) and comments (20) are capped. Per-file values are kept only for a
+deterministic sample of <= 5,000 files (crc32 of content_id), which feeds filename relations and
+aliases; the registry then records `sample_files`. Memory measured flat at ~37 MB from 8k to 32k
+synthetic files x 100 keywords (was ~36 KB/file). Still O(files): the file list itself (one
+FileRecord per file) and ~2.7 ms/file of Python time.
 Concept layer (`resolve`, package `concepts/`): vocabulary `concepts/concepts.yml` (core concepts
 device, image_type, test_type, test_run, timestamp, exposure_time, dark_time, detector_temp, plus
 shared qualified ones such as bias_voltage; names follow ObservationInfo where they overlap) and

@@ -14,31 +14,43 @@ from dataclasses import dataclass, field
 from ..model import FileRecord, Hdu
 from .values import DATETIME, classify, guess_unit, infer_type, is_structural, norm, tidy_number
 
-MAX_DISTINCT = 10_000  # stop tracking distinct values beyond this (reported as a lower bound)
+MAX_DISTINCT = 1_000   # stop tracking distinct values beyond this (reported as a lower bound)
+MAX_COMMENTS = 20      # distinct card comments kept per keyword
 FAMILY = {"compimage": "image"}  # same pixels whether or not tile-compressed
 
 
 class KeywordStats:
+    """Streaming statistics for one keyword in one scope. Memory is bounded per keyword, not per
+    file: distinct values and comments are capped, min/max are running, and "does the value vary
+    within a file / within a run" is detected from the first value of the current file and run
+    (the stream arrives grouped by run, then file). Per-file values are kept only for the files in
+    the sample, which feed filename relations and alias fingerprints."""
     __slots__ = ("classes", "values", "comments", "present", "dup", "conflict", "conflict_ex",
-                 "per_file", "per_run", "by_file", "nums", "dt", "overflow")
+                 "overflow", "nmin", "nmax", "dtmin", "dtmax", "per_hdu", "per_file",
+                 "cur_file", "file_val", "cur_run", "run_val", "sample_first", "sample_vals")
 
     def __init__(self):
         self.classes = Counter(); self.values = Counter(); self.comments = Counter()
         self.present = self.dup = self.conflict = 0
         self.conflict_ex = None
-        self.per_file = defaultdict(set)   # content_id -> normalised values across HDUs
-        self.per_run = defaultdict(set)
-        self.by_file = {}                  # content_id -> first normalised value (first HDU)
-        self.nums: list[float] = []
-        self.dt: list[str] = []
         self.overflow = False
+        self.nmin = self.nmax = None       # running numeric range
+        self.dtmin = self.dtmax = None     # running datetime range (ISO strings)
+        self.per_hdu = False               # some file has two values across its HDUs
+        self.per_file = False              # some run has two values across its files
+        self.cur_file = self.cur_run = None
+        self.file_val = self.run_val = None
+        self.sample_first: dict = {}       # sampled content_id -> first value (first HDU)
+        self.sample_vals: dict = {}        # sampled content_id -> set of values, only when >1
 
-    def add(self, obs: list[tuple], f: FileRecord) -> None:
-        """One HDU's occurrences of this keyword: [(vtype, value, comment), ...] (>1 = duplicated)."""
+    def add(self, obs: list[tuple], f: FileRecord, sampled: bool = True):
+        """One HDU's occurrences of this keyword: [(vtype, value, comment), ...] (>1 = duplicated).
+        Returns the normalised value."""
         vtype, value, comment = obs[0]
         self.present += 1
         self.classes[classify(vtype, value)] += 1
-        self.comments[comment] += 1
+        if comment in self.comments or len(self.comments) < MAX_COMMENTS:
+            self.comments[comment] += 1
         if len(obs) > 1:
             self.dup += 1
             if len({json.dumps(o[1]) for o in obs}) > 1:
@@ -50,48 +62,85 @@ class KeywordStats:
             self.values[key] += 1
         else:
             self.overflow = True
-        self.per_file[f.content_id].add(n)
-        self.per_run[f.run].add(n)
-        self.by_file.setdefault(f.content_id, n)
+        cid = f.content_id
+        if cid != self.cur_file:
+            self.cur_file, self.file_val = cid, n
+        elif n != self.file_val:
+            self.per_hdu = True
+        run = f.run
+        if run != self.cur_run:
+            self.cur_run, self.run_val = run, n
+        elif n != self.run_val:
+            self.per_file = True
+        if sampled:
+            first = self.sample_first.setdefault(cid, n)
+            if n != first:
+                self.sample_vals.setdefault(cid, {first}).add(n)
         if isinstance(n, float) and not isinstance(value, bool) and math.isfinite(n):
-            self.nums.append(n)
+            if self.nmin is None or n < self.nmin:
+                self.nmin = n
+            if self.nmax is None or n > self.nmax:
+                self.nmax = n
         if isinstance(value, str) and DATETIME.match(value.strip()):
-            self.dt.append(value.strip())
+            v = value.strip()
+            if self.dtmin is None or v < self.dtmin:
+                self.dtmin = v
+            if self.dtmax is None or v > self.dtmax:
+                self.dtmax = v
+        return n
 
     @classmethod
     def merged(cls, parts: list[KeywordStats]) -> KeywordStats:
+        """Union of one keyword over merged scopes. Variation *across* the parts within one file
+        or run is not visible here; the Discoverer adds it (see Discoverer._cross)."""
         if len(parts) == 1:
             return parts[0]
         t = cls()
         for s in parts:
-            t.classes += s.classes; t.values += s.values; t.comments += s.comments
-            t.present += s.present; t.dup += s.dup; t.conflict += s.conflict
+            t.classes += s.classes; t.present += s.present; t.dup += s.dup
+            t.conflict += s.conflict
             t.conflict_ex = t.conflict_ex or s.conflict_ex
-            for cid, v in s.per_file.items():
-                t.per_file[cid] |= v
-            for r, v in s.per_run.items():
-                t.per_run[r] |= v
-            for cid, v in s.by_file.items():
-                t.by_file.setdefault(cid, v)
-            t.nums += s.nums; t.dt += s.dt; t.overflow |= s.overflow
+            for k, v in s.values.items():
+                if k in t.values or len(t.values) < MAX_DISTINCT:
+                    t.values[k] += v
+                else:
+                    t.overflow = True
+            for k, v in s.comments.items():
+                if k in t.comments or len(t.comments) < MAX_COMMENTS:
+                    t.comments[k] += v
+            t.overflow |= s.overflow
+            t.per_hdu |= s.per_hdu; t.per_file |= s.per_file
+            for a, b, f in (("nmin", "nmax", float), ("dtmin", "dtmax", str)):
+                lo, hi = getattr(s, a), getattr(s, b)
+                if lo is not None:
+                    cur = getattr(t, a)
+                    setattr(t, a, lo if cur is None else min(cur, lo))
+                    cur = getattr(t, b)
+                    setattr(t, b, hi if cur is None else max(cur, hi))
+            for cid, v in s.sample_first.items():
+                first = t.sample_first.setdefault(cid, v)
+                vals = s.sample_vals.get(cid, {v})
+                if vals != {first}:
+                    t.sample_vals.setdefault(cid, {first}).update(vals)
         return t
 
     @property
     def varies(self) -> str:
-        if len(self.values) == 1:
+        if len(self.values) == 1 and not self.overflow:
             return "constant"
-        if any(len(v) > 1 for v in self.per_file.values()):
+        if self.per_hdu:
             return "per_hdu"
-        if any(len(v) > 1 for v in self.per_run.values()):
+        if self.per_file:
             return "per_file"
         return "per_run"
 
     def relations(self, files: list[FileRecord], field_names: list[str]) -> dict[str, str]:
-        """Functional dependencies between this (file-level) keyword and each filename field."""
+        """Functional dependencies between this (file-level) keyword and each filename field,
+        over the sampled files."""
         rel = {}
         for fn in field_names:
-            pairs = [(norm(f.fields[fn]), self.by_file[f.content_id]) for f in files
-                     if fn in f.fields and f.content_id in self.by_file]
+            pairs = [(norm(f.fields[fn]), self.sample_first[f.content_id]) for f in files
+                     if fn in f.fields and f.content_id in self.sample_first]
             if len(pairs) < 2:
                 continue
             fvals = {p[0] for p in pairs}; avals = {p[1] for p in pairs}
@@ -117,8 +166,14 @@ class KeywordStats:
         return rel
 
     def fingerprint(self, files: list[FileRecord]) -> str:
-        """Per-file value vector; keywords with equal fingerprints carry the same information."""
-        return json.dumps([sorted(map(str, self.per_file.get(f.content_id, ()))) for f in files])
+        """Per-file value vector over the sampled files; keywords with equal fingerprints carry
+        the same information."""
+        return json.dumps([sorted(map(str, self._vals(f.content_id))) for f in files])
+
+    def _vals(self, cid: str):
+        if cid in self.sample_vals:
+            return self.sample_vals[cid]
+        return (self.sample_first[cid],) if cid in self.sample_first else ()
 
     def report(self, kw: str, n_hdus: int, files: list[FileRecord],
                field_names: list[str]) -> dict:
@@ -133,10 +188,10 @@ class KeywordStats:
         e["presence"] = round(self.present / n_hdus, 4) if n_hdus else 0
         e["cardinality"] = f">{MAX_DISTINCT}" if self.overflow else len(self.values)
         e["varies"] = varies
-        if typ in ("int", "float") and self.nums:
-            e["min"], e["max"] = tidy_number(min(self.nums)), tidy_number(max(self.nums))
-        elif typ == "datetime" and self.dt:
-            e["min"], e["max"] = min(self.dt), max(self.dt)
+        if typ in ("int", "float") and self.nmin is not None:
+            e["min"], e["max"] = tidy_number(self.nmin), tidy_number(self.nmax)
+        elif typ == "datetime" and self.dtmin is not None:
+            e["min"], e["max"] = self.dtmin, self.dtmax
         e["examples"] = [[json.loads(k), n] for k, n in self.values.most_common(5)]
         top_comment = next((c for c, _ in self.comments.most_common() if c), None)
         if top_comment:
@@ -158,7 +213,8 @@ class ScopeStats:
     kind: str
     members: Counter = field(default_factory=Counter)   # extname (or #index) -> HDU count
     hdus: int = 0
-    files: set = field(default_factory=set)              # content_ids
+    n_files: int = 0                                     # set by the Discoverer
+    sample: list = field(default_factory=list)           # sampled FileRecords with this scope
     shapes: Counter = field(default_factory=Counter)
     columns: Counter = field(default_factory=Counter)        # sorted column names -> HDUs
     column_orders: Counter = field(default_factory=Counter)  # columns as stored -> HDUs
@@ -179,10 +235,10 @@ class ScopeStats:
     def merge_key(self) -> tuple:
         return self.family, frozenset(self.keywords), frozenset(self.columns)
 
-    def add(self, hdu: Hdu, f: FileRecord) -> None:
+    def add(self, hdu: Hdu, f: FileRecord, sampled: bool = True) -> dict:
+        """Returns {keyword: normalised first value} for this HDU."""
         self.members[hdu.extname or f"#{hdu.index}"] += 1
         self.hdus += 1
-        self.files.add(f.content_id)
         occ: dict[str, list] = defaultdict(list)
         hdr = {}
         for kw, vtype, value, comment in hdu.cards:
@@ -202,8 +258,7 @@ class ScopeStats:
             # by name: the same columns in another order are the same table (DTU bias vs flat)
             self.columns[tuple(sorted(names, key=str.lower))] += 1
             self.column_orders[tuple(names)] += 1
-        for kw, obs in occ.items():
-            self.keywords[kw].add(obs, f)
+        return {kw: self.keywords[kw].add(obs, f, sampled) for kw, obs in occ.items()}
 
     @classmethod
     def merged(cls, parts: list[ScopeStats]) -> ScopeStats:
@@ -212,18 +267,18 @@ class ScopeStats:
         out.keywords = {kw: KeywordStats.merged([p.keywords[kw] for p in parts
                                                  if kw in p.keywords]) for kw in names}
         for p in parts:
-            out.members += p.members; out.hdus += p.hdus; out.files |= p.files
+            out.members += p.members; out.hdus += p.hdus
             out.shapes += p.shapes; out.columns += p.columns; out.column_orders += p.column_orders; out.commentary += p.commentary
         return out
 
-    def report(self, files: list[FileRecord], field_names: list[str], n_files: int) -> dict:
-        in_scope = [f for f in files if f.content_id in self.files]
+    def report(self, field_names: list[str], n_files: int) -> dict:
+        in_scope = self.sample
         rep = {
             "kind": self.kind,
             "members": dict(self.members),
             "hdus": self.hdus,
-            "files": len(self.files),
-            "presence": round(len(self.files) / n_files, 4) if n_files else 0,
+            "files": self.n_files,
+            "presence": round(self.n_files / n_files, 4) if n_files else 0,
         }
         if self.shapes:
             rep["shapes"] = dict(self.shapes.most_common())

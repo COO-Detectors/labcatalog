@@ -31,6 +31,7 @@ class Registry:
     filename_fields: list[str]
     scopes: dict[str, dict] = field(default_factory=dict)
     variant: str | None = None  # value of the profile's `variants.by` field, e.g. a test type
+    sample_files: int | None = None  # files behind relations/aliases when fewer than `files`
 
     @property
     def name(self) -> str:
@@ -46,14 +47,17 @@ class Registry:
         d = {"profile": self.profile}
         if self.variant:
             d["variant"] = self.variant
-        return d | {"generated": self.generated, "extractor": self.extractor, "files": self.files,
-                    "runs": self.runs, "filename_fields": self.filename_fields,
+        d |= {"generated": self.generated, "extractor": self.extractor, "files": self.files}
+        if self.sample_files is not None:
+            d["sample_files"] = self.sample_files
+        return d | {"runs": self.runs, "filename_fields": self.filename_fields,
                     "scopes": self.scopes}
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Registry:
         return cls(**{k: d[k] for k in ("profile", "generated", "extractor", "files", "runs",
-                                        "filename_fields", "scopes")}, variant=d.get("variant"))
+                                        "filename_fields", "scopes")}, variant=d.get("variant"),
+                   sample_files=d.get("sample_files"))
 
     def to_yaml(self) -> str:
         return yaml.safe_dump(self.to_dict(), sort_keys=False, allow_unicode=True, width=120)
@@ -73,7 +77,8 @@ class Registry:
 
     def summary(self) -> list[str]:
         """Human-readable inventory for the terminal."""
-        out = [f"== {self.name}: {self.files} files, {self.runs} run(s); "
+        sample = f" (relations from a sample of {self.sample_files})" if self.sample_files else ""
+        out = [f"== {self.name}: {self.files} files{sample}, {self.runs} run(s); "
                f"filename fields: {', '.join(self.filename_fields) or '-'}"]
         for sc, sr in self.scopes.items():
             kws = sr["keywords"]
@@ -200,12 +205,13 @@ class ProfileDraft:
             if e["presence"] < 1:
                 notes.append(f"presence {e['presence']}")
             prefix = "  "
-            if alias_of and reg.files >= MIN_ALIAS_FILES:
+            n_alias = reg.sample_files or reg.files
+            if alias_of and n_alias >= MIN_ALIAS_FILES:
                 prefix = "  # "
                 notes.insert(0, f"same values as {alias_of}")
             else:
                 if alias_of:
-                    notes.insert(0, f"same values as {alias_of} in {reg.files} files (weak)")
+                    notes.insert(0, f"same values as {alias_of} in {n_alias} files (weak)")
                 emitted.add((sc, kw))
             lines.append(f"{prefix}{names[(sc, kw)]}: {_flow(entry)}  # {'; '.join(notes)}")
         if not varying:

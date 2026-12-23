@@ -56,6 +56,8 @@ Zero-config: `--root DIR` instead of `--sources` treats one directory as a sourc
 `discover` prints an inventory and writes `<profile>.registry.yml` (full registry, also stored in the
 `attribute` table) and `<profile>.draft.yml` (proposals: canonical candidates, typed fields, constants).
 Files no profile matched are discovered as `_unprofiled`.
+Above 5,000 files per profile (variant), filename relations and aliases come from a
+deterministic sample (`sample_files` in the registry); everything else is exact.
 
 ## Not built yet
 
