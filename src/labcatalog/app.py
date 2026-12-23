@@ -12,6 +12,7 @@ from .extract import Extractor, ExtractStats
 from .extract.extractor import Progress
 from .plugins import PluginRegistry
 from .scan import Scanner, ScanStats
+from .sidecars import SidecarReader
 from .store import Catalog, RawHeaderStore
 
 
@@ -48,9 +49,15 @@ class LabCatalog:
 
     def extract(self, source: SourceConfig, *, limit: int | None = None, force: bool = False,
                 only_profiled: bool = False, progress: Progress | None = None) -> ExtractStats:
+        """Headers and declared tables of every file, then the profile-declared sidecars of
+        the source's profiled files (st.sidecars)."""
+        backend = self.backend(source)
         ex = Extractor(self.catalog, self.raw, self.plugins.readers, self.profiles)
-        return ex.run(self.backend(source), limit=limit, force=force,
-                      only_profiled=only_profiled, progress=progress)
+        st = ex.run(backend, limit=limit, force=force, only_profiled=only_profiled,
+                    progress=progress)
+        st.sidecars = SidecarReader(self.catalog, self.raw, self.profiles,
+                                    self.plugins).run(backend, force=force)
+        return st
 
     def discover(self, profile: str | None = None, source_id: str | None = None,
                  store: bool = True) -> dict[str, Registry]:

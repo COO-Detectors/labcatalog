@@ -4,7 +4,7 @@ declared tables and path fields, as its profile's `concepts:` (variant merged) s
 Results go to the catalog's `condition` long table; `file_concepts` is regenerated as a wide view
 of the core concepts, and the per-profile tables (concepts/tables.py) are brought up to date. A
 file is re-resolved only when its mapping hash changes (profile mapping, vocabulary entries used,
-plugin versions) or with force; its grouping keys (run, exposure) are recomputed every run from
+plugin versions), when a sidecar it reads changes (content or parser version), or with force; its grouping keys (run, exposure) are recomputed every run from
 its path fields, so a changed `grouping:` regroups files without re-reading them.
 """
 from __future__ import annotations
@@ -20,6 +20,7 @@ from typing import Any
 from ..config import Profile, ProfileSet
 from ..model import UNPROFILED, FileRecord
 from ..plugins import PluginRegistry
+from ..sidecars import sidecar_specs
 from ..store import Catalog, RawHeaderStore
 from .sources import ConceptMapping, FileView, MappingError
 from .tables import ConceptTables, TableStats
@@ -57,6 +58,14 @@ class Plan:
     mappings: dict[str, ConceptMapping]
     hash: str
     plugins: dict[str, str]
+    sidecars: frozenset[str] = frozenset()   # sidecar names the mappings read
+
+    def file_hash(self, links: Mapping[str, tuple[str, str, str]]) -> str:
+        """The mapping hash, plus the content and parser of each sidecar read (if any)."""
+        if not self.sidecars:
+            return self.hash
+        used = sorted((n, links[n][0], links[n][2]) for n in self.sidecars if n in links)
+        return hashlib.sha1(json.dumps([self.hash, used]).encode()).hexdigest()[:16]
 
 
 class Resolver:
@@ -66,6 +75,7 @@ class Resolver:
         self.plugins, self.vocabulary = plugins, vocabulary
         self._plans: dict[tuple[str, str | None], Plan | None] = {}
         self._warned: set[str] = set()
+        self._sidecar_cache: dict[tuple[str, str], Any] = {}
 
     # -- planning ---------------------------------------------------------------------------
 
@@ -74,10 +84,12 @@ class Resolver:
         variant = prof.variant(fields)
         k = (prof.name, variant)
         if k not in self._plans:
-            self._plans[k] = self._compile(prof, variant, prof.effective(fields).get("concepts"))
+            self._plans[k] = self._compile(prof, variant, fields,
+                                           prof.effective(fields).get("concepts"))
         return self._plans[k]
 
-    def _compile(self, prof: Profile, variant: str | None, spec: Mapping | None) -> Plan | None:
+    def _compile(self, prof: Profile, variant: str | None, fields: Mapping[str, Any] | None,
+                 spec: Mapping | None) -> Plan | None:
         spec = {n: m for n, m in (spec or {}).items() if m is not None}  # null unmaps (variants)
         if not spec:
             return None
@@ -98,23 +110,32 @@ class Resolver:
             except MappingError as e:
                 raise MappingError(f"{where}: {e}") from None
         order = self._order(where, mappings)
-        plugins = {}
-        for cm in mappings.values():
-            if cm.kind == "plugin":
-                if cm.fn is None:
-                    self._warn(f"{where}: no plugin provides {cm.arg!r}; "
-                               f"{cm.concept.name} is left unset")
-                else:
-                    owner, version = self.plugins.function_version(cm.arg)
-                    plugins[owner] = version
-            elif cm.kind == "sidecar":
-                self._warn(f"{where}: sidecar sources are not built yet; "
-                           f"{cm.concept.name} is left unset")
+        try:
+            declared = {sc.name for sc in sidecar_specs(prof, fields)}
+        except ValueError as e:
+            raise MappingError(str(e)) from None
+        plugins, sidecars = {}, set()
+        for top in mappings.values():
+            for cm in top.sources():
+                if cm.kind == "plugin":
+                    if cm.fn is None:
+                        self._warn(f"{where}: no plugin provides {cm.arg!r}; "
+                                   f"{cm.concept.name} is left unset")
+                    else:
+                        owner, version = self.plugins.function_version(cm.arg)
+                        plugins[owner] = version
+                elif cm.kind == "sidecar":
+                    if str(cm.arg) not in declared:
+                        raise MappingError(f"{where}: {cm.concept.name} reads sidecar "
+                                           f"{cm.arg!r}, which the profile does not declare "
+                                           f"(`sidecars:`)")
+                    sidecars.add(str(cm.arg))
         h = hashlib.sha1(json.dumps({
             "resolver": VERSION, "mappings": spec, "plugins": plugins,
             "concepts": {n: vocab[n].as_dict() for n in mappings},
         }, sort_keys=True, default=str).encode()).hexdigest()[:16]
-        return Plan(prof.name, variant, vocab, {n: mappings[n] for n in order}, h, plugins)
+        return Plan(prof.name, variant, vocab, {n: mappings[n] for n in order}, h, plugins,
+                    frozenset(sidecars))
 
     @staticmethod
     def _order(where: str, mappings: dict[str, ConceptMapping]) -> list[str]:
@@ -150,6 +171,7 @@ class Resolver:
             force: bool = False) -> ResolveStats:
         st = ResolveStats()
         prev = self.catalog.resolutions()
+        links = self.catalog.sidecar_links()
         files = [f for f in self.catalog.files(profile, source_id, only=self.raw.extracted())
                  if f.profile != UNPROFILED and f.profile in self.profiles]
         todo: list[tuple[FileRecord, Plan, tuple]] = []
@@ -164,13 +186,15 @@ class Resolver:
             st.files += 1
             scope.add(f.profile)
             keys = (f.rel_path, *prof.group_keys(f.fields, f.rel_path))
+            sc = {**links.get((f.profile, keys[1]), {}), **links.get((f.profile, f.content_id), {})}
+            fhash = plan.file_hash(sc)
             old_hash, old_keys = prev.get((f.content_id, f.profile), (None, (None, None, None)))
             if old_keys != keys:
                 if old_keys[1] is not None:
                     runs[f.profile].add(old_keys[1])
                 runs[f.profile].add(keys[1])
                 touched[f.profile].add(f.content_id)
-            if not force and old_hash == plan.hash:
+            if not force and old_hash == fhash:
                 st.skipped_done += 1
                 if old_keys != keys:
                     self.catalog.set_group_keys(f.content_id, f.profile, keys)
@@ -178,22 +202,23 @@ class Resolver:
                 continue
             touched[f.profile].add(f.content_id)
             runs[f.profile].add(keys[1])
-            todo.append((f, plan, keys))
+            todo.append((f, plan, keys, sc, fhash))
         for p in sorted(scope):
             self._store_profile_concepts(self.profiles[p])
         for i in range(0, len(todo), BATCH):
             batch = todo[i:i + BATCH]
-            cids = sorted({f.content_id for f, _, _ in batch})
+            cids = sorted({t[0].content_id for t in batch})
             hdus, tables = defaultdict(list), defaultdict(list)
             for cid, h in self.raw.hdus(cids):
                 hdus[cid].append(h)
             for cid, t in self.raw.tables(cids):
                 tables[cid].append(t)
             quals = set()
-            for f, plan, keys in batch:
+            for f, plan, keys, sc, fhash in batch:
+                data = {n: self._sidecar(*sc[n][:2]) for n in plan.sidecars if n in sc}
                 vals = self.resolve_file(plan, FileView(f.fields, hdus[f.content_id],
-                                                        tables[f.content_id]), st)
-                self.catalog.store_conditions(f.content_id, f.profile, plan.variant, plan.hash,
+                                                        tables[f.content_id], data), st)
+                self.catalog.store_conditions(f.content_id, f.profile, plan.variant, fhash,
                                               plan.plugins, vals, keys)
                 quals.update((f.profile, c, qual) for c, qual, _, _ in vals if qual)
                 st.resolved += 1
@@ -206,6 +231,15 @@ class Resolver:
         self.catalog.commit()
         st.warnings = sorted(self._warned) + st.tables.warnings
         return st
+
+    def _sidecar(self, content_id: str, parser: str) -> Any:
+        """Parsed sidecar data, cached: a run's files share one sidecar."""
+        k = (content_id, parser)
+        if k not in self._sidecar_cache:
+            if len(self._sidecar_cache) >= 32:
+                self._sidecar_cache.clear()
+            self._sidecar_cache[k] = self.raw.sidecar_data(content_id, parser)
+        return self._sidecar_cache[k]
 
     def _store_profile_concepts(self, prof: Profile) -> None:
         """Record every concept the profile maps in any variant (the generated tables' columns):

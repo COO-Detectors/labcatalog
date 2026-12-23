@@ -105,8 +105,11 @@ concepts:
   # T_DET_1/T_DET_2 is the detector sensor is not confirmed.
   detector_temp: {keyword: T_DET_1, unit: degC}
   # backbias_volts is missing from superflat flat frames (present on their biases); the run's
-  # VBB is in metadata.yml test_metadata, so those flats need the sidecar source (not built).
-  back_bias: {keyword: backbias_volts, unit: V}
+  # VBB is in metadata.yml test_metadata (same value where both exist: superflat 0, bintest -60).
+  back_bias:
+    keyword: backbias_volts
+    unit: V
+    fallback: {sidecar: run_metadata, path: test_metadata.backbias_volts, unit: V}
   bias_voltage: {table: ARCHON_BIASES, column: Vmeas, unit: V}
   bias_voltage_setpoint: {table: ARCHON_BIASES, column: Vset, unit: V}
   # DTU concepts beyond the vocabulary
@@ -130,7 +133,9 @@ tables:
      columns: [chan, enable, source, slew_slow, slew_fast], max_rows: 500}
 
 # metadata.yml holds test_metadata (the run plan: LED, etime, etime_illum, n_biases, ...), the full
-# Archon config, module props and a file manifest.
+# Archon config (archon_config: one string of KEY=value lines), module props (archon_moduleprops,
+# keyed by module number) and a file manifest (file_manifest: the run's filenames). Read by
+# `extract` once per run (scope run = the run directory); concepts map keys with `sidecar:`.
 sidecars:
   - {name: run_metadata, rel_path: metadata.yml, parser: yaml, scope: run}
   - {name: procedure_log, rel_path: procedure_log.txt, parser: text, scope: run}

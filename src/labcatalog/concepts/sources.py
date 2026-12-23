@@ -11,11 +11,14 @@ source key; the others are options.
                            qualifier = the row key; `rows:` regex filters row keys
   plugin: NAME             a function an instrument plugin registered: fn(view) -> value,
                            {qualifier: value} or None
-  sidecar: ...             not built yet (warned and skipped)
+  sidecar: NAME            a profile-declared sidecar (`sidecars:`): the value at `path:` (dotted
+                           keys, integers index lists) in its parsed data; for a qualified
+                           concept a mapping or list there gives one value per key / index
 
 Options: unit (the source's unit, converted to the concept's), map ({raw value: value}),
-occurrence (first|last, for duplicated cards), and type/description/qualified when the profile
-defines the concept itself.
+occurrence (first|last, for duplicated cards), fallback (another mapping, used when this one
+gives no value, e.g. a header card missing from some frames and the run's sidecar), and
+type/description/qualified when the profile defines the concept itself.
 """
 from __future__ import annotations
 
@@ -26,13 +29,14 @@ from datetime import datetime
 from typing import Any
 
 from ..model import Hdu, TableData
+from ..sidecars import lookup as sidecar_lookup
 from .expr import ExprError, Missing, compile_expr
 from .units import convert
 from .vocabulary import Concept
 
 SOURCE_KEYS = ("keyword", "field", "expr", "pattern", "table", "plugin", "sidecar")
-OPTION_KEYS = {"unit", "map", "occurrence", "scope", "column", "rows", "type", "description",
-               "qualified", "core"}
+OPTION_KEYS = {"unit", "map", "occurrence", "scope", "column", "rows", "path", "fallback",
+               "type", "description", "qualified", "core"}
 FILE_LEVEL = -1  # hdu_index of a value that belongs to the whole file
 
 
@@ -50,6 +54,7 @@ class FileView:
     fields: dict[str, Any]
     hdus: list[Hdu]
     tables: list[TableData] = field(default_factory=list)
+    sidecars: Mapping[str, Any] = field(default_factory=dict)  # name -> parsed data
     concept: Callable[[str], list[tuple[str, int, Any]]] | None = None
 
     def card(self, hdu: Hdu, keyword: str, occurrence: str = "first") -> Any:
@@ -143,19 +148,62 @@ class ConceptMapping:
             self.rows = re.compile(m["rows"]) if m.get("rows") else None
         elif self.kind == "plugin":
             self.fn = functions.get(self.arg)  # None: plugin missing, warned by the resolver
+        elif self.kind == "sidecar":
+            if not m.get("path"):
+                raise MappingError(f"{concept.name}: a sidecar source needs `path:`")
+            self.path = str(m["path"]).split(".")
+        if "path" in m and self.kind != "sidecar":
+            raise MappingError(f"{concept.name}: `path` only applies to sidecar")
+        self.fallback: ConceptMapping | None = None
+        if m.get("fallback") is not None:
+            fb = m["fallback"]
+            if not isinstance(fb, Mapping):
+                raise MappingError(f"{concept.name}: `fallback` must be a mapping")
+            defining = sorted({"type", "description", "qualified", "core"} & set(fb))
+            if defining:
+                raise MappingError(f"{concept.name}: a fallback cannot define the concept "
+                                   f"({', '.join(defining)})")
+            self.fallback = ConceptMapping(concept, fb, functions)
+            self.needs |= self.fallback.needs
         if self.kind not in ("keyword", "pattern") and self.scope is not None:
             raise MappingError(f"{concept.name}: `scope` only applies to keyword and pattern")
 
     @property
     def available(self) -> bool:
-        """False for sources that cannot give values here (sidecar, a plugin not installed)."""
-        return not (self.kind == "sidecar" or (self.kind == "plugin" and self.fn is None))
+        """False when no source here can give values (a plugin not installed)."""
+        own = not (self.kind == "plugin" and self.fn is None)
+        return own or (self.fallback is not None and self.fallback.available)
+
+    @property
+    def sidecars(self) -> set[str]:
+        """Names of the sidecars this mapping (with its fallbacks) reads."""
+        own = {str(self.arg)} if self.kind == "sidecar" else set()
+        return own | (self.fallback.sidecars if self.fallback else set())
+
+    def sources(self) -> list[ConceptMapping]:
+        """This mapping and its fallbacks, in order."""
+        return [self] + (self.fallback.sources() if self.fallback else [])
 
     # -- evaluation -------------------------------------------------------------------------
 
     def values(self, view: FileView, errors: list[str] | None = None) -> list[Value]:
         """Typed, unit-converted values; [] when the file has no value (Missing). A value that
-        cannot be typed is dropped and described in `errors` (the others are kept)."""
+        cannot be typed is dropped and described in `errors` (the others are kept). With no
+        value, the fallback is tried; this mapping's errors count only if it gives none either."""
+        if self.fallback is None:
+            return self._values(view, errors)
+        mine: list[str] = []
+        out = self._values(view, mine)
+        if out:
+            if errors is not None:
+                errors.extend(mine)
+            return out
+        out = self.fallback.values(view, errors)
+        if not out and errors is not None:
+            errors[:0] = mine
+        return out
+
+    def _values(self, view: FileView, errors: list[str] | None = None) -> list[Value]:
         try:
             raw = self._raw(view)
         except Missing:
@@ -256,7 +304,26 @@ class ConceptMapping:
             if isinstance(r, Mapping):
                 return [(str(q), FILE_LEVEL, v) for q, v in r.items()]
             return [("", FILE_LEVEL, r)]
-        raise Missing(k)  # sidecar: not built
+        if k == "sidecar":
+            data = view.sidecars.get(str(self.arg))
+            if data is None:
+                raise Missing(str(self.arg))
+            try:
+                v = sidecar_lookup(data, self.path)
+            except KeyError:
+                raise Missing(".".join(self.path)) from None
+            if isinstance(v, Mapping):
+                if not c.qualified:
+                    raise BadValue(f"{c.name}: {'.'.join(self.path)} is a mapping; a qualified "
+                                   "concept is needed")
+                return [(str(q), FILE_LEVEL, x) for q, x in v.items()]
+            if isinstance(v, list):
+                if not c.qualified:
+                    raise BadValue(f"{c.name}: {'.'.join(self.path)} is a list; a qualified "
+                                   "concept is needed")
+                return [(str(i), FILE_LEVEL, x) for i, x in enumerate(v)]
+            return [("", FILE_LEVEL, v)]
+        raise Missing(k)
 
 
 def _missing(name: str):

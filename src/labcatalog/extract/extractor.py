@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from ..backends.base import Backend, Entry
@@ -39,9 +39,10 @@ class ExtractStats:
     hashed: int = 0
     tables_read: int = 0     # files whose declared tables were (re)read
     table_errors: int = 0
+    sidecars: Any = field(default=None, compare=False)  # SidecarStats of the sidecar pass
 
     def as_dict(self) -> dict[str, int]:
-        return asdict(self)
+        return {k: v for k, v in asdict(self).items() if k != "sidecars"}
 
 
 class Extractor:

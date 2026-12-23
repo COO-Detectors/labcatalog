@@ -19,9 +19,10 @@ Package `src/labcatalog/`:
 | `backends/` | `Backend`, `PosixBackend`, `AnnexBackend` | `enumerate`, `content_id`, `open` per storage type |
 | `scan.py` | `Scanner`, `ScanStats` | bind a source's files to profiles; paths, content IDs, locations |
 | `extract/` | `HeaderReader`, `FitsHeaderReader`, `Extractor` | every card of every header unit into the raw DB; hashes content with no ID yet |
+| `sidecars.py` | `SidecarSpec`, `SidecarReader` | profile-declared sidecars: core parsers (yaml, json, text), the extract pass, key-path lookup |
 | `concepts/` | `Vocabulary`, `Concept`, `ConceptMapping`, `Resolver`, `ConceptTables` | concept vocabulary, per-profile mappings, `resolve` into the `condition` table, and the generated per-profile tables |
 | `discover/` | `Discoverer`, `KeywordStats`, `ScopeStats`, `Registry`, `ProfileDraft` | attribute registry per profile and HDU scope, and a commented draft profile |
-| `plugins.py` | `PluginRegistry`, `Plugin` | backends, header readers and named functions, from the core and from entry-point plugins |
+| `plugins.py` | `PluginRegistry`, `Plugin` | backends, header readers, sidecar parsers and named functions, from the core and from entry-point plugins |
 | `identity.py` | (functions) | `content_id = "sha256:<hex>"`, annex key parsing |
 
 From Python:
@@ -38,8 +39,8 @@ with LabCatalog("catalog.db", "raw.db", ProfileSet.load("profiles")) as lc:
 ```
 
 Instrument plugins are separate packages exposing a `Plugin` (`name`, `version`, `register(registry)`)
-under the entry-point group `labcatalog.plugins`; they can add backends, header readers and named
-functions. The core never imports them by name.
+under the entry-point group `labcatalog.plugins`; they can add backends, header readers, sidecar
+parsers and named functions. The core never imports them by name.
 
 ## Try it
 
@@ -61,8 +62,7 @@ deterministic sample (`sample_files` in the registry); everything else is exact.
 
 ## Not built yet
 
-Sidecar parsing (and the `sidecar` concept source), background hasher, exposure/run grouping
-rows, annotations, Datasette config generation, Tiled adapter. The `stable_keys` entry in
+Time-window sidecar joins (time series), background hasher, annotations, Datasette config generation, Tiled adapter. The `stable_keys` entry in
 `dtu_v0.yml` is a placeholder.
 
 ## Profiles: path fields, derive, variants
@@ -120,6 +120,29 @@ concepts:
 unit in `value_num`, text and ISO datetimes in `value_text`; qualifier and HDU per row) and
 regenerates `file_concepts`. Files are re-resolved only when their mapping (variant merged,
 vocabulary entry, plugin version) changes. `--concepts FILE` adds a deployment's own vocabulary.
+
+Sidecars are files next to the data (run plans, logs); which ones, their format and what their
+keys mean are instrument knowledge, so a profile declares them:
+
+```yaml
+sidecars:
+  - {name: run_metadata, rel_path: metadata.yml, parser: yaml, scope: run}  # in the run directory
+  - {name: frame_log, rel_path: "{stem}.json", parser: json, scope: file}   # template per file
+concepts:
+  back_bias:
+    keyword: backbias_volts                     # the header card where frames have it,
+    unit: V                                     # else the run plan:
+    fallback: {sidecar: run_metadata, path: test_metadata.backbias_volts, unit: V}
+```
+
+`extract` reads each declared sidecar once per content (stored parsed in the raw DB's `sidecar`
+table, keyed by content and parser) and links it to its run or file (`sidecar_link`). Parsers
+come from the plugin registry: the core has `yaml` (unknown tags such as `!!python/tuple` read
+as plain data), `json` and `text` (lines); a plugin adds formats with
+`registry.add_parser(name, fn)`, and its name and version are recorded with what it parsed.
+`sidecar:` takes the value at a dotted key path (integers index lists; a mapping or list there
+gives one value per key for a qualified concept). `fallback:` works with any source. A file is
+re-resolved when a sidecar it reads changes.
 
 It then updates tables generated per profile, for browsing (listed in `generated_table`):
 

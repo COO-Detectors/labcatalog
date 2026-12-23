@@ -11,7 +11,11 @@ plugins, never in labcatalog's core code.
    `src/labcatalog`) that a profile references by name. If you are about to write `if "ARCHON" in header`
    in the core, it belongs in a profile or a plugin. Instrument specifics include keyword names, filename
    fields (`slot`, `level`), what a quantity means (e.g. which cards make up exposure time), derived
-   quantities (sums of split s/ms cards) and header corrections for DAQ bugs. Core code provides generic
+   quantities (sums of split s/ms cards), header corrections for DAQ bugs, and **sidecars**: which
+   files they are, where they sit, their format, what their keys mean (DTU metadata.yml
+   `test_metadata`, OPMD metadata.json) and how they join to files. For sidecars the core offers
+   only a parser registry (yaml, json, text; custom parsers from plugins), generic join strategies
+   and a `sidecar:` concept source whose key paths the profile writes. Core code provides generic
    mechanisms (typed fields, derived-field expressions, grouping/completeness rules) and the plugin
    interface; profiles and plugins supply the specifics.
    - Prefer YAML: a plugin is for logic a profile cannot express (conditional meanings such as "MONOWL
@@ -158,7 +162,7 @@ profile `concepts:` mappings, merged through extends/variants (`null` unmaps). S
 (optionally `scope:` EXTNAME regex, per HDU for a qualified concept), field, expr (safe arithmetic:
 names = primary keywords, `field.X`, `concept.X`, `kw('MJD-0BS')`), pattern (qualifier from group
 `q`), table (declared table rows, qualifier = row key), plugin (registered function; plugin name +
-version recorded), sidecar (not built: warned). `unit:` converts to the concept's unit. A profile
+version recorded), sidecar (a declared sidecar's key path, below). `unit:` converts to the concept's unit. A profile
 can define its own concepts by giving `type:` (it cannot redefine a vocabulary one). Output:
 `condition` long table (value_num/value_text, qualifier, hdu_index), `resolution` (mapping hash ->
 incremental), `concept` table, generated `file_concepts` wide view of the core concepts. Profile
@@ -177,6 +181,22 @@ exposure = `exposure_key` fields) and are recomputed every resolve, so a groupin
 without re-resolving. On the 256 real DTU files: 32 exposures, each 8 files from 8 devices.
 Not handled yet: contents that leave a profile or source (resolution/condition rows and table rows
 stay); no indexes on concept columns.
+Sidecars (sidecars.py): a profile declares `sidecars: [{name, rel_path, parser, scope}]`; scope
+`run` = rel_path in the run directory (run_key), `file` = rel_path a template over the file's
+fields + `{stem}`/`{name}`; time-window joins not built. `extract` (after headers) reads each one
+once per content: hashed, catalogued as an unprofiled file, parsed into the raw DB `sidecar` table
+(content_id, parser, tag = plugin:version; failures recorded and retried), linked in the catalog
+`sidecar_link` (profile, name, target = run_key or file content_id). Parsers come from
+`PluginRegistry.add_parser`; core: yaml (unknown tags as plain data: older DTU metadata.yml has
+`!!python/tuple` pairs), json, text (lines). Concept source `{sidecar: NAME, path: a.b.0}` (a
+mapping/list gives one value per key for a qualified concept); the generic `fallback:` option tries
+another mapping when the first gives none. Undeclared sidecar names fail at plan time. A file's
+stored hash covers the content + parser tag of the sidecars its plan reads, so a changed sidecar
+re-resolves its run. dtu_v0: back_bias falls back to metadata.yml test_metadata.backbias_volts
+(fills the 8 superflat flats). Real DTU checkout: 12 runs' metadata.yml (~170 KB parsed each:
+the Archon config dominates) + procedure logs. Old DTU metadata.yml (VBBsweep 2026-06/07):
+archon_config is a list of [key, value] pairs (newer: one KEY=value string), test_metadata has the
+sweep (`VBB_arr`, `etime`, `n_images`, `llel_bin`, `ser_bin`).
 Small tables a profile declares (`tables:`: extname, key column, label column, columns, max_rows)
 are read by `extract` in the same pass as headers, by column name, into the raw DB (`table_data`
 -> content-addressed `table_blob`: the same Archon table repeats per amp and across an exposure's
@@ -251,8 +271,9 @@ Next, in order:
 1. Concept layer, rest: an opmd profile against the vocabulary (pattern sources for `V_OD{n}ST`,
    MONOWL as wavelength only with the light on: a `when:` condition or a plugin); pruning of
    resolved rows for contents gone from a source.
-2. Sidecar parsing + joins (metadata.yml holds the full Archon config, module props, file manifest,
-   test_metadata); exposure/test_run rows; stable keys.
+2. Sidecars, rest: time-window joins (monochromator/photodiode logs) with per-exposure aggregates;
+   more DTU run-plan concepts (e.g. the VBB sweep); whether to keep whole parsed sidecars (the
+   Archon config is most of each) or let a profile declare which keys to keep; stable keys.
 3. Background hasher.
 4. Datasette config generator; annotations ingest; custom plots (PTC, QE curves).
 5. Tiled FITS adapter spike.

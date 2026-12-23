@@ -74,6 +74,12 @@ def cmd_extract(args) -> int:
             if s.table_errors:
                 for cid, err in lc.raw.table_errors():
                     print(f"  TABLE ERROR {cid}: {err}")
+            sc = s.sidecars
+            if sc is not None and sc.declared:
+                print("  sidecars: " + " ".join(f"{k}={v}" for k, v in sc.as_dict().items()))
+                if sc.errors:
+                    for cid, err in lc.raw.sidecar_errors():
+                        print(f"  SIDECAR ERROR {cid}: {err}")
     return 0
 
 

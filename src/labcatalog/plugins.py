@@ -1,6 +1,8 @@
-"""Plugin registry: where backends, header readers and instrument-specific functions come from.
+"""Plugin registry: where backends, header readers, sidecar parsers and instrument-specific
+functions come from.
 
-The core registers its own (posix/annex backends, the FITS header reader). Instrument plugins are
+The core registers its own (posix/annex backends, the FITS header reader, the yaml/json/text
+sidecar parsers). Instrument plugins are
 separate packages that declare an entry point in group `labcatalog.plugins`, e.g.
 
     [project.entry-points."labcatalog.plugins"]
@@ -24,6 +26,7 @@ if TYPE_CHECKING:
     from .extract.base import HeaderReader
 
 ENTRY_POINT_GROUP = "labcatalog.plugins"
+CORE_VERSION = "core-1"  # version recorded for what the core's own parsers produce
 
 
 @runtime_checkable
@@ -39,6 +42,8 @@ class PluginRegistry:
         self.backends: dict[str, type[Backend]] = {}
         self.readers: list[HeaderReader] = []
         self.functions: dict[str, Callable[..., Any]] = {}
+        self.parsers: dict[str, Callable[[bytes, str], Any]] = {}
+        self.parser_owner: dict[str, str] = {}
         self.plugins: dict[str, str] = {}  # name -> version of each loaded plugin
         self.function_owner: dict[str, str] = {}  # function name -> plugin that registered it
         self._registering: str | None = None
@@ -47,11 +52,14 @@ class PluginRegistry:
     def default(cls, load_entry_points: bool = True) -> PluginRegistry:
         """Core backends and readers, plus every installed plugin."""
         from .extract.fits import FitsHeaderReader
+        from .sidecars import CORE_PARSERS
 
         reg = cls()
         for b in BUILTIN.values():
             reg.add_backend(b)
         reg.add_reader(FitsHeaderReader())
+        for name, fn in CORE_PARSERS.items():
+            reg.add_parser(name, fn)
         if load_entry_points:
             reg.load_entry_points()
         return reg
@@ -86,6 +94,20 @@ class PluginRegistry:
             warnings.warn(f"function {name!r} registered twice; the later one wins", stacklevel=2)
         self.functions[name] = fn
         self.function_owner[name] = self._registering or "core"
+
+    def add_parser(self, name: str, fn: Callable[[bytes, str], Any]) -> None:
+        """A sidecar parser profiles may name: fn(data, rel_path) -> JSON-able data. Parsed
+        sidecars are recorded with the registering plugin's name and version."""
+        if name in self.parsers:
+            warnings.warn(f"sidecar parser {name!r} registered twice; the later one wins",
+                          stacklevel=2)
+        self.parsers[name] = fn
+        self.parser_owner[name] = self._registering or "core"
+
+    def parser_version(self, name: str) -> tuple[str, str]:
+        """(plugin name, version) that provides a sidecar parser."""
+        owner = self.parser_owner.get(name, "core")
+        return owner, self.plugins.get(owner, CORE_VERSION)
 
     def function_version(self, name: str) -> tuple[str, str]:
         """(plugin name, version) that provides a function."""

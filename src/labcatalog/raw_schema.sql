@@ -49,3 +49,15 @@ CREATE TABLE IF NOT EXISTS table_extraction (
     n_tables     INTEGER,
     error        TEXT               -- NULL on success
 );
+
+-- Parsed sidecars (profile `sidecars:`), one row per (content, parser). data_json is the parser's
+-- output; tag = "<plugin>:<version>" of the parser, so a new parser version re-parses.
+CREATE TABLE IF NOT EXISTS sidecar (
+    content_id TEXT NOT NULL,
+    parser     TEXT NOT NULL,
+    tag        TEXT NOT NULL,
+    parsed_at  TEXT NOT NULL,
+    data_json  TEXT,                -- NULL when the parser failed
+    error      TEXT,
+    PRIMARY KEY (content_id, parser)
+) WITHOUT ROWID;

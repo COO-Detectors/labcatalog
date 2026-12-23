@@ -240,6 +240,26 @@ class Catalog(_Store):
             (content_id, profile, variant, mapping_hash,
              json.dumps(plugins, sort_keys=True) if plugins else None, _now(), len(values), *keys))
 
+    def set_sidecar_link(self, profile: str, name: str, scope: str, target: str, rel_path: str,
+                         content_id: str | None, parser: str, tag: str | None) -> None:
+        """Link a parsed sidecar to its target; content_id None (absent, failed) unlinks."""
+        if content_id is None:
+            self.db.execute("DELETE FROM sidecar_link WHERE profile=? AND name=? AND target=?",
+                            (profile, name, target))
+            return
+        self.db.execute(
+            "INSERT OR REPLACE INTO sidecar_link(profile, name, scope, target, rel_path, "
+            "content_id, parser, tag) VALUES (?,?,?,?,?,?,?,?)",
+            (profile, name, scope, target, rel_path, content_id, parser, tag))
+
+    def sidecar_links(self) -> dict[tuple[str, str], dict[str, tuple[str, str, str]]]:
+        """(profile, target) -> {sidecar name: (content_id, parser, tag)}."""
+        out: dict[tuple[str, str], dict[str, tuple[str, str, str]]] = defaultdict(dict)
+        for prof, name, target, cid, parser, tag in self.db.execute(
+                "SELECT profile, name, target, content_id, parser, tag FROM sidecar_link"):
+            out[(prof, target)][name] = (cid, parser, tag)
+        return out
+
     def store_profile_concepts(self, profile: str, concepts: list[Any]) -> None:
         """Replace the concepts a profile maps (Concept objects, in column order)."""
         self.db.execute("DELETE FROM profile_concept WHERE profile=?", (profile,))
@@ -404,6 +424,31 @@ class RawHeaderStore(_Store):
                 if d is None:
                     d = parsed[dj] = json.loads(dj)
                 yield cid, TableData(idx, extname, d["key"], d["label"], d["columns"], d["rows"])
+
+    # -- sidecars ---------------------------------------------------------------------------
+
+    def sidecar_tag(self, content_id: str, parser: str) -> str | None:
+        """Parser tag of a successful parse of this content, if any."""
+        r = self.db.execute("SELECT tag FROM sidecar WHERE content_id=? AND parser=? "
+                            "AND error IS NULL", (content_id, parser)).fetchone()
+        return r[0] if r else None
+
+    def store_sidecar(self, content_id: str, parser: str, tag: str, data_json: str | None,
+                      error: str | None) -> None:
+        self.db.execute(
+            "INSERT OR REPLACE INTO sidecar(content_id, parser, tag, parsed_at, data_json, error) "
+            "VALUES (?,?,?,?,?,?)", (content_id, parser, tag, _now(), data_json, error))
+
+    def sidecar_data(self, content_id: str, parser: str) -> Any:
+        """Parsed sidecar data (None if not parsed)."""
+        r = self.db.execute("SELECT data_json FROM sidecar WHERE content_id=? AND parser=? "
+                            "AND error IS NULL", (content_id, parser)).fetchone()
+        return json.loads(r[0]) if r and r[0] is not None else None
+
+    def sidecar_errors(self, limit: int = 5) -> list[tuple[str, str]]:
+        return self.db.execute(
+            "SELECT content_id, error FROM sidecar WHERE error IS NOT NULL LIMIT ?",
+            (limit,)).fetchall()
 
     def table_errors(self, limit: int = 5) -> list[tuple[str, str]]:
         return self.db.execute(

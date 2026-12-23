@@ -133,3 +133,18 @@ CREATE TABLE IF NOT EXISTS generated_table (
     columns_json TEXT NOT NULL,
     built_at     TEXT NOT NULL
 );
+
+-- Which sidecar (profile `sidecars:`) belongs to which target: scope 'run' -> target = run_key,
+-- scope 'file' -> target = the data file's content_id. The parsed data is in the raw DB
+-- (sidecar, by content_id + parser). Rewritten by every extract of the source.
+CREATE TABLE IF NOT EXISTS sidecar_link (
+    profile    TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    scope      TEXT NOT NULL,
+    target     TEXT NOT NULL,
+    rel_path   TEXT NOT NULL,
+    content_id TEXT NOT NULL,
+    parser     TEXT NOT NULL,
+    tag        TEXT NOT NULL,         -- parser plugin:version
+    PRIMARY KEY (profile, name, target)
+) WITHOUT ROWID;
