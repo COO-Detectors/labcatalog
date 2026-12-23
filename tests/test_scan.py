@@ -93,7 +93,7 @@ def test_completeness_flags_missing_file(tmp_path):
     lc = lab()
     src = posix(root, pending_ok=False)
     lc.scan(src)
-    assert lc.completeness(src) == ["dtu_ptc_v0: slot 5: 5 files (expected 6)"]
+    assert lc.completeness(src) == ["dtu_ptc_v0: .: slot 5: 5 files (expected 6)"]
     # no profile, no instrument assumptions
     assert lc.catalog.completeness(src.id, ProfileSet()) == []
 
@@ -148,3 +148,102 @@ def test_annex_symlinks(tmp_path):
     assert ids == {f"sha256:{h}", f"sha256:{h2}"}
     # same bytes hashed by the posix backend match the annex-derived ID
     assert f"sha256:{hashlib.sha256(b'payload').hexdigest()}" in ids
+
+
+def test_completeness_is_per_run(tmp_path):
+    """A gap in one run must not be hidden by a different gap in another run."""
+    root = tmp_path / "ptc"
+    gaps = {("runA", 1, 1), ("runB", 2, 1)}
+    for run in ("runA", "runB"):
+        (root / run).mkdir(parents=True)
+        for s in (1, 2):
+            for rep in range(2):
+                if (run, s, rep) not in gaps:
+                    (root / run / f"DTU_DT-SCI_{s}_bias_{rep}_{TS}.fits").write_bytes(
+                        f"{run}{s}{rep}".encode())
+    lc = lab()
+    src = posix(root, pending_ok=True)
+    lc.scan(src)
+    assert lc.completeness(src) == ["dtu_ptc_v0: runA: slot 1: 1 files (expected 2)",
+                                    "dtu_ptc_v0: runB: slot 2: 1 files (expected 2)"]
+
+
+def test_rescan_prunes_and_supersedes(tmp_path):
+    root = tmp_path / "dtu"
+    make_dtu(root, slots=[1], levels=())
+    changed = root / f"DTU_DT-SCI_1_bias_0_{TS}.fits"
+    gone = root / f"DTU_DT-SCI_1_bias_1_{TS}.fits"
+    lc = lab()
+    src = posix(root, pending_ok=False)
+    lc.scan(src)
+    old = lc.catalog.db.execute("SELECT content_id FROM file_path WHERE rel_path=?",
+                                (changed.name,)).fetchone()[0]
+    gone.unlink()
+    changed.write_bytes(b"new bytes")
+    st = lc.scan(src)
+    assert st.removed == 1
+    paths = {r[0] for r in lc.catalog.db.execute("SELECT rel_path FROM file_path")}
+    assert gone.name not in paths and changed.name in paths
+    # every location points at content some current path holds, at a path that exists
+    assert lc.catalog.db.execute(
+        "SELECT COUNT(*) FROM location l LEFT JOIN file_path p ON p.source_id=l.source_id "
+        "AND p.content_id=l.content_id AND p.rel_path=l.uri WHERE p.rel_path IS NULL").fetchone()[0] == 0
+    assert lc.catalog.db.execute("SELECT rel_path, content_id FROM superseded").fetchall() == [
+        (changed.name, old)]
+
+
+def test_touched_unchanged_file_is_not_superseded(tmp_path):
+    root = tmp_path / "dtu"
+    make_dtu(root, slots=[1], levels=())
+    f = root / f"DTU_DT-SCI_1_bias_0_{TS}.fits"
+    lc = lab()
+    src = posix(root, pending_ok=False)
+    lc.scan(src)
+    os.utime(f, (1, 1))  # same bytes, new mtime
+    lc.scan(posix(root, pending_ok=True))  # pending: the id is cleared until re-hashed
+    assert count(lc, "superseded") == 1
+    lc.scan(src)  # hashed again: same content, so not superseded after all
+    assert count(lc, "superseded") == 0
+
+
+def test_empty_or_missing_root_does_not_wipe(tmp_path):
+    root = tmp_path / "dtu"
+    make_dtu(root, slots=[1], levels=())
+    lc = lab()
+    lc.scan(posix(root, pending_ok=True))
+    n = count(lc, "file_path")
+    with pytest.raises(FileNotFoundError):
+        lc.scan(posix(tmp_path / "unmounted", id="lab", pending_ok=True))
+    assert count(lc, "file_path") == n
+
+
+def test_posix_dangling_symlink(tmp_path):
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / "a.fits").write_bytes(b"x")
+    try:
+        os.symlink(root / "gone", root / "dangling")
+    except OSError:
+        pytest.skip("cannot create symlinks here")
+    (root / ".git").mkdir()
+    (root / ".git" / "HEAD").write_text("ref")
+    lc = lab()
+    st = lc.scan(posix(root, pending_ok=False))
+    assert st.files == 2 and st.no_content == 1  # .git skipped, dangling listed without content
+    rows = dict(lc.catalog.db.execute("SELECT rel_path, content_id FROM file_path"))
+    assert rows["dangling"] is None and rows["a.fits"].startswith("sha256:")
+
+
+def test_annex_plain_symlink_is_a_file(tmp_path):
+    repo = tmp_path / "annex"
+    (repo / ".git" / "annex" / "objects").mkdir(parents=True)
+    (repo / "real.txt").write_text("hello")
+    try:
+        os.symlink("real.txt", repo / "alias.txt")
+    except OSError:
+        pytest.skip("cannot create symlinks here")
+    lc = lab()
+    lc.scan(SourceConfig(id="nas", type="annex", root=repo, identity={"pending_ok": False}))
+    rows = {r[0]: r[1:] for r in lc.catalog.db.execute("SELECT rel_path, size, content_id FROM file_path")}
+    h = "sha256:" + hashlib.sha256(b"hello").hexdigest()
+    assert rows["alias.txt"] == (5, h) and rows["real.txt"] == (5, h)

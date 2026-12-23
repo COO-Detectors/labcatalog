@@ -30,6 +30,16 @@ CREATE TABLE IF NOT EXISTS location (
     PRIMARY KEY (content_id, source_id)
 );
 
+-- Content that used to be at a path and was replaced (non-annex: bytes changed in place).
+-- The replacement is whatever file_path holds now (NULL there until it is hashed).
+CREATE TABLE IF NOT EXISTS superseded (
+    source_id     TEXT NOT NULL,
+    rel_path      TEXT NOT NULL,
+    content_id    TEXT NOT NULL,   -- the old content
+    superseded_at TEXT NOT NULL,
+    PRIMARY KEY (source_id, rel_path, content_id)
+);
+
 CREATE TABLE IF NOT EXISTS exposure (
     exposure_key TEXT NOT NULL,   -- run-scoped key from the profile's exposure_key
     run_key      TEXT NOT NULL,

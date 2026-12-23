@@ -44,7 +44,9 @@ plugins, never in labcatalog's core code.
   hashing; a background hasher (not built) fills `content_id` and merges rows.
 - Tables: `file_content` (one per hash), `file_path` (source_id, rel_path), `location`. Same bytes at two
   sources = one content row, two locations, so migration lab -> NAS needs no re-extraction.
-- Hash change at a path (non-annex) = new content_id; record the old one as superseded.
+- Hash change at a path (non-annex) = new content_id; the old one goes in the `superseded` table
+  (withdrawn if a re-hash finds the same bytes). A full scan prunes paths the source no longer has
+  and their stale `location` rows; a missing root or an empty enumeration never prunes.
 - Backend interface (`backends/base.py`): `enumerate()`, `content_id(entry)`, `open(rel_path)`.
 - Data flow: acquired on lab machines (extract metadata there, at acquisition, via hook) -> migrated with
   git-annex to a central NAS. Some instruments do not use annex. Users run remote scripts or do their own
@@ -96,7 +98,7 @@ is per run (-30 in 20261007-200849, -50 in 20261008-031855).
 
 ## Status
 Built: config formats, posix + annex backends, identity, schema, `labcatalog scan` (filename parsing,
-completeness check by a profile-declared field (`grouping.complete_by`), overlap report), header extraction into a raw-header DB (`extract`), and
+completeness check per run (directory) by a profile-declared field (`grouping.complete_by`), overlap report), header extraction into a raw-header DB (`extract`), and
 discovery (`discover`: registry in the `attribute` table + `<profile>.registry.yml`/`.draft.yml`).
 Code is class-based (see README layout table): `LabCatalog` (app.py) is the entry point and the CLI
 only parses and prints; config/storage/stages are classes (`SourceConfig`, `ProfileSet`, `Catalog`,

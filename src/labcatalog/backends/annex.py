@@ -133,7 +133,12 @@ class AnnexBackend(Backend):
                 return self._target(p, target)
             return None
         if p.is_symlink():
-            return self._target(p, os.readlink(p))
+            target = os.readlink(p)
+            # A plain git symlink (e.g. alias.txt -> real.txt) is not a pointer: treat it as a file.
+            if ("annex/objects/" not in target.replace("\\", "/")
+                    or annex_key_info(os.path.basename(target)) is None):
+                return None
+            return self._target(p, target)
         try:
             if p.stat().st_size > _POINTER_MAX:
                 return None
@@ -150,6 +155,8 @@ class AnnexBackend(Backend):
         return self._target(p, text)
 
     def enumerate(self) -> Iterator[Entry]:
+        if not Path(self.root).is_dir():  # an unmounted share must not look like an empty source
+            raise FileNotFoundError(f"source root {self.root} is not a directory")
         for dirpath, dirs, files in os.walk(self.root):
             dirs[:] = [d for d in dirs if d not in (".git", ".datalad")]
             for name in sorted(files):
@@ -182,7 +189,7 @@ class AnnexBackend(Backend):
                 return hash_file(obj)
             return None
         # Non-pointer: compute when allowed, otherwise leave pending.
-        if self.identity.get("pending_ok", True):
+        if not entry.content_present or self.identity.get("pending_ok", True):
             return None
         return hash_file(p)
 

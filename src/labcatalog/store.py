@@ -7,7 +7,9 @@
 from __future__ import annotations
 
 import json
+import posixpath
 import sqlite3
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from datetime import datetime, timezone
 from importlib import resources
@@ -62,6 +64,13 @@ class Catalog(_Store):
     def upsert_path(self, source_id: str, rel_path: str, content_id: str | None,
                     size: int | None, mtime: float | None, profile: str | None,
                     fields: dict | None, status: str) -> None:
+        old = self.db.execute(
+            "SELECT content_id, size, mtime FROM file_path WHERE source_id=? AND rel_path=?",
+            (source_id, rel_path)).fetchone()
+        if old and old[0] is not None:
+            unchanged = old[1] == size and old[2] == mtime
+            if (content_id is not None and content_id != old[0]) or (content_id is None and not unchanged):
+                self._supersede(source_id, rel_path, old[0])
         self.db.execute(
             "INSERT INTO file_path(source_id, rel_path, content_id, size, mtime, profile, fields_json, status) "
             "VALUES (?,?,?,?,?,?,?,?) "
@@ -82,6 +91,14 @@ class Catalog(_Store):
     def record_content(self, source_id: str, rel_path: str, content_id: str,
                        size: int | None, profile: str | None) -> None:
         """Attach a known content_id to a path: content row, location, and the path row itself."""
+        old = self.db.execute("SELECT content_id FROM file_path WHERE source_id=? AND rel_path=?",
+                              (source_id, rel_path)).fetchone()
+        if old and old[0] is not None and old[0] != content_id:
+            self._supersede(source_id, rel_path, old[0])
+        # A touched-but-unchanged file (posix: mtime moved, same bytes) was superseded only
+        # provisionally by upsert_path; the hash shows the content is still here.
+        self.db.execute("DELETE FROM superseded WHERE source_id=? AND rel_path=? AND content_id=?",
+                        (source_id, rel_path, content_id))
         self.db.execute(
             "INSERT INTO file_content(content_id, size, profile) VALUES (?,?,?) "
             "ON CONFLICT(content_id) DO NOTHING",
@@ -97,6 +114,36 @@ class Catalog(_Store):
             "ELSE status END WHERE source_id=? AND rel_path=?",
             (content_id, source_id, rel_path),
         )
+
+    def _supersede(self, source_id: str, rel_path: str, old_content_id: str) -> None:
+        self.db.execute(
+            "INSERT INTO superseded(source_id, rel_path, content_id, superseded_at) VALUES (?,?,?,?) "
+            "ON CONFLICT(source_id, rel_path, content_id) DO UPDATE SET superseded_at=excluded.superseded_at",
+            (source_id, rel_path, old_content_id, _now()))
+
+    def prune(self, source_id: str, seen: Iterable[str]) -> int:
+        """After a full enumeration: drop path rows the source no longer has, then location rows
+        whose content no path of the source holds any more, and point each remaining location at
+        a path that still exists. Content rows are kept (raw headers are keyed by them).
+        Returns the number of path rows removed."""
+        self.db.execute("CREATE TEMP TABLE IF NOT EXISTS _seen(rel_path TEXT PRIMARY KEY)")
+        self.db.execute("DELETE FROM _seen")
+        self.db.executemany("INSERT OR IGNORE INTO _seen VALUES (?)", ((r,) for r in seen))
+        removed = self.db.execute(
+            "DELETE FROM file_path WHERE source_id=? AND rel_path NOT IN (SELECT rel_path FROM _seen)",
+            (source_id,)).rowcount
+        self.db.execute("DELETE FROM _seen")
+        self.db.execute(
+            "DELETE FROM location WHERE source_id=? AND content_id NOT IN "
+            "(SELECT content_id FROM file_path WHERE source_id=? AND content_id IS NOT NULL)",
+            (source_id, source_id))
+        self.db.execute(
+            "UPDATE location SET uri=(SELECT MIN(rel_path) FROM file_path p WHERE "
+            "p.source_id=location.source_id AND p.content_id=location.content_id) "
+            "WHERE source_id=? AND uri NOT IN (SELECT rel_path FROM file_path p WHERE "
+            "p.source_id=location.source_id AND p.content_id=location.content_id)",
+            (source_id,))
+        return removed
 
     def mark_extracted(self, content_id: str) -> None:
         self.db.execute("UPDATE file_content SET extracted_at=? WHERE content_id=?",
@@ -134,22 +181,25 @@ class Catalog(_Store):
 
     def completeness(self, source_id: str, profiles: ProfileSet) -> list[str]:
         """For each profile declaring `grouping.complete_by: <filename field>` (e.g. one value per
-        detector), report values whose file counts differ from the most common count."""
+        detector), report, within each run (directory), values whose file counts differ from the
+        run's most common count. Per run, so a gap in one run cannot be hidden by another."""
         out = []
         for name, prof in profiles.items():
             fld = prof.complete_by
             if not fld:
                 continue
-            rows = self.db.execute(
-                "SELECT json_extract(fields_json, '$.' || ?) v, COUNT(*) FROM file_path "
-                "WHERE source_id=? AND profile=? AND fields_json IS NOT NULL GROUP BY v",
-                (fld, source_id, name),
-            ).fetchall()
-            if not rows:
-                continue
-            counts = [c for _, c in rows]
-            mode = max(set(counts), key=counts.count)
-            out += [f"{name}: {fld} {v}: {c} files (expected {mode})" for v, c in rows if c != mode]
+            by_run: dict[str, Counter] = defaultdict(Counter)
+            for rel, v in self.db.execute(
+                    "SELECT rel_path, json_extract(fields_json, '$.' || ?) FROM file_path "
+                    "WHERE source_id=? AND profile=? AND fields_json IS NOT NULL",
+                    (fld, source_id, name)):
+                by_run[posixpath.dirname(rel) or "."][v] += 1
+            for run in sorted(by_run):
+                counts = by_run[run]
+                tally = Counter(counts.values())
+                mode = max(tally, key=lambda c: (tally[c], c))  # ties: the larger count
+                out += [f"{name}: {run}: {fld} {v}: {c} files (expected {mode})"
+                        for v, c in sorted(counts.items(), key=lambda kv: str(kv[0])) if c != mode]
         return out
 
     # -- discovery --------------------------------------------------------------------------

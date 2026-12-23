@@ -9,30 +9,32 @@ from .base import Backend, Entry
 
 
 class PosixBackend(Backend):
-    """Plain directory tree. Hashes are computed; (size, mtime) is only a cache hint."""
+    """Plain directory tree. Hashes are computed; (size, mtime) is only a cache hint, kept in the
+    catalog (see Catalog.upsert_path), not here."""
 
     type = "posix"
 
-    def __init__(self, source):
-        super().__init__(source)
-        self._cache: dict[str, tuple[int, float, str]] = {}  # rel -> (size, mtime, id)
-
     def enumerate(self) -> Iterator[Entry]:
-        for dirpath, _dirs, files in os.walk(self.root):
+        if not Path(self.root).is_dir():  # an unmounted share must not look like an empty source
+            raise FileNotFoundError(f"source root {self.root} is not a directory")
+        for dirpath, dirs, files in os.walk(self.root):
+            dirs[:] = [d for d in dirs if d != ".git"]
             for name in sorted(files):
                 p = Path(dirpath) / name
-                st = p.stat()
-                yield Entry(p.relative_to(self.root).as_posix(), st.st_size, st.st_mtime)
+                rel = p.relative_to(self.root).as_posix()
+                try:
+                    st = p.stat()
+                except OSError:  # dangling symlink or unreadable entry: list it, no content
+                    yield Entry(rel, None, None, content_present=False)
+                    continue
+                yield Entry(rel, st.st_size, st.st_mtime)
 
     def content_id(self, entry: Entry) -> str | None:
-        if self.identity.get("pending_ok", False) and not self.identity.get("hash_now", False):
-            hit = self._cache.get(entry.rel_path)
-            if hit and hit[0] == entry.size and hit[1] == entry.mtime:
-                return hit[2]
+        if not entry.content_present:
             return None
-        cid = hash_file(self.root / entry.rel_path)
-        self._cache[entry.rel_path] = (entry.size or 0, entry.mtime or 0.0, cid)
-        return cid
+        if self.identity.get("pending_ok", False) and not self.identity.get("hash_now", False):
+            return None
+        return hash_file(self.root / entry.rel_path)
 
     def open(self, rel_path: str) -> BinaryIO:
         return open(self.root / rel_path, "rb")

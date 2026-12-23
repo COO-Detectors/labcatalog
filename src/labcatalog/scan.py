@@ -13,7 +13,9 @@ class ScanStats:
     files: int = 0
     matched: int = 0
     unmatched: int = 0
-    pending_hash: int = 0
+    pending_hash: int = 0    # files with no content_id yet (matched or not)
+    no_content: int = 0      # listed but not readable here (dangling link, annex not fetched)
+    removed: int = 0         # path rows dropped because the source no longer has them
     overlaps: list[tuple[str, list[str]]] = field(default_factory=list)
 
 
@@ -22,10 +24,17 @@ class Scanner:
         self.catalog, self.profiles = catalog, profiles
 
     def scan(self, backend: Backend) -> ScanStats:
+        """Full enumeration of one source. Paths the source no longer has are removed afterwards,
+        unless the enumeration found nothing at all (treated as a source that is not reachable,
+        never as one that was emptied)."""
         only = backend.source.profiles
         st = ScanStats()
+        seen: list[str] = []
         for entry in backend.enumerate():
             st.files += 1
+            seen.append(entry.rel_path)
+            if not entry.content_present:
+                st.no_content += 1
             names = self.profiles.matching(entry.rel_path, only)
             if len(names) > 1:  # report, never silently resolve
                 st.overlaps.append((entry.rel_path, names))
@@ -45,5 +54,7 @@ class Scanner:
                                      prof, fields, status)
             if cid:
                 self.catalog.record_content(backend.id, entry.rel_path, cid, entry.size, prof)
+        if st.files:
+            st.removed = self.catalog.prune(backend.id, seen)
         self.catalog.commit()
         return st
