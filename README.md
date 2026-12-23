@@ -19,7 +19,7 @@ Package `src/labcatalog/`:
 | `backends/` | `Backend`, `PosixBackend`, `AnnexBackend` | `enumerate`, `content_id`, `open` per storage type |
 | `scan.py` | `Scanner`, `ScanStats` | bind a source's files to profiles; paths, content IDs, locations |
 | `extract/` | `HeaderReader`, `FitsHeaderReader`, `Extractor` | every card of every header unit into the raw DB; hashes content with no ID yet |
-| `concepts/` | `Vocabulary`, `Concept`, `ConceptMapping`, `Resolver` | concept vocabulary, per-profile mappings, and `resolve` into the `condition` table |
+| `concepts/` | `Vocabulary`, `Concept`, `ConceptMapping`, `Resolver`, `ConceptTables` | concept vocabulary, per-profile mappings, `resolve` into the `condition` table, and the generated per-profile tables |
 | `discover/` | `Discoverer`, `KeywordStats`, `ScopeStats`, `Registry`, `ProfileDraft` | attribute registry per profile and HDU scope, and a commented draft profile |
 | `plugins.py` | `PluginRegistry`, `Plugin` | backends, header readers and named functions, from the core and from entry-point plugins |
 | `identity.py` | (functions) | `content_id = "sha256:<hex>"`, annex key parsing |
@@ -120,4 +120,21 @@ concepts:
 unit in `value_num`, text and ISO datetimes in `value_text`; qualifier and HDU per row) and
 regenerates `file_concepts`. Files are re-resolved only when their mapping (variant merged,
 vocabulary entry, plugin version) changes. `--concepts FILE` adds a deployment's own vocabulary.
+
+It then updates tables generated per profile, for browsing (listed in `generated_table`):
+
+| table | one row per | columns |
+|---|---|---|
+| `<profile>__files` | file | `rel_path`, `run_key`, `exposure_key`, a typed column per unqualified concept the profile maps (any variant) |
+| `<profile>__<concept>` | file | one per qualified concept: a column per qualifier (e.g. `bias_voltage`: XVN1, HVLC10, ...) |
+| `<profile>__exposures` | exposure | `n_files`, and per concept `<c>_min`/`<c>_max` (numbers, datetimes) or `<c>` + `<c>_n` (text: the value when the group agrees, and the count of distinct values) |
+| `<profile>__runs` | test run | as exposures, plus `n_exposures` |
+
+Grouping comes from the profile: the test run is the file's directory (`grouping.test_run:
+{rule: one_directory}`, repo-relative, so the same run at every source), and an exposure is the
+run's files sharing the `grouping.exposure_key` fields (variant merged; without it, each file is
+its own exposure). Grouping keys are recomputed on every resolve from path fields, so editing
+`exposure_key` regroups files without re-reading them. Tables are updated for the files and runs
+that changed; a changed column set (a newly mapped concept, a new qualifier) rebuilds a table, and
+`--force` rebuilds them all.
 

@@ -1,6 +1,7 @@
 """The two SQLite databases. All SQL lives here; pipeline stages call methods.
 
-- Catalog: paths, content, locations, discovered attributes (schema.sql).
+- Catalog: paths, content, locations, discovered attributes, concepts (schema.sql). The
+  per-profile tables generated from concepts are built in concepts/tables.py.
 - RawHeaderStore: every header card of every HDU, keyed by content_id (raw_schema.sql). Kept in a
   separate file because it is large and only discovery and re-extraction read it.
 """
@@ -59,6 +60,17 @@ class _Store:
 
 class Catalog(_Store):
     SCHEMA = "schema.sql"
+    # Columns added after a table shipped: (table, column, type). CREATE IF NOT EXISTS leaves
+    # an older DB's table as it was, so these are added on open.
+    ADDED_COLUMNS = [("resolution", "rel_path", "TEXT"), ("resolution", "run_key", "TEXT"),
+                     ("resolution", "exposure_key", "TEXT")]
+
+    def __init__(self, path: str | Path):
+        super().__init__(path)
+        for table, col, typ in self.ADDED_COLUMNS:
+            have = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
+            if col not in have:
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
 
     # -- paths and content ------------------------------------------------------------------
 
@@ -191,14 +203,22 @@ class Catalog(_Store):
 
     # -- concepts ---------------------------------------------------------------------------
 
-    def resolutions(self) -> dict[tuple[str, str], str]:
-        """(content_id, profile) -> mapping_hash of what is already resolved."""
-        return {(cid, prof): h for cid, prof, h in self.db.execute(
-            "SELECT content_id, profile, mapping_hash FROM resolution")}
+    def resolutions(self) -> dict[tuple[str, str], tuple[str, tuple[str, str, str]]]:
+        """(content_id, profile) -> (mapping_hash, (rel_path, run_key, exposure_key)) of what is
+        already resolved."""
+        return {(cid, prof): (h, (rel, run, exp)) for cid, prof, h, rel, run, exp in self.db.execute(
+            "SELECT content_id, profile, mapping_hash, rel_path, run_key, exposure_key "
+            "FROM resolution")}
+
+    def set_group_keys(self, content_id: str, profile: str, keys: tuple[str, str, str]) -> None:
+        """Update a resolved content's (rel_path, run_key, exposure_key) without re-resolving."""
+        self.db.execute("UPDATE resolution SET rel_path=?, run_key=?, exposure_key=? "
+                        "WHERE content_id=? AND profile=?", (*keys, content_id, profile))
 
     def store_conditions(self, content_id: str, profile: str, variant: str | None,
                          mapping_hash: str, plugins: dict[str, str],
-                         values: list[tuple[str, str, int, Any]]) -> None:
+                         values: list[tuple[str, str, int, Any]],
+                         keys: tuple[str, str, str] = (None, None, None)) -> None:
         """Replace a content's concept values under a profile. values: (concept, qualifier,
         hdu_index, value); bools and numbers go to value_num, everything else to value_text."""
         self.db.execute("DELETE FROM condition WHERE content_id=? AND profile=?",
@@ -211,12 +231,27 @@ class Catalog(_Store):
               None if isinstance(v, (int, float)) else str(v)) for c, q, i, v in values])
         self.db.execute(
             "INSERT INTO resolution(content_id, profile, variant, mapping_hash, plugins_json, "
-            "resolved_at, n_values) VALUES (?,?,?,?,?,?,?) ON CONFLICT(content_id, profile) DO "
+            "resolved_at, n_values, rel_path, run_key, exposure_key) VALUES (?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(content_id, profile) DO "
             "UPDATE SET variant=excluded.variant, mapping_hash=excluded.mapping_hash, "
             "plugins_json=excluded.plugins_json, resolved_at=excluded.resolved_at, "
-            "n_values=excluded.n_values",
+            "n_values=excluded.n_values, rel_path=excluded.rel_path, run_key=excluded.run_key, "
+            "exposure_key=excluded.exposure_key",
             (content_id, profile, variant, mapping_hash,
-             json.dumps(plugins, sort_keys=True) if plugins else None, _now(), len(values)))
+             json.dumps(plugins, sort_keys=True) if plugins else None, _now(), len(values), *keys))
+
+    def store_profile_concepts(self, profile: str, concepts: list[Any]) -> None:
+        """Replace the concepts a profile maps (Concept objects, in column order)."""
+        self.db.execute("DELETE FROM profile_concept WHERE profile=?", (profile,))
+        self.db.executemany(
+            "INSERT INTO profile_concept(profile, concept, type, qualified, position) "
+            "VALUES (?,?,?,?,?)",
+            [(profile, c.name, c.type, int(c.qualified), i) for i, c in enumerate(concepts)])
+
+    def add_qualifiers(self, rows: Iterable[tuple[str, str, str]]) -> None:
+        """Record (profile, concept, qualifier) seen; never removed (a pivot keeps its column)."""
+        self.db.executemany("INSERT OR IGNORE INTO concept_qualifier(profile, concept, qualifier) "
+                            "VALUES (?,?,?)", rows)
 
     def store_vocabulary(self, concepts: Iterable[Any]) -> None:
         self.db.execute("DELETE FROM concept")

@@ -2,8 +2,10 @@
 declared tables and path fields, as its profile's `concepts:` (variant merged) says.
 
 Results go to the catalog's `condition` long table; `file_concepts` is regenerated as a wide view
-of the core concepts. A file is re-resolved only when its mapping hash changes (profile mapping,
-vocabulary entries used, plugin versions) or with force.
+of the core concepts, and the per-profile tables (concepts/tables.py) are brought up to date. A
+file is re-resolved only when its mapping hash changes (profile mapping, vocabulary entries used,
+plugin versions) or with force; its grouping keys (run, exposure) are recomputed every run from
+its path fields, so a changed `grouping:` regroups files without re-reading them.
 """
 from __future__ import annotations
 
@@ -20,6 +22,7 @@ from ..model import UNPROFILED, FileRecord
 from ..plugins import PluginRegistry
 from ..store import Catalog, RawHeaderStore
 from .sources import ConceptMapping, FileView, MappingError
+from .tables import ConceptTables, TableStats
 from .vocabulary import Concept, Vocabulary
 
 VERSION = "resolve-1"
@@ -35,11 +38,14 @@ class ResolveStats:
     missing: Counter = field(default_factory=Counter)   # concept -> files without a value
     bad: Counter = field(default_factory=Counter)       # concept -> files with an unusable value
     bad_examples: dict[str, str] = field(default_factory=dict)
+    regrouped: int = 0                                   # files whose run/exposure key changed
     warnings: list[str] = field(default_factory=list)
+    tables: TableStats = field(default_factory=TableStats)
 
     def as_dict(self) -> dict[str, int]:
         return {"files": self.files, "resolved": self.resolved,
-                "skipped_done": self.skipped_done, "values": self.values}
+                "skipped_done": self.skipped_done, "regrouped": self.regrouped,
+                "values": self.values}
 
 
 @dataclass
@@ -143,40 +149,77 @@ class Resolver:
     def run(self, profile: str | None = None, source_id: str | None = None,
             force: bool = False) -> ResolveStats:
         st = ResolveStats()
-        done = {} if force else self.catalog.resolutions()
+        prev = self.catalog.resolutions()
         files = [f for f in self.catalog.files(profile, source_id, only=self.raw.extracted())
                  if f.profile != UNPROFILED and f.profile in self.profiles]
-        todo: list[tuple[FileRecord, Plan]] = []
+        todo: list[tuple[FileRecord, Plan, tuple]] = []
+        touched: dict[str, set[str]] = defaultdict(set)   # profile -> content_ids
+        runs: dict[str, set[str]] = defaultdict(set)      # profile -> run_keys
+        scope: set[str] = set()
         for f in files:
-            plan = self.plan(self.profiles[f.profile], f.fields)
+            prof = self.profiles[f.profile]
+            plan = self.plan(prof, f.fields)
             if plan is None:
                 continue
             st.files += 1
-            if done.get((f.content_id, f.profile)) == plan.hash:
+            scope.add(f.profile)
+            keys = (f.rel_path, *prof.group_keys(f.fields, f.rel_path))
+            old_hash, old_keys = prev.get((f.content_id, f.profile), (None, (None, None, None)))
+            if old_keys != keys:
+                if old_keys[1] is not None:
+                    runs[f.profile].add(old_keys[1])
+                runs[f.profile].add(keys[1])
+                touched[f.profile].add(f.content_id)
+            if not force and old_hash == plan.hash:
                 st.skipped_done += 1
+                if old_keys != keys:
+                    self.catalog.set_group_keys(f.content_id, f.profile, keys)
+                    st.regrouped += 1
                 continue
-            todo.append((f, plan))
+            touched[f.profile].add(f.content_id)
+            runs[f.profile].add(keys[1])
+            todo.append((f, plan, keys))
+        for p in sorted(scope):
+            self._store_profile_concepts(self.profiles[p])
         for i in range(0, len(todo), BATCH):
             batch = todo[i:i + BATCH]
-            cids = sorted({f.content_id for f, _ in batch})
+            cids = sorted({f.content_id for f, _, _ in batch})
             hdus, tables = defaultdict(list), defaultdict(list)
             for cid, h in self.raw.hdus(cids):
                 hdus[cid].append(h)
             for cid, t in self.raw.tables(cids):
                 tables[cid].append(t)
-            for f, plan in batch:
+            quals = set()
+            for f, plan, keys in batch:
                 vals = self.resolve_file(plan, FileView(f.fields, hdus[f.content_id],
                                                         tables[f.content_id]), st)
                 self.catalog.store_conditions(f.content_id, f.profile, plan.variant, plan.hash,
-                                              plan.plugins, vals)
+                                              plan.plugins, vals, keys)
+                quals.update((f.profile, c, qual) for c, qual, _, _ in vals if qual)
                 st.resolved += 1
                 st.values += len(vals)
+            self.catalog.add_qualifiers(quals)
             self.catalog.commit()
         self._store_vocabulary()
         self.catalog.build_concept_view()
+        st.tables = ConceptTables(self.catalog).update(scope, touched, runs, full=force)
         self.catalog.commit()
-        st.warnings = sorted(self._warned)
+        st.warnings = sorted(self._warned) + st.tables.warnings
         return st
+
+    def _store_profile_concepts(self, prof: Profile) -> None:
+        """Record every concept the profile maps in any variant (the generated tables' columns):
+        vocabulary concepts in vocabulary order, then the profile's own in order of mention."""
+        found: dict[str, Concept] = {}
+        for fields in prof.variant_fields():
+            plan = self.plan(prof, fields)
+            if plan is not None:
+                for n in plan.mappings:
+                    found.setdefault(n, plan.vocabulary[n])
+        order = {n: i for i, n in enumerate(self.vocabulary)}
+        mention = list(found)
+        self.catalog.store_profile_concepts(prof.name, sorted(
+            found.values(), key=lambda c: (order.get(c.name, len(order)), mention.index(c.name))))
 
     def resolve_file(self, plan: Plan, view: FileView,
                      st: ResolveStats | None = None) -> list[tuple[str, str, int, Any]]:

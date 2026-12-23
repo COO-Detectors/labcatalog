@@ -180,6 +180,38 @@ class Profile:
         case = ((self.config.get("variants") or {}).get("cases") or {}).get(v) if v else None
         return _merge(self.config, case) if case else self.config
 
+    def variant_fields(self) -> list[dict[str, Any] | None]:
+        """Stand-in fields selecting each configuration the profile can take: the base (None)
+        and one per `variants.cases` entry. Lets callers see every variant without files."""
+        v = self.config.get("variants") or {}
+        by = v.get("by")
+        return [None] + ([{by: case} for case in (v.get("cases") or {})] if by else [])
+
+    # -- grouping ---------------------------------------------------------------------------
+
+    def group_keys(self, fields: dict[str, Any] | None, rel_path: str) -> tuple[str, str]:
+        """(run_key, exposure_key) of a file, from the effective `grouping:`.
+
+        run_key: `test_run.rule: one_directory` (the default and only rule) = the file's
+        directory, repo-relative, so it is the same at every source holding the run.
+        exposure_key: `exposure_key: [field, ...]` = `field=value` pairs of the fields the file
+        has, joined by `,` (the run's files sharing it form one exposure); without exposure_key
+        every file is its own exposure (key = the filename), as is a file with none of the
+        fields."""
+        g = self.effective(fields).get("grouping") or {}
+        rule = (g.get("test_run") or {}).get("rule", "one_directory")
+        if rule != "one_directory":
+            raise ValueError(f"profile {self.name}: unknown grouping.test_run rule {rule!r}")
+        directory, _, name = rel_path.rpartition("/")
+        key = g.get("exposure_key")
+        if not key:
+            return directory or ".", name
+        if isinstance(key, str):
+            key = [key]
+        f = fields or {}
+        exp = ",".join(f"{k}={f[k]}" for k in key if f.get(k) is not None)
+        return directory or ".", exp or name  # none of the fields: the file stands alone
+
 
 class ProfileSet(Mapping[str, Profile]):
     """All profiles of a deployment, `extends` resolved. Read-only mapping name -> Profile."""

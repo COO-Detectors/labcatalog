@@ -166,6 +166,17 @@ errors (unknown concept, two sources, unit mismatch, cycles) fail before any fil
 values are counted per concept, never crash. dtu_v0 maps the core plus back_bias, bias_voltage(_setpoint)
 from ARCHON_BIASES, and DTU-only dark_only_time, led, slot: on 256 real files lit = level,
 dark = 0.8 s (superflat), T_DET_1 = 160.00 K.
+Resolve then updates generated per-profile tables (concepts/tables.py, listed in `generated_table`):
+`<p>__files` (typed column per unqualified concept the profile maps in any variant, from
+`profile_concept`), `<p>__<concept>` pivots of qualified concepts (column per qualifier, from
+`concept_qualifier`, which only grows), `<p>__exposures` and `<p>__runs` (min/max for numbers and
+datetimes; value-if-uniform + distinct count for text). Tables, not views, for scale; updated
+incrementally for touched contents and runs, rebuilt when their column spec changes. Grouping keys
+(`resolution.rel_path/run_key/exposure_key`) come from `Profile.group_keys` (run = directory,
+exposure = `exposure_key` fields) and are recomputed every resolve, so a grouping edit regroups
+without re-resolving. On the 256 real DTU files: 32 exposures, each 8 files from 8 devices.
+Not handled yet: contents that leave a profile or source (resolution/condition rows and table rows
+stay); no indexes on concept columns.
 Small tables a profile declares (`tables:`: extname, key column, label column, columns, max_rows)
 are read by `extract` in the same pass as headers, by column name, into the raw DB (`table_data`
 -> content-addressed `table_blob`: the same Archon table repeats per amp and across an exposure's
@@ -238,8 +249,8 @@ Zero-config scan of the whole repo takes ~1.5 min on Windows.
 
 Next, in order:
 1. Concept layer, rest: an opmd profile against the vocabulary (pattern sources for `V_OD{n}ST`,
-   MONOWL as wavelength only with the light on: a `when:` condition or a plugin); per-profile wide
-   views for profile concepts and pivots of qualified ones; exposure/test_run aggregates.
+   MONOWL as wavelength only with the light on: a `when:` condition or a plugin); pruning of
+   resolved rows for contents gone from a source.
 2. Sidecar parsing + joins (metadata.yml holds the full Archon config, module props, file manifest,
    test_metadata); exposure/test_run rows; stable keys.
 3. Background hasher.

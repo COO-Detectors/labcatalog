@@ -1,0 +1,151 @@
+"""Per-profile tables generated from resolved concepts (concepts/tables.py)."""
+import shutil
+
+import pytest
+
+from labcatalog.concepts.tables import _columns
+from labcatalog.config import Profile, ProfileSet
+
+from test_concepts import resolved
+from test_extract_discover import PROFILES, make_tree
+
+pytestmark = pytest.mark.filterwarnings("ignore::astropy.io.fits.verify.VerifyWarning")
+
+RUN = "DTU_fullfp_bringup/PTC/SCI/20261007-200849"
+
+
+def one(db, sql, *args):
+    return db.execute(sql, args).fetchone()
+
+
+def test_tables_after_resolve(tmp_path):
+    lc, _ = resolved(tmp_path)
+    st = lc.resolve()
+    assert st.tables.rebuilt == ["dtu_v0__files", "dtu_v0__bias_voltage",
+                                 "dtu_v0__bias_voltage_setpoint", "dtu_v0__exposures",
+                                 "dtu_v0__runs"]
+    db = lc.catalog.db
+    cols = [r[1] for r in db.execute("PRAGMA table_info(dtu_v0__files)")]
+    # vocabulary concepts first (vocabulary order), then the profile's own
+    assert cols[:8] == ["content_id", "variant", "rel_path", "run_key", "exposure_key", "device",
+                        "image_type", "test_type"]
+    assert cols[-3:] == ["dark_only_time", "led", "slot"]
+    assert one(db, "SELECT count(*), count(DISTINCT run_key) FROM dtu_v0__files") == (12, 1)
+    assert one(db, "SELECT typeof(slot), typeof(exposure_time), typeof(timestamp) "
+                   "FROM dtu_v0__files LIMIT 1") == ("integer", "real", "text")
+    # one exposure = the slots sharing imtype/level/rep/ts (ptc variant's exposure_key)
+    exps = db.execute("SELECT exposure_key, n_files, device, device_n, image_type, "
+                      "exposure_time_min, exposure_time_max FROM dtu_v0__exposures "
+                      "ORDER BY exposure_key").fetchall()
+    assert len(exps) == 6
+    assert exps[0] == ("imtype=bias,rep=0,ts=2026-10-07T200912.224", 2, None, 2, "bias", 0.0, 0.0)
+    assert exps[-1][0] == "imtype=flat,level=1.514,rep=1,ts=2026-10-07T200912.224"
+    assert exps[-1][5:] == (1.514, 1.514)
+    assert one(db, "SELECT run_key, variant, n_files, n_exposures, image_type, image_type_n, "
+                   "test_type, exposure_time_max FROM dtu_v0__runs") \
+        == (RUN, "ptc", 12, 6, None, 2, "ptc", 1.514)
+    # qualified concept: one column per qualifier
+    assert [r[1] for r in db.execute("PRAGMA table_info(dtu_v0__bias_voltage_setpoint)")] \
+        == ["content_id", "XVN1", "XVP2"]
+    assert one(db, "SELECT count(*), min(XVN1) FROM dtu_v0__bias_voltage_setpoint") == (12, 24.0)
+    assert {r[0] for r in db.execute("SELECT kind FROM generated_table")} \
+        == {"files", "pivot", "exposures", "runs"}
+    # nothing changed: nothing touched
+    st = lc.resolve()
+    assert (st.tables.rebuilt, st.tables.updated) == ([], [])
+
+
+def test_new_files_update_incrementally(tmp_path):
+    lc, src = resolved(tmp_path)
+    lc.resolve()
+    make_tree(tmp_path / "dtu", slots=(1, 2, 3), levels=(0.0, 1.514))  # adds slot 3
+    lc.scan(src)
+    lc.extract(src)
+    st = lc.resolve()
+    assert (st.resolved, st.skipped_done) == (6, 12)
+    assert st.tables.rebuilt == []
+    assert set(st.tables.updated) == {"dtu_v0__files", "dtu_v0__bias_voltage",
+                                      "dtu_v0__bias_voltage_setpoint", "dtu_v0__exposures",
+                                      "dtu_v0__runs"}
+    db = lc.catalog.db
+    assert one(db, "SELECT count(*) FROM dtu_v0__files") == (18,)
+    assert one(db, "SELECT count(*), min(n_files), max(device_n) FROM dtu_v0__exposures") \
+        == (6, 3, 3)
+    assert one(db, "SELECT n_files, n_exposures FROM dtu_v0__runs") == (18, 6)
+
+
+def test_changed_grouping_regroups_without_re_resolving(tmp_path):
+    pdir = tmp_path / "profiles2"
+    shutil.copytree(PROFILES, pdir)
+    lc, _ = resolved(tmp_path, ProfileSet.load(pdir))
+    lc.resolve()
+    y = pdir / "dtu_v0.yml"
+    y.write_text(y.read_text().replace("exposure_key: [imtype, level, rep, ts]",
+                                       "exposure_key: [imtype, rep]"))
+    lc.profiles = ProfileSet.load(pdir)
+    st = lc.resolve()
+    assert (st.resolved, st.regrouped) == (0, 12)
+    assert st.tables.rebuilt == []
+    db = lc.catalog.db
+    assert db.execute("SELECT exposure_key, n_files FROM dtu_v0__exposures "
+                      "ORDER BY exposure_key").fetchall() == [
+        ("imtype=bias,rep=0", 2), ("imtype=bias,rep=1", 2),
+        ("imtype=flat,rep=0", 4), ("imtype=flat,rep=1", 4)]
+    assert one(db, "SELECT n_exposures FROM dtu_v0__runs") == (4,)
+
+
+def test_changed_concepts_rebuild_and_drop(tmp_path):
+    pdir = tmp_path / "profiles2"
+    shutil.copytree(PROFILES, pdir)
+    lc, _ = resolved(tmp_path, ProfileSet.load(pdir))
+    lc.resolve()
+    y = pdir / "dtu_v0.yml"
+    y.write_text(y.read_text().replace(
+        "  bias_voltage: {table: ARCHON_BIASES, column: Vmeas, unit: V}\n",
+        "  seq: {keyword: SEQNUM, type: int}\n"))
+    lc.profiles = ProfileSet.load(pdir)
+    st = lc.resolve()
+    assert st.resolved == 12
+    assert "dtu_v0__files" in st.tables.rebuilt and "dtu_v0__exposures" in st.tables.rebuilt
+    assert st.tables.dropped == ["dtu_v0__bias_voltage"]
+    db = lc.catalog.db
+    assert one(db, "SELECT count(*), max(seq) FROM dtu_v0__files")[0] == 12
+    assert "seq_max" in [r[1] for r in db.execute("PRAGMA table_info(dtu_v0__exposures)")]
+    assert one(db, "SELECT count(*) FROM sqlite_master WHERE name='dtu_v0__bias_voltage'") == (0,)
+
+
+def test_group_keys():
+    p = Profile.from_dict({"profile": "x", "grouping": {"exposure_key": ["imtype", "ts"]},
+                           "variants": {"by": "t", "cases": {"a": {"grouping": {
+                               "exposure_key": "rep"}}}}})
+    assert p.group_keys({"imtype": "flat", "ts": "T1", "slot": 3}, "c/run1/f.fits") \
+        == ("c/run1", "imtype=flat,ts=T1")
+    assert p.group_keys({"t": "a", "rep": 2}, "f.fits") == (".", "rep=2")
+    assert p.group_keys({}, "r/f.fits") == ("r", "f.fits")  # none of the fields: on its own
+    assert p.variant_fields() == [None, {"t": "a"}]
+    with pytest.raises(ValueError, match="unknown grouping.test_run rule"):
+        Profile.from_dict({"profile": "y", "grouping": {"test_run": {"rule": "by_time"}}}) \
+            .group_keys({}, "f.fits")
+
+
+def test_pivot_columns_are_unique_ignoring_case():
+    assert _columns(["XVN1", "xvn1", "content_id", ""]) \
+        == [["XVN1", "XVN1"], ["xvn1", "xvn1_2"], ["content_id", "content_id_2"], ["", "_"]]
+
+
+def test_older_catalog_gets_the_new_resolution_columns(tmp_path):
+    import sqlite3
+
+    from labcatalog.store import Catalog
+    path = tmp_path / "old.db"
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE resolution (content_id TEXT NOT NULL, profile TEXT NOT NULL, "
+               "variant TEXT, mapping_hash TEXT NOT NULL, plugins_json TEXT, resolved_at TEXT "
+               "NOT NULL, n_values INTEGER NOT NULL, PRIMARY KEY (content_id, profile)) "
+               "WITHOUT ROWID")
+    db.execute("INSERT INTO resolution VALUES ('sha256:a', 'p', NULL, 'h', NULL, 't', 0)")
+    db.commit()
+    db.close()
+    cat = Catalog(path)
+    assert cat.resolutions() == {("sha256:a", "p"): ("h", (None, None, None))}
+    cat.close()
