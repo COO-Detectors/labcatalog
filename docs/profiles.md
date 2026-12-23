@@ -1,0 +1,325 @@
+# Writing profiles
+
+A profile is a YAML file in the profiles directory (`--profiles DIR`) that says how to read one
+instrument's files. Everything instrument-specific goes here (or in an instrument plugin):
+keyword names, filename layouts, what a card means, sidecar files. The code itself knows no
+instrument.
+
+[`profiles/dtu_v0.yml`](../profiles/dtu_v0.yml) is a complete, commented example: one profile for
+eight DTU test types. This page describes each section; the [usage guide](usage.md) shows where
+each comes into play.
+
+- [Skeleton](#skeleton)
+- [Which files: `match`](#which-files-match)
+- [Fields from paths: `path`, `filename`, `field_types`, `derive`](#fields-from-paths)
+- [Grouping: runs and exposures](#grouping-runs-and-exposures)
+- [Variants: per-test-type settings](#variants-per-test-type-settings)
+- [Composition: `extends`](#composition-extends)
+- [Concepts](#concepts)
+- [Small tables: `tables`](#small-tables-tables)
+- [Sidecars: `sidecars`](#sidecars-sidecars)
+- [Browsing: `browse`](#browsing-browse)
+- [Instrument plugins](#instrument-plugins)
+- [Checking a profile](#checking-a-profile)
+
+## Skeleton
+
+```yaml
+profile: myccd_v0             # the profile's name (used in table names: myccd_v0__files, ...)
+extends: archon_base          # optional: a base profile to start from
+
+match:                        # which files are this instrument's
+  rel_path_regex: '(^|/)MYCCD_[^/]*\.fits$'
+
+filename:                     # fields in the file name
+  - name: frame
+    regex: '^MYCCD_(?P<imtype>bias|flat|dark)_(?P<level>\d+\.\d+)_(?P<seq>\d+)\.fits$'
+field_types: {level: float, seq: int}
+
+grouping:
+  exposure_key: [imtype, level, seq]
+
+concepts:                     # what the files mean
+  image_type: {field: imtype}
+  exposure_time: {keyword: EXPTIME, unit: s}
+  detector_temp: {keyword: CCDTEMP, unit: K}
+  timestamp: {keyword: DATE-OBS}
+```
+
+Each section is optional, and a profile is useful from the first one: `match` alone already
+sorts files by instrument for `discover`.
+
+## Which files: `match`
+
+```yaml
+match:
+  rel_path_regex: '(^|/)DTU_DT-[A-Z]+_\d+_[^/]*\.fits$'
+```
+
+A file belongs to the profile when the regex is found anywhere in its path (relative to the
+source root; for git-annex, to the repo top). A profile without `match` is a base: it matches
+nothing and is only used through `extends`. When two profiles match one file, `scan` reports an
+`OVERLAP` instead of picking one: make the rules exclusive.
+
+A source can also restrict which profiles are tried on it (`profiles:` in `sources.yml`).
+
+## Fields from paths
+
+```yaml
+path:                          # searched in the whole relative path
+  - name: standard
+    regex: '^(?P<campaign>[^/]+)/(?P<testdir>[^/]+)/(?P<fp>[A-Z]+)/(?P<run>\d{8}-\d{6})/[^/]+$'
+filename:                      # matched against the file name only
+  - name: frame
+    regex: '^DTU_DT-(?P<fp>[A-Z]+)_(?P<slot>\d+)_(?P<imtype>bias|flat|dark)(?:_(?P<level>\d+\.\d+))?_(?P<rep>\d+)_(?P<ts>[\d.T-]+)\.fits$'
+field_types: {slot: int, rep: int, level: float}
+derive:
+  test_type: {from: testdir, map: {PTC: ptc, sflat: superflat}}
+  imtype: {from: imtype, map: {Bias: bias}, default: image}
+```
+
+- Named groups (`(?P<name>...)`) become **fields**. In each list the first pattern that matches
+  wins, so put specific patterns before general ones. Optional groups that did not match are
+  left out.
+- `field_types` casts fields to `int`, `float` or `str` (the default). A pattern whose values
+  do not cast is skipped, and the next one is tried.
+- `derive` adds or rewrites fields after matching, in order: `from` names the source field,
+  `map` translates values (others pass through), `default` applies when the source field is
+  absent.
+- A file the profile matches but none of its `path` (or none of its `filename`) patterns parse is
+  reported by `scan` as `UNPARSED`.
+
+Fields are used for grouping, variants, concepts (`field:` and `field.X` in expressions) and are
+stored with each path.
+
+## Grouping: runs and exposures
+
+```yaml
+grouping:
+  test_run: {rule: one_directory}       # the default and only rule so far
+  exposure_key: [imtype, level, rep, ts]
+  complete_by: slot
+```
+
+- A **test run** is the file's directory (relative to the repo top, so it is the same at every
+  source holding the run).
+- An **exposure** is the files of a run that share the `exposure_key` fields. Leave out fields
+  that differ between files of one exposure, such as the detector slot of a focal plane. Without
+  `exposure_key` each file is its own exposure.
+- `complete_by` names a field whose values should each have the same number of files per run
+  (every slot the same count); `scan` reports runs where they do not as `INCOMPLETE`.
+
+Grouping is recomputed on every `resolve`, so changing it regroups files without re-reading
+them.
+
+## Variants: per-test-type settings
+
+```yaml
+variants:
+  by: test_type                 # a field
+  cases:
+    ptc:
+      grouping: {exposure_key: [imtype, level, rep, ts]}
+    superflat:
+      grouping: {exposure_key: [imtype, rep, ts]}
+      concepts:
+        back_bias: null         # `null` removes a mapping in this variant
+```
+
+When test types of one instrument share a filename grammar but differ in headers or grouping,
+one profile covers them all: `variants.by` names the field that selects the case, and each case
+is merged over the profile like `extends` (mappings merged key by key, other values replaced).
+Values with no case use the profile as written. Discovery reports each variant separately
+(`dtu_v0[ptc]`, files `dtu_v0.ptc.registry.yml`), since test types carry different cards.
+
+## Composition: `extends`
+
+```yaml
+profile: dtu_v0
+extends: archon_base
+```
+
+The base profile's sections are merged under this one's, key by key. Use a base (a profile with
+no `match`) for what several instruments share, e.g. one controller family's keyword
+conventions.
+
+## Concepts
+
+Concepts are the quantities people search by: a small core every profile should fill, and
+others as the instrument allows. The vocabulary
+([`concepts.yml`](../src/labcatalog/concepts/concepts.yml)) names them with a type and unit:
+
+| concept | type, unit | notes |
+|---|---|---|
+| `device` | text | detector serial |
+| `image_type` | text | bias, dark, flat, ... |
+| `test_type` | text | ptc, dark, superflat, ... |
+| `test_run` | text | test run identifier |
+| `timestamp` | datetime | start of exposure (UTC) |
+| `exposure_time` | s | time exposed to light |
+| `dark_time` | s | total time accumulating dark current |
+| `detector_temp` | K | measured |
+| `detector_temp_setpoint` | K | |
+| `wavelength` | nm | only when the light is on |
+| `bias_voltage`, `bias_voltage_setpoint` | V, per bias line | qualified |
+| `back_bias` | V | substrate voltage |
+| `gain` | electron/adu, per amplifier | qualified |
+
+A **qualified** concept has one value per qualifier (bias line, amplifier). A profile maps each
+concept to exactly one **source**:
+
+```yaml
+concepts:
+  device: {keyword: CCD_SERN}                         # a primary-header card
+  image_type: {field: imtype}                         # a path/filename field
+  exposure_time: {expr: "integrate_illum_s + integrate_illum_ms / 1000", unit: s}
+  detector_temp: {keyword: T_DET_1, unit: degC}       # converted to K
+  gain: {keyword: TAPGAIN, scope: "AMP.", unit: electron/adu}      # one value per amp HDU
+  bias_voltage: {table: ARCHON_BIASES, column: Vmeas, unit: V}     # one value per table row
+  od_setpoint: {pattern: "V_OD(?P<q>\\d+)ST", scope: SS_OXTESTCOND, type: float, unit: V,
+                qualified: true}
+  back_bias:
+    keyword: backbias_volts
+    unit: V
+    fallback: {sidecar: run_metadata, path: test_metadata.backbias_volts, unit: V}
+  wavelength: {plugin: my_lamp_wavelength}
+```
+
+Sources:
+
+| source | value |
+|---|---|
+| `keyword: NAME` | a header card of the primary HDU; with `scope: REGEX`, of the HDUs whose EXTNAME matches (for a qualified concept, one value per HDU, qualified by EXTNAME) |
+| `field: NAME` | a path/filename field |
+| `expr: "..."` | arithmetic: numbers, `+ - * /`, parentheses, `min max abs round`; names are primary-header keywords, `field.NAME`, `concept.NAME`, and `kw("MJD-0BS")` for keywords that are not valid names |
+| `pattern: REGEX` | every card whose keyword matches (in `scope`); the qualifier is the group named `q` (else group 1, else the keyword) |
+| `table: EXTNAME` | rows of a table declared under `tables:`; `column:` picks the value, the row key is the qualifier, `rows: REGEX` filters rows |
+| `sidecar: NAME` | the value at `path:` (dotted keys; integers index lists) in a sidecar declared under `sidecars:`; for a qualified concept a mapping or list there gives one value per key |
+| `plugin: NAME` | a function an instrument plugin registered |
+
+Options:
+
+- `unit`: the unit the source is in; converted to the concept's unit (with pint: `degC` to `K`,
+  `ms` to `s`, ...). A unit that does not convert is a profile error.
+- `map`: translate raw values (`{B: bias, D: dark}`).
+- `occurrence: first|last`: which copy of a duplicated card to use.
+- `fallback`: another mapping, tried when this one gives no value (e.g. a card missing from some
+  frames, filled from the run plan).
+- `type`, `unit`, `description`, `qualified`: give these to define a concept of the profile's own
+  (`led`, `slot`, `dark_only_time` in dtu_v0). A profile cannot redefine a vocabulary concept.
+  A deployment can add concepts for all its profiles with `resolve --concepts FILE`
+  (same format as `concepts.yml`).
+- `null` instead of a mapping removes one inherited through `extends` or in a variant.
+
+Values that cannot be used (text in a number card, a unit that does not apply) are counted per
+concept in the `resolve` report, never fatal.
+
+## Small tables: `tables`
+
+Some instruments keep metadata in binary table extensions, e.g. Archon bias voltages as rows of
+`ARCHON_BIASES`:
+
+```yaml
+tables:
+  - {extname: ARCHON_BIASES, key: name, label: label,
+     columns: [enable, Vset, Vmeas, Iset, Imeas, order], max_rows: 500}
+```
+
+`extract` reads declared tables by column name (the column order may differ between files) into
+the raw DB, storing identical tables once. `key` names the column that identifies a row (the
+qualifier of `table:` concepts), `label` a description kept with it, `max_rows` a size guard
+(checked from the header before reading). `discover` shows each table as a scope
+`<EXTNAME>.rows` with keywords `<row key>.<column>`, so a table value gets the same analysis as a
+header card. Changing the declaration re-reads only the tables.
+
+## Sidecars: `sidecars`
+
+Sidecars are files that belong to a run or a file: run plans, logs, configuration dumps. Which
+files, their format and what their keys mean are instrument knowledge, so the profile declares
+them:
+
+```yaml
+sidecars:
+  - {name: run_metadata, rel_path: metadata.yml, parser: yaml, scope: run, drop: [file_manifest]}
+  - {name: procedure_log, rel_path: procedure_log.txt, parser: text, scope: run}
+  - {name: frame_log, rel_path: "{stem}.json", parser: json, scope: file}
+  - {name: scope_trace, rel_path: "{stem}.csv", parser: csv, scope: file, drop: all}
+```
+
+- `scope: run`: `rel_path` is in the run's directory. `scope: file`: `rel_path` is a template over
+  the file's fields plus `{stem}` (file name without extension) and `{name}`.
+- `parser`: `yaml`, `json` or `text` (a list of lines) come with labcatalog; a plugin can add
+  others. Unknown YAML tags (`!!python/tuple`) are read as plain data.
+- Everything parsed is kept, so any key can be mapped later. `drop:` lists dotted key paths to
+  leave out (`*` matches any key or list item at one level, e.g. `archon_moduleprops.*.*.label`);
+  `drop: all` keeps no data but still records and links the file. A concept that reads a dropped
+  path is a profile error.
+- `extract` parses each sidecar once per distinct content; a changed sidecar is re-parsed and the
+  files whose concepts read it are re-resolved.
+- Concepts read sidecars with the `sidecar:` source; run pages in Datasette can show them
+  (`browse.run_page`).
+
+Not built yet: time-window joins (matching a monochromator or photodiode log to exposures by
+time).
+
+## Browsing: `browse`
+
+How the catalog looks in Datasette. Every key is optional.
+
+```yaml
+browse:
+  facets:                       # per table kind: files, exposures, runs
+    files: [test_type, image_type, slot, led]
+    exposures: [test_type, image_type]
+    runs: [test_type, led]
+  sort_desc: {runs: timestamp_min}
+  indexes: [exposure_time, dark_time, detector_temp, back_bias, device]
+  run_page:
+    sidecars:                   # run-scope sidecars to show on a run's page
+      - {sidecar: run_metadata, path: test_metadata}
+      - {sidecar: procedure_log}
+    exposure_columns: [image_type, exposure_time_min, exposure_time_max, back_bias_min]
+```
+
+- `facets`: columns offered as facets. The default is `variant` plus the core text concepts.
+- `sort_desc`: the column each table kind is sorted by, newest first. The default is
+  `timestamp` (files) and `timestamp_min` (exposures, runs).
+- `indexes`: concepts people search by range or value. A list applies to all three kinds; a
+  mapping (`{files: [...], runs: [...]}`) per kind. On exposures and runs a number concept means
+  its `<c>_min` and `<c>_max` columns. The sort column is always indexed. `resolve` creates and
+  drops indexes to match.
+- `run_page.sidecars`: what a run's page shows from its sidecars, whole or one key path.
+  Mappings show as a key/value list, text as lines. `resolve` copies these into the catalog.
+- `run_page.exposure_columns`: the columns of the exposures list on a run's page.
+
+Names that do not exist produce a warning and are skipped. Run `resolve` (indexes, run pages)
+and `labcatalog datasette` (facets, sort) after editing.
+
+## Instrument plugins
+
+When YAML is not enough (a value whose meaning depends on another card, a custom file format,
+an existing header translator to wrap) the logic goes in an instrument plugin: a Python package
+outside labcatalog that exposes a `Plugin` object (`name`, `version`, `register(registry)`)
+under the entry-point group `labcatalog.plugins`. Through the registry it can add:
+
+- concept functions, used with `{plugin: NAME}`: `registry.add_function(name, fn)`, where
+  `fn(view)` returns a value, a `{qualifier: value}` mapping, or `None`;
+- sidecar parsers, used with `parser: NAME`: `registry.add_parser(name, fn)`, `fn(data, rel_path)`;
+- storage backends (`add_backend`, a new source `type:`) and header readers (`add_reader`).
+
+The plugin's name and version are recorded with what it produced, so a run with a changed plugin
+re-resolves. A profile that names a plugin that is not installed still loads; the mappings that
+need it give no values, with a warning.
+
+## Checking a profile
+
+1. `labcatalog scan`: no `OVERLAP` or `UNPARSED` lines, and `matched=` counts what you expect.
+   `INCOMPLETE` lines point at runs with missing files.
+2. `labcatalog discover --out discovered/`: per variant, which cards vary and how; the draft
+   suggests keywords for the core concepts.
+3. `labcatalog resolve`: profile errors stop it before any file is read; `no value in N files`
+   and `unusable value` lines show mappings that do not fit every file.
+4. Browse the result, and compare a few values with the files' headers.
+
+Sections not used by the code yet: `grouping.independent_variable` (the swept quantity of a
+test, recorded for later analysis), `stable_keys` (placeholder).

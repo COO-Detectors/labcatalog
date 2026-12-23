@@ -250,7 +250,7 @@ measured Vmeas/Imeas per file and shared by the 8 slots of an exposure.
 Profiles: `archon_base` <- `dtu_v0` (all DTU test types: path/filename fields, derive, variants per
 test type, sidecars, timing notes). Scan reports `UNPARSED` files that match a profile but none of its
 path/filename patterns.
-Code is class-based (see README layout table): `LabCatalog` (app.py) is the entry point and the CLI
+Code is class-based (see the layout table in docs/architecture.md): `LabCatalog` (app.py) is the entry point and the CLI
 only parses and prints; config/storage/stages are classes (`SourceConfig`, `ProfileSet`, `Catalog`,
 `RawHeaderStore`, `Scanner`, `Extractor` with pluggable `HeaderReader`s, `Discoverer` -> `Registry`);
 backends, readers and named functions come from `PluginRegistry` (entry points `labcatalog.plugins`).
@@ -309,7 +309,14 @@ Annex forms seen here (all handled by backends/annex.py, tested in test_extract_
 - Windows git-annex `find` cannot see the WSL symlinks; use `whereis` on explicit paths, or fetch in WSL.
 Zero-config scan of the whole repo takes ~1.5 min on Windows.
 
+User docs: README.md (overview, quick start), docs/usage.md (workflow, keeping up to date,
+troubleshooting, command reference), docs/profiles.md (every profile section),
+docs/architecture.md (code layout, data model, plugins). Keep them in step with the code; their
+example outputs are real runs.
+
 Next, in order:
+0. Discovery drafts still propose `canonical:`/`fields:` (pre-concept-layer); they should
+   propose `concepts:` mappings (docs/usage.md tells users to translate by hand for now).
 1. Concept layer, rest: an opmd profile against the vocabulary (pattern sources for `V_OD{n}ST`,
    MONOWL as wavelength only with the light on: a `when:` condition or a plugin).
 2. Sidecars, rest: time-window joins (monochromator/photodiode logs) with per-exposure aggregates;
