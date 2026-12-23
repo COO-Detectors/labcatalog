@@ -167,6 +167,7 @@ class SidecarStats:
     absent: int = 0        # declared but not in the source (or content not present)
     errors: int = 0        # parser failed; recorded in the raw DB
     linked: int = 0        # (profile, sidecar, target) links written
+    unlinked: int = 0      # links of this source not written again (run or file gone), deleted
     stored_bytes: int = 0  # parsed JSON written this pass, after drops
     pruned: int = 0        # stored forms no link refers to any more, deleted
 
@@ -211,15 +212,17 @@ class SidecarReader:
                 target = run_key if s.scope == "run" else r.content_id
                 entry = wanted.setdefault(path, {}).setdefault(s.form, (s, []))
                 entry[1].append((r.profile, s.name, s.scope, target))
+        out = []
         for path in sorted(wanted):
             content = _Content(backend, by_path.get(path), path, self.catalog)
             for form, (spec, links) in wanted[path].items():
                 st.declared += 1
                 cid, tag = self._read(content, spec, force, st)
-                for prof_name, name, scope, target in dict.fromkeys(links):
-                    self.catalog.set_sidecar_link(prof_name, name, scope, target, path, cid,
-                                                  form, tag)
-                    st.linked += cid is not None
+                if cid is not None:
+                    out += [(p, name, scope, target, path, cid, form, tag)
+                            for p, name, scope, target in dict.fromkeys(links)]
+        st.linked = len(out)
+        st.unlinked = self.catalog.set_sidecar_links(backend.id, out)
         st.pruned = self.raw.prune_sidecars(self.catalog.sidecar_forms())
         self.raw.commit()
         self.catalog.commit()

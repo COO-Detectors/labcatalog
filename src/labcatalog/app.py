@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .backends.base import Backend
+from .browse import DatasetteMetadata
 from .concepts import Resolver, ResolveStats, Vocabulary
 from .config import ProfileSet, SourceConfig
 from .discover import Discoverer, Registry
@@ -74,6 +75,14 @@ class LabCatalog:
         """Fill concepts from raw headers, tables and path fields (profile `concepts:`)."""
         return Resolver(self.catalog, self.raw, self.profiles, self.plugins,
                         self.vocabulary).run(profile, source_id, force)
+
+    def datasette_metadata(self, out: Path | str, db_name: str | None = None,
+                           title: str = "labcatalog") -> Path:
+        """Write Datasette metadata (descriptions, units, facets, sort) for this catalog DB.
+        db_name: the database name Datasette serves it under (default: the DB file's stem)."""
+        if db_name is None:
+            db_name = Path(self.catalog.path).stem
+        return DatasetteMetadata(self.catalog, self.profiles).write(out, db_name, title)
 
     def write_discovery(self, reg: Registry, out_dir: Path | str) -> tuple[Path, Path]:
         """Write <profile>[.<variant>].registry.yml and .draft.yml; returns both paths."""

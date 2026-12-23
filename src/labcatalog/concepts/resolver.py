@@ -4,7 +4,10 @@ declared tables and path fields, as its profile's `concepts:` (variant merged) s
 Results go to the catalog's `condition` long table; `file_concepts` is regenerated as a wide view
 of the core concepts, and the per-profile tables (concepts/tables.py) are brought up to date. A
 file is re-resolved only when its mapping hash changes (profile mapping, vocabulary entries used,
-plugin versions), when a sidecar it reads changes (content or parser version), or with force; its grouping keys (run, exposure) are recomputed every run from
+plugin versions), when a sidecar it reads changes (content or parser version), or with force.
+Resolutions whose content no path binds to the profile any more (gone from every source, or now
+under another profile), whose profile is gone, or whose variant maps no concepts are removed, with
+their rows in the generated tables; its grouping keys (run, exposure) are recomputed every run from
 its path fields, so a changed `grouping:` regroups files without re-reading them.
 """
 from __future__ import annotations
@@ -40,13 +43,14 @@ class ResolveStats:
     bad: Counter = field(default_factory=Counter)       # concept -> files with an unusable value
     bad_examples: dict[str, str] = field(default_factory=dict)
     regrouped: int = 0                                   # files whose run/exposure key changed
+    removed: int = 0                                     # stale resolutions deleted
     warnings: list[str] = field(default_factory=list)
     tables: TableStats = field(default_factory=TableStats)
 
     def as_dict(self) -> dict[str, int]:
         return {"files": self.files, "resolved": self.resolved,
                 "skipped_done": self.skipped_done, "regrouped": self.regrouped,
-                "values": self.values}
+                "removed": self.removed, "values": self.values}
 
 
 @dataclass
@@ -182,10 +186,12 @@ class Resolver:
         touched: dict[str, set[str]] = defaultdict(set)   # profile -> content_ids
         runs: dict[str, set[str]] = defaultdict(set)      # profile -> run_keys
         scope: set[str] = set()
+        unmapped: set[tuple[str, str]] = set()            # files whose variant maps nothing
         for f in files:
             prof = self.profiles[f.profile]
             plan = self.plan(prof, f.fields)
             if plan is None:
+                unmapped.add((f.content_id, f.profile))
                 continue
             st.files += 1
             scope.add(f.profile)
@@ -207,6 +213,17 @@ class Resolver:
             touched[f.profile].add(f.content_id)
             runs[f.profile].add(keys[1])
             todo.append((f, plan, keys, sc, fhash))
+        live = self.catalog.profiled_contents()
+        stale = [k for k in prev if k not in live or k[1] not in self.profiles or k in unmapped]
+        if stale:
+            self.catalog.delete_resolutions(stale)
+            st.removed = len(stale)
+            for cid, p in stale:
+                if p in self.profiles:
+                    scope.add(p)
+                    touched[p].add(cid)
+                    if prev[(cid, p)][1][1] is not None:
+                        runs[p].add(prev[(cid, p)][1][1])
         for p in sorted(scope):
             self._store_profile_concepts(self.profiles[p])
         for i in range(0, len(todo), BATCH):
@@ -231,7 +248,10 @@ class Resolver:
             self.catalog.commit()
         self._store_vocabulary()
         self.catalog.build_concept_view()
-        st.tables = ConceptTables(self.catalog).update(scope, touched, runs, full=force)
+        tables = ConceptTables(self.catalog)
+        st.tables = tables.update(scope, touched, runs, full=force)
+        for p in sorted(self.catalog.generated_profiles() - set(self.profiles)):
+            st.tables.dropped += tables.drop_profile(p)  # the profile is gone
         self.catalog.commit()
         st.warnings = sorted(self._warned) + st.tables.warnings
         return st

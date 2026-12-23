@@ -67,6 +67,10 @@ class Catalog(_Store):
 
     def __init__(self, path: str | Path):
         super().__init__(path)
+        # sidecar_link before it had source_id: derived data, rebuilt by the next extract
+        if not any(r[1] == "source_id" for r in self.db.execute("PRAGMA table_info(sidecar_link)")):
+            self.db.execute("DROP TABLE sidecar_link")
+            self.db.executescript(_schema(self.SCHEMA))
         for table, col, typ in self.ADDED_COLUMNS:
             have = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
             if col not in have:
@@ -210,6 +214,22 @@ class Catalog(_Store):
             "SELECT content_id, profile, mapping_hash, rel_path, run_key, exposure_key "
             "FROM resolution")}
 
+    def profiled_contents(self) -> set[tuple[str, str]]:
+        """(content_id, profile) that some path in some source binds together now."""
+        return set(self.db.execute("SELECT DISTINCT content_id, profile FROM file_path "
+                                   "WHERE content_id IS NOT NULL AND profile IS NOT NULL"))
+
+    def delete_resolutions(self, keys: Iterable[tuple[str, str]]) -> None:
+        """Forget resolved contents under profiles: their concept values and resolution rows."""
+        keys = list(keys)
+        self.db.executemany("DELETE FROM condition WHERE content_id=? AND profile=?", keys)
+        self.db.executemany("DELETE FROM resolution WHERE content_id=? AND profile=?", keys)
+
+    def generated_profiles(self) -> set[str]:
+        """Profiles that have generated tables or recorded concept columns."""
+        return {p for (p,) in self.db.execute(
+            "SELECT profile FROM generated_table UNION SELECT profile FROM profile_concept")}
+
     def set_group_keys(self, content_id: str, profile: str, keys: tuple[str, str, str]) -> None:
         """Update a resolved content's (rel_path, run_key, exposure_key) without re-resolving."""
         self.db.execute("UPDATE resolution SET rel_path=?, run_key=?, exposure_key=? "
@@ -240,27 +260,32 @@ class Catalog(_Store):
             (content_id, profile, variant, mapping_hash,
              json.dumps(plugins, sort_keys=True) if plugins else None, _now(), len(values), *keys))
 
-    def set_sidecar_link(self, profile: str, name: str, scope: str, target: str, rel_path: str,
-                         content_id: str | None, parser: str, tag: str | None) -> None:
-        """Link a parsed sidecar to its target; content_id None (absent, failed) unlinks."""
-        if content_id is None:
-            self.db.execute("DELETE FROM sidecar_link WHERE profile=? AND name=? AND target=?",
-                            (profile, name, target))
-            return
-        self.db.execute(
-            "INSERT OR REPLACE INTO sidecar_link(profile, name, scope, target, rel_path, "
-            "content_id, parser, tag) VALUES (?,?,?,?,?,?,?,?)",
-            (profile, name, scope, target, rel_path, content_id, parser, tag))
+    def set_sidecar_links(self, source_id: str,
+                          links: Iterable[tuple[str, str, str, str, str, str, str]]) -> int:
+        """Replace a source's sidecar links with (profile, name, scope, target, rel_path,
+        content_id, form, tag) rows; links the source no longer has are deleted. Returns how
+        many were deleted."""
+        links = list(links)
+        before = set(self.db.execute("SELECT profile, name, target FROM sidecar_link "
+                                     "WHERE source_id=?", (source_id,)))
+        self.db.execute("DELETE FROM sidecar_link WHERE source_id=?", (source_id,))
+        self.db.executemany(
+            "INSERT OR REPLACE INTO sidecar_link(source_id, profile, name, scope, target, "
+            "rel_path, content_id, parser, tag) VALUES (?,?,?,?,?,?,?,?,?)",
+            [(source_id, *link) for link in links])
+        return len(before - {(p, n, t) for p, n, _, t, *_ in links})
 
     def sidecar_forms(self) -> set[tuple[str, str]]:
         """(content_id, form) of every parsed sidecar a link refers to."""
         return set(self.db.execute("SELECT DISTINCT content_id, parser FROM sidecar_link"))
 
     def sidecar_links(self) -> dict[tuple[str, str], dict[str, tuple[str, str, str]]]:
-        """(profile, target) -> {sidecar name: (content_id, parser, tag)}."""
+        """(profile, target) -> {sidecar name: (content_id, parser, tag)}. A target that two
+        sources hold (lab and NAS) takes the first source's, by source id."""
         out: dict[tuple[str, str], dict[str, tuple[str, str, str]]] = defaultdict(dict)
         for prof, name, target, cid, parser, tag in self.db.execute(
-                "SELECT profile, name, target, content_id, parser, tag FROM sidecar_link"):
+                "SELECT profile, name, target, content_id, parser, tag FROM sidecar_link "
+                "ORDER BY source_id DESC"):
             out[(prof, target)][name] = (cid, parser, tag)
         return out
 

@@ -14,7 +14,8 @@ For each profile with concepts (column sets from `profile_concept` / `concept_qu
 Tables, not views: a view over the long table would pivot millions of rows per page. They are
 kept up to date incrementally (contents re-resolved or regrouped, and their runs); a table whose
 column set changed (a profile mapping a new concept, a new qualifier) is rebuilt. `generated_table`
-lists them with the spec they were built for.
+lists them with the spec they were built for. Foreign keys (files/exposures run_key -> runs,
+pivot content_id -> files) let a browser link rows; they are not enforced.
 """
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ from ..store import Catalog
 FIXED = ("content_id", "variant", "rel_path", "run_key", "exposure_key")
 SQLTYPE = {"float": "REAL", "int": "INTEGER", "bool": "INTEGER", "str": "TEXT", "datetime": "TEXT"}
 KINDS = ("files", "exposures", "runs")
+LAYOUT = 2              # bump when the generated DDL changes: every table is rebuilt once
 MAX_QUALIFIERS = 1000   # SQLite's default limit is 2000 columns
 BATCH = 500
 
@@ -70,9 +72,22 @@ class ConceptTables:
 
     # -- one profile ------------------------------------------------------------------------
 
+    def drop_profile(self, p: str) -> list[str]:
+        """Drop a profile's generated tables and column bookkeeping; returns the tables."""
+        names = [n for (n,) in self.db.execute(
+            "SELECT name FROM generated_table WHERE profile=? ORDER BY name", (p,))]
+        for n in names:
+            self.db.execute(f"DROP TABLE IF EXISTS {q(n)}")
+        for t in ("generated_table", "profile_concept", "concept_qualifier"):
+            self.db.execute(f"DELETE FROM {t} WHERE profile=?", (p,))
+        return names
+
     def _profile(self, p: str, ids: set[str], runs: set[str], full: bool, st: TableStats) -> None:
         rows = self.db.execute("SELECT concept, type, qualified FROM profile_concept "
                                "WHERE profile=? ORDER BY position", (p,)).fetchall()
+        if not rows:  # the profile maps no concepts (any more)
+            st.dropped += self.drop_profile(p)
+            return
         plain = []
         for c, t, qual in rows:
             if qual:
@@ -122,10 +137,10 @@ class ConceptTables:
     def _sync(self, name, p, kind, concept, spec, existing, full, keys, st, create, fill) -> bool:
         """Rebuild `name` if asked or its spec changed, else refresh the rows of `keys`
         (content_ids, or run_keys for aggregates). True if rebuilt."""
-        spec_json = json.dumps(spec, sort_keys=True)
+        spec_json = json.dumps({"layout": LAYOUT, "spec": spec}, sort_keys=True)
         if full or existing.get(name) != spec_json:
             self.db.execute(f"DROP TABLE IF EXISTS {q(name)}")
-            create(name, kind, spec)
+            create(name, p, kind, spec)
             fill(name, p, kind, concept, spec, None)
             self.db.execute(
                 "INSERT OR REPLACE INTO generated_table(name, profile, kind, concept, columns_json, "
@@ -147,10 +162,11 @@ class ConceptTables:
 
     # -- files ------------------------------------------------------------------------------
 
-    def _create_files(self, name: str, kind: str, spec: list) -> None:
+    def _create_files(self, name: str, p: str, kind: str, spec: list) -> None:
         cols = ", ".join(f"{q(c)} {SQLTYPE[t]}" for c, t in spec)
+        runs = q(table_name(p, "runs"))
         self.db.execute(f"CREATE TABLE {q(name)} (content_id TEXT PRIMARY KEY, variant TEXT, "
-                        f"rel_path TEXT, run_key TEXT, exposure_key TEXT"
+                        f"rel_path TEXT, run_key TEXT REFERENCES {runs}(run_key), exposure_key TEXT"
                         + (", " + cols if cols else "") + ")")
         self.db.execute(f"CREATE INDEX {q(name + '_run')} ON {q(name)}(run_key, exposure_key)")
 
@@ -168,10 +184,12 @@ class ConceptTables:
 
     # -- pivots of qualified concepts -------------------------------------------------------
 
-    def _create_pivot(self, name: str, kind: str, spec: dict) -> None:
+    def _create_pivot(self, name: str, p: str, kind: str, spec: dict) -> None:
         typ = SQLTYPE[spec["type"]]
         cols = ", ".join(f"{q(col)} {typ}" for _, col in spec["columns"])
-        self.db.execute(f"CREATE TABLE {q(name)} (content_id TEXT PRIMARY KEY, {cols})")
+        files = q(table_name(p, "files"))
+        self.db.execute(f"CREATE TABLE {q(name)} (content_id TEXT PRIMARY KEY "
+                        f"REFERENCES {files}(content_id), {cols})")
 
     def _fill_pivot(self, name, p, kind, concept, spec, ids) -> None:
         v = _value(spec["type"])
@@ -186,11 +204,12 @@ class ConceptTables:
 
     # -- aggregates -------------------------------------------------------------------------
 
-    def _create_agg(self, name: str, kind: str, spec: list) -> None:
+    def _create_agg(self, name: str, p: str, kind: str, spec: list) -> None:
         cols = "".join(f", {q(c)} {typ}" for c, typ, _ in spec)
         if kind == "exposures":
-            head = ("run_key TEXT NOT NULL, exposure_key TEXT NOT NULL, variant TEXT, "
-                    "n_files INTEGER")
+            runs = q(table_name(p, "runs"))
+            head = (f"run_key TEXT NOT NULL REFERENCES {runs}(run_key), "
+                    "exposure_key TEXT NOT NULL, variant TEXT, n_files INTEGER")
             pk = ", PRIMARY KEY (run_key, exposure_key)"
         else:
             head = "run_key TEXT PRIMARY KEY, variant TEXT, n_files INTEGER, n_exposures INTEGER"

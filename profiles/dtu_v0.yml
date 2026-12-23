@@ -142,6 +142,13 @@ sidecars:
   - {name: run_metadata, rel_path: metadata.yml, parser: yaml, scope: run, drop: [file_manifest]}
   - {name: procedure_log, rel_path: procedure_log.txt, parser: text, scope: run}
 
+# Datasette facets (`labcatalog datasette`): variant = test type here, so facet on the concepts.
+browse:
+  facets:
+    files: [test_type, image_type, slot, led]
+    exposures: [test_type, image_type]
+    runs: [test_type, led]
+
 # Placeholder until stable keys are designed.
 stable_keys:
   exposure: "{test_type}/{imtype}/{level}/{rep}"

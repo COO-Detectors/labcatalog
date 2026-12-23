@@ -120,6 +120,15 @@ def cmd_resolve(args) -> int:
     return 0
 
 
+def cmd_datasette(args) -> int:
+    with _open(args) as lc:
+        out = lc.datasette_metadata(args.out, args.name, args.title)
+    name = args.name or args.db.stem
+    print(f"wrote {out}; serve with: datasette {args.db} -m {out}"
+          + (f"  (database name {name})" if args.name else ""))
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="labcatalog")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -151,6 +160,14 @@ def main(argv=None) -> int:
     rs.add_argument("--concepts", type=Path, help="extra vocabulary file (adds concepts)")
     rs.add_argument("--force", action="store_true", help="re-resolve already resolved files")
     rs.set_defaults(func=cmd_resolve)
+
+    ds = sub.add_parser("datasette", help="write Datasette metadata (descriptions, units, facets)")
+    ds.add_argument("--db", required=True, type=Path, help="catalog DB")
+    ds.add_argument("--profiles", type=Path, help="profiles directory (browse: overrides)")
+    ds.add_argument("--out", type=Path, default=Path("metadata.yml"), help="output file")
+    ds.add_argument("--name", help="database name in Datasette (default: the DB file's stem)")
+    ds.add_argument("--title", default="labcatalog", help="site title")
+    ds.set_defaults(func=cmd_datasette)
 
     args = ap.parse_args(argv)
     return args.func(args)

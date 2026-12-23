@@ -179,8 +179,25 @@ incrementally for touched contents and runs, rebuilt when their column spec chan
 (`resolution.rel_path/run_key/exposure_key`) come from `Profile.group_keys` (run = directory,
 exposure = `exposure_key` fields) and are recomputed every resolve, so a grouping edit regroups
 without re-resolving. On the 256 real DTU files: 32 exposures, each 8 files from 8 devices.
-Not handled yet: contents that leave a profile or source (resolution/condition rows and table rows
-stay); no indexes on concept columns.
+Cleanup (each resolve): a resolution is stale when no file_path row binds its content to its
+profile (the scan pruned the path, or the file now matches another profile), its profile is gone,
+or its variant maps no concepts; stale rows leave resolution/condition and, through the same
+incremental update, the generated tables (their runs recomputed). A profile that is gone or maps
+nothing gets its tables dropped. The scan's rule still holds: an empty enumeration never prunes.
+sidecar_link rows carry source_id; each sidecar pass replaces its source's links (a gone run or
+file is unlinked) and then prunes unlinked forms. Generated tables have (unenforced) foreign keys:
+files/exposures run_key -> runs, pivots content_id -> files; `LAYOUT` in tables.py versions the
+DDL (bump it to rebuild every table once). No indexes on concept columns yet.
+Datasette (browse.py, `labcatalog datasette --db X [--profiles P] [--out metadata.yml]`): Datasette
+0.65 metadata (`datasette X -m metadata.yml`; extra `serve`) from the catalog itself: concept
+descriptions and units (pint: unknown unit names become `custom_units`, offset units like degC
+are left unrendered), core table descriptions, bookkeeping tables hidden, generated tables in
+order runs, exposures, files, pivots. Facets default to `variant` + core text concepts (not
+test_run; not device on aggregates); sort newest first by timestamp(_min). Profile `browse:`
+overrides `facets:`/`sort_desc:` per kind (files, exposures, runs); dtu_v0 facets on test_type,
+image_type, slot, led. Datasette prints every column description above the table, so aggregate
+tables state the _min/_max/_n convention in their description and describe only n_files/
+n_exposures/exposure_key. Checked by serving the real DTU catalog.
 Sidecars (sidecars.py): a profile declares `sidecars: [{name, rel_path, parser, scope}]`; scope
 `run` = rel_path in the run directory (run_key), `file` = rel_path a template over the file's
 fields + `{stem}`/`{name}`; time-window joins not built. `extract` (after headers) reads each one
@@ -275,11 +292,12 @@ Zero-config scan of the whole repo takes ~1.5 min on Windows.
 
 Next, in order:
 1. Concept layer, rest: an opmd profile against the vocabulary (pattern sources for `V_OD{n}ST`,
-   MONOWL as wavelength only with the light on: a `when:` condition or a plugin); pruning of
-   resolved rows for contents gone from a source.
+   MONOWL as wavelength only with the light on: a `when:` condition or a plugin); indexes on
+   concept columns people range-search (from the profile `browse:` section?).
 2. Sidecars, rest: time-window joins (monochromator/photodiode logs) with per-exposure aggregates;
    more DTU run-plan concepts (e.g. the VBB sweep); stable keys.
 3. Background hasher.
-4. Datasette config generator; annotations ingest; custom plots (PTC, QE curves).
+4. Annotations ingest; custom plots (PTC, QE curves); Datasette 1.0 config (`-c`) when it is
+   stable.
 5. Tiled FITS adapter spike.
 opmd_teststand is the second instrument: keep both fixtures passing as the concept layer is built.

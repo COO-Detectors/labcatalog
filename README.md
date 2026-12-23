@@ -22,6 +22,7 @@ Package `src/labcatalog/`:
 | `sidecars.py` | `SidecarSpec`, `SidecarReader` | profile-declared sidecars: core parsers (yaml, json, text), the extract pass, key-path lookup |
 | `concepts/` | `Vocabulary`, `Concept`, `ConceptMapping`, `Resolver`, `ConceptTables` | concept vocabulary, per-profile mappings, `resolve` into the `condition` table, and the generated per-profile tables |
 | `discover/` | `Discoverer`, `KeywordStats`, `ScopeStats`, `Registry`, `ProfileDraft` | attribute registry per profile and HDU scope, and a commented draft profile |
+| `browse.py` | `DatasetteMetadata` | Datasette metadata (descriptions, units, facets, sort) from the catalog and profiles |
 | `plugins.py` | `PluginRegistry`, `Plugin` | backends, header readers, sidecar parsers and named functions, from the core and from entry-point plugins |
 | `identity.py` | (functions) | `content_id = "sha256:<hex>"`, annex key parsing |
 
@@ -51,6 +52,8 @@ labcatalog scan --sources sources.example.yml --profiles profiles --db catalog.d
 labcatalog extract --sources sources.yml --profiles profiles --db catalog.db --raw-db raw.db --scan
 labcatalog discover --db catalog.db --raw-db raw.db --profiles profiles --out discovered/
 labcatalog resolve --db catalog.db --raw-db raw.db --profiles profiles
+labcatalog datasette --db catalog.db --profiles profiles --out metadata.yml
+pip install -e '.[serve]' && datasette catalog.db -m metadata.yml   # browse
 ```
 
 Zero-config: `--root DIR` instead of `--sources` treats one directory as a source (git-annex is detected).
@@ -60,9 +63,26 @@ Files no profile matched are discovered as `_unprofiled`.
 Above 5,000 files per profile (variant), filename relations and aliases come from a
 deterministic sample (`sample_files` in the registry); everything else is exact.
 
+## Browsing (Datasette)
+
+`labcatalog datasette` writes Datasette 0.65 metadata from what the catalog records: concept
+descriptions and units (rendered with pint), descriptions of the core tables, the generated
+per-profile tables in the order runs, exposures, files, pivots, with facets and newest-first sort.
+Defaults are generic (facets on `variant` and the core text concepts); a profile can override
+them per table kind:
+
+```yaml
+browse:
+  facets: {files: [test_type, image_type, slot, led], exposures: [test_type, image_type]}
+  sort_desc: {runs: timestamp_min}
+```
+
+Files and exposures link to their run row, and pivots to their file row. Rows of files that left
+a source (after a full scan) or a profile are removed at the next `resolve`.
+
 ## Not built yet
 
-Time-window sidecar joins (time series), background hasher, annotations, Datasette config generation, Tiled adapter. The `stable_keys` entry in
+Time-window sidecar joins (time series), background hasher, annotations, Tiled adapter. The `stable_keys` entry in
 `dtu_v0.yml` is a placeholder.
 
 ## Profiles: path fields, derive, variants

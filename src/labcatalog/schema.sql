@@ -136,8 +136,10 @@ CREATE TABLE IF NOT EXISTS generated_table (
 
 -- Which sidecar (profile `sidecars:`) belongs to which target: scope 'run' -> target = run_key,
 -- scope 'file' -> target = the data file's content_id. The parsed data is in the raw DB
--- (sidecar, by content_id + parser). Rewritten by every extract of the source.
+-- (sidecar, by content_id + parser). Each extract of a source rewrites that source's links and
+-- deletes the ones it did not write (the run or file is gone).
 CREATE TABLE IF NOT EXISTS sidecar_link (
+    source_id  TEXT NOT NULL,
     profile    TEXT NOT NULL,
     name       TEXT NOT NULL,
     scope      TEXT NOT NULL,
@@ -146,5 +148,5 @@ CREATE TABLE IF NOT EXISTS sidecar_link (
     content_id TEXT NOT NULL,
     parser     TEXT NOT NULL,         -- form: parser[~drop hash | ~all], as in raw `sidecar`
     tag        TEXT NOT NULL,         -- parser plugin:version ('none' for drop: all)
-    PRIMARY KEY (profile, name, target)
+    PRIMARY KEY (source_id, profile, name, target)
 ) WITHOUT ROWID;

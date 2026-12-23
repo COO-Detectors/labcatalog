@@ -1,0 +1,226 @@
+"""Datasette metadata for a catalog DB: titles, table and column descriptions, units, facets and
+sort orders, generated from what the catalog records (concept vocabulary, generated per-profile
+tables) and the profiles. Serve with
+
+    datasette catalog.db -m metadata.yml
+
+Instrument specifics stay in profiles: the defaults below are generic (facets on the core text
+concepts a table has, newest first by the `timestamp` concept), and a profile may override facets
+and sort per table kind:
+
+    browse:
+      facets: {files: [image_type, slot], exposures: [image_type], runs: [test_type]}
+      sort_desc: {runs: timestamp_min}
+
+Target: Datasette 0.65 metadata (`-m`). Units are rendered with pint; unit names pint does not
+know (electron, adu) are declared as their own base units (`custom_units`); offset units (degC)
+are left unrendered.
+"""
+from __future__ import annotations
+
+import json
+import re
+import warnings
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from .concepts.tables import table_name
+from .concepts.units import _UNITS
+from .config import ProfileSet
+from .store import Catalog
+
+FIXED = {
+    "content_id": "File identity: sha256 of its bytes",
+    "variant": "Profile variant (the profile's `variants.by` value, e.g. the test type)",
+    "rel_path": "A path of the file, relative to its repository / source root",
+    "run_key": "Test run: the directory of the run (profile grouping)",
+    "exposure_key": "Exposure within the run: the profile's grouping.exposure_key fields",
+    "n_files": "Files in the group",
+    "n_exposures": "Exposures in the run",
+}
+
+CORE_TABLES = {
+    "file_path": ("One row per path in a source; content_id is NULL until hashed. profile = "
+                  "the profile that matched, fields_json = values parsed from the path."),
+    "file_content": "One row per distinct content (sha256).",
+    "location": "Where each content is: one row per (content, source).",
+    "superseded": "Content that used to be at a path and was replaced.",
+    "attribute": ("Discovered attribute registry (proposals): per profile, HDU scope and "
+                  "keyword, its type, unit guess, presence, cardinality, range and variation."),
+    "concept": "The concept vocabulary in use: shipped concepts plus those profiles define.",
+    "condition": ("Every resolved concept value (long table): one row per content, profile, "
+                  "concept, qualifier and HDU. Numbers in the concept's unit."),
+    "resolution": ("What resolved each content under a profile: mapping hash, plugin versions, "
+                   "grouping keys."),
+    "sidecar_link": ("Profile-declared sidecars (run plans, logs) linked to their run or file; "
+                     "parsed data is in the raw DB."),
+    "file_concepts": "Core concepts per file, across profiles (view over condition).",
+}
+HIDDEN = ("profile_concept", "concept_qualifier", "generated_table")
+SORT = {"files": "timestamp", "exposures": "timestamp_min", "runs": "timestamp_min"}
+# Not faceted by default: test_run has one value per run (the runs table is the better view); an
+# exposure or run usually spans several devices, so device there is mostly empty.
+NO_DEFAULT_FACET = {"files": {"test_run"}, "exposures": {"test_run", "device"},
+                    "runs": {"test_run", "device"}}
+_UNIT_NAME = re.compile(r"[A-Za-z_]+")
+
+
+def datasette_unit(unit: str | None, custom: set[str]) -> str | None:
+    """The unit for Datasette's pint, or None to leave the column unrendered (offset units such
+    as degC cannot be multiplied). Names labcatalog does not know as pint units are added to
+    `custom` to be defined as base units."""
+    if not unit:
+        return None
+    for name in _UNIT_NAME.findall(unit):
+        known = _UNITS.get(name)
+        if known is not None and known[2] != 0.0:
+            return None
+        if known is None:
+            custom.add(name)
+    return unit
+
+
+class DatasetteMetadata:
+    def __init__(self, catalog: Catalog, profiles: ProfileSet | None = None):
+        self.db = catalog.db
+        self.profiles = profiles or ProfileSet()
+        self.warnings: list[str] = []
+
+    def build(self, db_name: str, title: str = "labcatalog") -> dict[str, Any]:
+        concepts = {n: dict(zip(("type", "unit", "description", "origin"), r)) for n, *r in
+                    self.db.execute("SELECT name, type, unit, description, origin FROM concept")}
+        custom: set[str] = set()
+        tables: dict[str, Any] = {}
+        existing = {n for (n,) in self.db.execute(
+            "SELECT name FROM sqlite_master WHERE type IN ('table', 'view')")}
+        for name, desc in CORE_TABLES.items():
+            if name in existing:
+                tables[name] = {"description": desc}
+        for name in HIDDEN:
+            if name in existing:
+                tables[name] = {"hidden": True}
+        if "file_concepts" in existing:
+            tables["file_concepts"]["columns"] = {
+                c: concepts[c]["description"] for c in self._columns("file_concepts")
+                if c in concepts and concepts[c]["description"]}
+        gen = self.db.execute(
+            "SELECT name, profile, kind, concept FROM generated_table ORDER BY profile, "
+            "CASE kind WHEN 'runs' THEN 0 WHEN 'exposures' THEN 1 WHEN 'files' THEN 2 ELSE 3 END, "
+            "name").fetchall()
+        for name, profile, kind, concept in gen:
+            if name in existing:
+                tables[name] = self._table(name, profile, kind, concept, concepts, custom)
+        profiles = sorted({p for _, p, _, _ in gen})
+        out: dict[str, Any] = {
+            "title": title,
+            "description": ("Lab detector test data catalog. Browse per profile: "
+                            + ", ".join(f"{p} ({table_name(p, 'runs')}, "
+                                        f"{table_name(p, 'exposures')}, "
+                                        f"{table_name(p, 'files')})" for p in profiles)
+                            if profiles else "Lab detector test data catalog."),
+            "databases": {db_name: {"tables": tables}},
+        }
+        if custom:
+            out["custom_units"] = [f"{n} = [{n}]" for n in sorted(custom)]
+        return out
+
+    def _columns(self, table: str) -> list[str]:
+        return [r[1] for r in self.db.execute(f"PRAGMA table_info({json.dumps(table)})")]
+
+    def _table(self, name: str, profile: str, kind: str, concept: str | None,
+               concepts: Mapping[str, dict], custom: set[str]) -> dict[str, Any]:
+        cols = self._columns(name)
+        descs: dict[str, str] = {}
+        units: dict[str, str] = {}
+        if kind == "pivot":
+            c = concepts.get(concept or "", {})
+            unit = datasette_unit(c.get("unit"), custom)
+            if unit:
+                units = {col: unit for col in cols if col != "content_id"}
+            descs["content_id"] = FIXED["content_id"] + f" (row in {table_name(profile, 'files')})"
+            return {"description": f"{concept} of each {profile} file, one column per qualifier"
+                                   + (f": {c['description']}" if c.get("description") else "")
+                                   + (f" [{c['unit']}]" if c.get("unit") else ""),
+                    "columns": descs, **({"units": units} if units else {})}
+        agg = kind != "files"
+        for col in cols:
+            if col in FIXED:
+                if not agg or col in ("exposure_key", "n_files", "n_exposures"):
+                    descs[col] = FIXED[col]
+                continue
+            base, how = col, None
+            if col not in concepts:
+                for suffix in ("_min", "_max", "_n"):
+                    if col.endswith(suffix) and col[:-len(suffix)] in concepts:
+                        base, how = col[:-len(suffix)], suffix
+                        break
+            c = concepts.get(base)
+            if c is None:
+                continue
+            if how != "_n":
+                unit = datasette_unit(c["unit"], custom)
+                if unit:
+                    units[col] = unit
+            if agg:
+                continue  # Datasette lists every description above the table: the files table
+                          # describes the concepts, the aggregate tables state the convention
+            d = c["description"] or base
+            if c["origin"] != "vocabulary":
+                d += f" (defined by profile {c['origin']})"
+            descs[col] = d
+        files = table_name(profile, "files")
+        what = {"files": f"One row per {profile} file, a column per concept the profile maps "
+                         "(descriptions below)",
+                "exposures": f"One row per {profile} exposure: the files of a run that share the "
+                             "exposure key",
+                "runs": f"One row per {profile} test run (directory)"}[kind]
+        if agg:
+            what += (f". Per concept of {files}: <c>_min / <c>_max for numbers and times; "
+                     "<c> = the value when the whole group agrees (else empty) and <c>_n = its "
+                     "number of distinct values, for text")
+        meta: dict[str, Any] = {"description": what + ". Values in the concept's unit.",
+                                "columns": descs}
+        if units:
+            meta["units"] = units
+        facets, sort = self._facets_sort(profile, kind, cols, concepts)
+        if facets:
+            meta["facets"] = facets
+        if sort:
+            meta["sort_desc"] = sort
+        return meta
+
+    def _facets_sort(self, profile: str, kind: str, cols: list[str],
+                     concepts: Mapping[str, dict]) -> tuple[list[str], str | None]:
+        browse = (self.profiles[profile].get("browse") or {}) if profile in self.profiles else {}
+        facets = (browse.get("facets") or {}).get(kind)
+        if facets is None:
+            core = {n for n, t, is_core in self.db.execute(
+                "SELECT name, type, core FROM concept") if t == "str" and is_core}
+            facets = (["variant"] if "variant" in cols else []) + [
+                c for c in cols if c in core and c not in NO_DEFAULT_FACET[kind]]
+        else:
+            missing = [f for f in facets if f not in cols]
+            if missing:
+                self.warnings.append(f"profile {profile}: browse.facets.{kind}: no column(s) "
+                                     f"{missing} in {table_name(profile, kind)}")
+            facets = [f for f in facets if f in cols]
+        sort = (browse.get("sort_desc") or {}).get(kind, SORT.get(kind))
+        if sort not in cols:
+            if (browse.get("sort_desc") or {}).get(kind):
+                self.warnings.append(f"profile {profile}: browse.sort_desc.{kind}: no column "
+                                     f"{sort!r} in {table_name(profile, kind)}")
+            sort = None
+        return facets, sort
+
+    def write(self, out: Path | str, db_name: str, title: str = "labcatalog") -> Path:
+        out = Path(out)
+        out.write_text("# Generated by `labcatalog datasette`; edit profiles, not this file.\n"
+                       + yaml.safe_dump(self.build(db_name, title), sort_keys=False,
+                                        allow_unicode=True, width=100))
+        for w in self.warnings:
+            warnings.warn(w, stacklevel=2)
+        return out
+
