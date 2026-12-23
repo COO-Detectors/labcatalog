@@ -1,0 +1,23 @@
+{% extends "default:index.html" %}
+{# labcatalog: per profile, counts and the latest runs above Datasette's database list. #}
+{% block description_source_license %}
+{{ super() }}
+{% for p in labcatalog_home %}
+<div class="labcatalog">
+  <h2>{{ p.profile }}</h2>
+  <p class="counts"><a href="{{ p.links.runs }}">{{ "{:,}".format(p.counts.runs) }} runs</a>,
+    <a href="{{ p.links.exposures }}">{{ "{:,}".format(p.counts.exposures) }} exposures</a>,
+    <a href="{{ p.links.files }}">{{ "{:,}".format(p.counts.files) }} files</a>{% if p.database|length %} in {{ p.database }}{% endif %}</p>
+  {% if p.latest %}
+  <div class="table-wrapper"><table class="rows-and-columns">
+    <thead><tr><th>run_key</th>{% for c in p.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for r in p.latest %}
+      <tr><td><a href="{{ r.link }}">{{ r.run_key }}</a></td>{% for v in r["values"] %}<td>{{ v }}</td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</div>
+{% endfor %}
+{% endblock %}

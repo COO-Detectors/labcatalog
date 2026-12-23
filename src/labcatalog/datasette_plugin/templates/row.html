@@ -1,0 +1,35 @@
+{% extends "default:row.html" %}
+{# labcatalog: a run row also shows its exposures and the run's sidecar excerpts. #}
+{% block content %}
+{{ super() }}
+{% if labcatalog_run %}{% set run = labcatalog_run %}
+<div class="labcatalog">
+  <h2>Exposures</h2>
+  <p class="counts">{{ "{:,}".format(run.total) }} exposure{% if run.total != 1 %}s{% endif %}
+    {%- if run.total > run.exposures|length %}, first {{ run.exposures|length }} shown{% endif %}:
+    <a href="{{ run.exposures_link }}">all exposures</a>, <a href="{{ run.files_link }}">all files</a> of this run</p>
+  {% if run.exposures %}
+  <div class="table-wrapper"><table class="rows-and-columns">
+    <thead><tr>{% for c in run.columns %}<th class="col-{{ c|to_css_class }}">{{ c }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for e in run.exposures %}
+      <tr>{% for v in e["values"] %}<td class="col-{{ run.columns[loop.index0]|to_css_class }}">{% if loop.first %}<a href="{{ e.link }}">{{ v }}</a>{% else %}{{ v }}{% endif %}</td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+  {% for s in run.sidecars %}
+    <h2>{{ s.title }}</h2>
+    {% if s.kind == "mapping" %}
+      <dl class="kv">{% for k, v in s["items"] %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>
+    {% elif s.kind == "lines" %}
+      <details><summary>{{ "{:,}".format(s.n) }} lines</summary><pre class="sidecar">{{ s.text }}</pre></details>
+    {% elif s.kind == "json" %}
+      <details><summary>JSON</summary><pre class="sidecar">{{ s.text }}</pre></details>
+    {% else %}
+      <p class="counts">(not in this run's sidecar)</p>
+    {% endif %}
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

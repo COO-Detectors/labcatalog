@@ -198,6 +198,19 @@ overrides `facets:`/`sort_desc:` per kind (files, exposures, runs); dtu_v0 facet
 image_type, slot, led. Datasette prints every column description above the table, so aggregate
 tables state the _min/_max/_n convention in their description and describe only n_files/
 n_exposures/exposure_key. Checked by serving the real DTU catalog.
+Datasette plugin (datasette_plugin/, entry point group `datasette`, `serve` extra; display only):
+render_cell formats floats to `float_digits` (default 6, `--digits`) with the column's unit;
+templates (base/index/row, extending `default:`) shorten content_id columns with CSS, add a home
+page (per profile: counts + latest runs) and run pages (the run's exposures, up to 500, + sidecar
+excerpts). Driven by the `plugins: {labcatalog: ...}` block browse.py writes per database (table
+names, run/exposure columns, ordering); databases without it are untouched. Excerpts come from
+profile `browse.run_page.sidecars` ([{sidecar, path?}], run scope only): resolve copies them into
+`run_sidecar` (refreshed when the link's content or form changes), so pages never read the raw DB.
+Datasette 0.65 quirks: extra_template_vars must return an (async) function, not a dict of
+awaitables; render_cell is not called on PK link cells, and a plugin value replaces Datasette's own
+unit rendering. Plots and analysis (PTC, QE, ...) are not part of labcatalog: they are done in the
+external analysis tool eregion, which reads the catalog. Downloads and image previews (a
+content_id -> readable path resolver) are not built.
 Sidecars (sidecars.py): a profile declares `sidecars: [{name, rel_path, parser, scope}]`; scope
 `run` = rel_path in the run directory (run_key), `file` = rel_path a template over the file's
 fields + `{stem}`/`{name}`; time-window joins not built. `extract` (after headers) reads each one
@@ -297,7 +310,8 @@ Next, in order:
 2. Sidecars, rest: time-window joins (monochromator/photodiode logs) with per-exposure aggregates;
    more DTU run-plan concepts (e.g. the VBB sweep); stable keys.
 3. Background hasher.
-4. Annotations ingest; custom plots (PTC, QE curves); Datasette 1.0 config (`-c`) when it is
-   stable.
+4. Annotations ingest; Datasette 1.0 config (`-c`) when it is stable; maybe file downloads and
+   image previews (needs a content_id -> readable path resolver, shared with Tiled). Plots and
+   analysis stay in the external tool eregion.
 5. Tiled FITS adapter spike.
 opmd_teststand is the second instrument: keep both fixtures passing as the concept layer is built.

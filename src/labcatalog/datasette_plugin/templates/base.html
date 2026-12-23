@@ -1,0 +1,14 @@
+{% extends "default:base.html" %}
+{# labcatalog: styles shared by every page. #}
+{% block extra_head %}
+{{- super() -}}
+<style>
+td.col-content_id, th.col-content_id { max-width: 10em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.labcatalog table.rows-and-columns td { white-space: nowrap; }
+.labcatalog dl.kv { display: grid; grid-template-columns: max-content auto; gap: 0.15em 1.2em; margin: 0.5em 0 1em; }
+.labcatalog dl.kv dt { font-weight: bold; }
+.labcatalog dl.kv dd { margin: 0; }
+.labcatalog pre.sidecar { max-height: 30em; overflow: auto; background: #f6f6f6; padding: 0.6em; font-size: 0.85em; }
+.labcatalog .counts { color: #555; }
+</style>
+{% endblock %}

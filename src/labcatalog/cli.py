@@ -122,7 +122,7 @@ def cmd_resolve(args) -> int:
 
 def cmd_datasette(args) -> int:
     with _open(args) as lc:
-        out = lc.datasette_metadata(args.out, args.name, args.title)
+        out = lc.datasette_metadata(args.out, args.name, args.title, args.digits)
     name = args.name or args.db.stem
     print(f"wrote {out}; serve with: datasette {args.db} -m {out}"
           + (f"  (database name {name})" if args.name else ""))
@@ -167,6 +167,8 @@ def main(argv=None) -> int:
     ds.add_argument("--out", type=Path, default=Path("metadata.yml"), help="output file")
     ds.add_argument("--name", help="database name in Datasette (default: the DB file's stem)")
     ds.add_argument("--title", default="labcatalog", help="site title")
+    ds.add_argument("--digits", type=int, default=6,
+                    help="significant digits shown for numbers (stored values are exact)")
     ds.set_defaults(func=cmd_datasette)
 
     args = ap.parse_args(argv)

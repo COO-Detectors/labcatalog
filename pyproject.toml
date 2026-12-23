@@ -17,11 +17,14 @@ serve = ["datasette>=0.65,<1"]
 [project.scripts]
 labcatalog = "labcatalog.cli:main"
 
+[project.entry-points.datasette]
+labcatalog = "labcatalog.datasette_plugin"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-labcatalog = ["*.sql", "concepts/*.yml"]
+labcatalog = ["*.sql", "concepts/*.yml", "datasette_plugin/templates/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

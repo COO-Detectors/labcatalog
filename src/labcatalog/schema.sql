@@ -150,3 +150,17 @@ CREATE TABLE IF NOT EXISTS sidecar_link (
     tag        TEXT NOT NULL,         -- parser plugin:version ('none' for drop: all)
     PRIMARY KEY (source_id, profile, name, target)
 ) WITHOUT ROWID;
+
+-- Run-level sidecar excerpts shown on run pages in Datasette (profile `browse.run_page.sidecars`):
+-- the value at `path` (whole sidecar if '') of each run's sidecar, as JSON. Copied by resolve and
+-- refreshed when the sidecar's content or form changes.
+CREATE TABLE IF NOT EXISTS run_sidecar (
+    profile    TEXT NOT NULL,
+    run_key    TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    path       TEXT NOT NULL DEFAULT '',
+    content_id TEXT NOT NULL,
+    form       TEXT NOT NULL,
+    value_json TEXT,
+    PRIMARY KEY (profile, run_key, name, path)
+) WITHOUT ROWID;

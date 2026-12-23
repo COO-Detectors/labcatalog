@@ -148,6 +148,11 @@ browse:
     files: [test_type, image_type, slot, led]
     exposures: [test_type, image_type]
     runs: [test_type, led]
+  run_page:                                  # shown on each run's page, from its sidecars
+    sidecars:
+      - {sidecar: run_metadata, path: test_metadata}
+      - {sidecar: procedure_log}
+    exposure_columns: [image_type, exposure_time_min, exposure_time_max, back_bias_min]
 
 # Placeholder until stable keys are designed.
 stable_keys:

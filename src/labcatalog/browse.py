@@ -12,6 +12,15 @@ and sort per table kind:
       facets: {files: [image_type, slot], exposures: [image_type], runs: [test_type]}
       sort_desc: {runs: timestamp_min}
 
+It also writes the settings of labcatalog's own Datasette plugin (labcatalog.datasette_plugin:
+number formatting, the home page, run pages), per database under `plugins: {labcatalog: ...}`.
+A profile picks what its run pages show:
+
+    browse:
+      run_page:
+        sidecars: [{sidecar: run_metadata, path: test_metadata}, {sidecar: procedure_log}]
+        exposure_columns: [image_type, exposure_time_min, exposure_time_max]
+
 Target: Datasette 0.65 metadata (`-m`). Units are rendered with pint; unit names pint does not
 know (electron, adu) are declared as their own base units (`custom_units`); offset units (degC)
 are left unrendered.
@@ -84,9 +93,11 @@ def datasette_unit(unit: str | None, custom: set[str]) -> str | None:
 
 
 class DatasetteMetadata:
-    def __init__(self, catalog: Catalog, profiles: ProfileSet | None = None):
+    def __init__(self, catalog: Catalog, profiles: ProfileSet | None = None,
+                 float_digits: int = 6):
         self.db = catalog.db
         self.profiles = profiles or ProfileSet()
+        self.float_digits = float_digits
         self.warnings: list[str] = []
 
     def build(self, db_name: str, title: str = "labcatalog") -> dict[str, Any]:
@@ -121,10 +132,40 @@ class DatasetteMetadata:
                                         f"{table_name(p, 'exposures')}, "
                                         f"{table_name(p, 'files')})" for p in profiles)
                             if profiles else "Lab detector test data catalog."),
-            "databases": {db_name: {"tables": tables}},
+            "databases": {db_name: {"tables": tables,
+                                    "plugins": {"labcatalog": self._plugin(profiles, existing)}}},
         }
         if custom:
             out["custom_units"] = [f"{n} = [{n}]" for n in sorted(custom)]
+        return out
+
+    def _plugin(self, profiles: list[str], existing: set[str]) -> dict[str, Any]:
+        """Settings of labcatalog's Datasette plugin: per profile with all three generated
+        tables, their names and the columns its home-page and run-page lists show."""
+        out: dict[str, Any] = {"float_digits": self.float_digits, "profiles": {}}
+        for p in profiles:
+            t = {k: table_name(p, k) for k in ("runs", "exposures", "files")}
+            if not set(t.values()) <= existing:
+                continue
+            run_cols, exp_cols = self._columns(t["runs"]), self._columns(t["exposures"])
+            page = ((self.profiles[p].get("browse") or {}).get("run_page") or {}) \
+                if p in self.profiles else {}
+            want = page.get("exposure_columns")
+            if want is None:
+                want = [c for c in ("image_type", "timestamp_min") if c in exp_cols]
+            missing = [c for c in want if c not in exp_cols]
+            if missing:
+                self.warnings.append(f"profile {p}: browse.run_page.exposure_columns: no "
+                                     f"column(s) {missing} in {t['exposures']}")
+            t["exposure_columns"] = [c for c in want if c in exp_cols and
+                                     c not in ("exposure_key", "n_files")]
+            t["run_columns"] = [c for c in ("variant", "n_files", "n_exposures", "timestamp_min")
+                                if c in run_cols]
+            if "timestamp_min" in run_cols:
+                t["latest_by"] = "timestamp_min"
+            if "timestamp_min" in exp_cols:
+                t["exposures_by"] = "timestamp_min"
+            out["profiles"][p] = t
         return out
 
     def _columns(self, table: str) -> list[str]:

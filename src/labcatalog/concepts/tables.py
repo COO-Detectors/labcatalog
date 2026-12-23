@@ -78,7 +78,7 @@ class ConceptTables:
             "SELECT name FROM generated_table WHERE profile=? ORDER BY name", (p,))]
         for n in names:
             self.db.execute(f"DROP TABLE IF EXISTS {q(n)}")
-        for t in ("generated_table", "profile_concept", "concept_qualifier"):
+        for t in ("generated_table", "profile_concept", "concept_qualifier", "run_sidecar"):
             self.db.execute(f"DELETE FROM {t} WHERE profile=?", (p,))
         return names
 

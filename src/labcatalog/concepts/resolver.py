@@ -23,6 +23,7 @@ from typing import Any
 from ..config import Profile, ProfileSet
 from ..model import UNPROFILED, FileRecord
 from ..plugins import PluginRegistry
+from ..sidecars import lookup as sidecar_lookup
 from ..sidecars import sidecar_specs
 from ..store import Catalog, RawHeaderStore
 from .sources import ConceptMapping, FileView, MappingError
@@ -248,6 +249,8 @@ class Resolver:
             self.catalog.commit()
         self._store_vocabulary()
         self.catalog.build_concept_view()
+        for p in sorted(scope):
+            self._update_run_pages(self.profiles[p])
         tables = ConceptTables(self.catalog)
         st.tables = tables.update(scope, touched, runs, full=force)
         for p in sorted(self.catalog.generated_profiles() - set(self.profiles)):
@@ -255,6 +258,49 @@ class Resolver:
         self.catalog.commit()
         st.warnings = sorted(self._warned) + st.tables.warnings
         return st
+
+    def _update_run_pages(self, prof: Profile) -> None:
+        """Copy the run-level sidecar excerpts the profile shows on run pages (`browse.run_page.
+        sidecars: [{sidecar: NAME, path: a.b}]`, path optional) into `run_sidecar`, for every run
+        that has the sidecar. Unchanged sidecars (same content and form) are not re-read."""
+        wanted = ((prof.get("browse") or {}).get("run_page") or {}).get("sidecars") or []
+        specs = {}
+        for fields in prof.variant_fields():
+            for sc in sidecar_specs(prof, fields):
+                specs.setdefault(sc.name, sc)
+        items = []
+        for w in wanted:
+            name, path = str(w.get("sidecar", "")), str(w.get("path") or "")
+            sc = specs.get(name)
+            if sc is None or sc.scope != "run":
+                self._warn(f"profile {prof.name}: browse.run_page: {name!r} is not a declared "
+                           "run-scope sidecar")
+            elif sc.dropped(path) if path else sc.drop_all:
+                self._warn(f"profile {prof.name}: browse.run_page: {name} {path or '(whole)'} "
+                           "is dropped (`drop:`)")
+            else:
+                items.append((name, path))
+        have = self.catalog.run_sidecars(prof.name)
+        links = self.catalog.run_links(prof.name)
+        keep = set()
+        for (run_key, name), (cid, form) in links.items():
+            for n, path in items:
+                if n != name:
+                    continue
+                k = (run_key, name, path)
+                keep.add(k)
+                if have.get(k) == (cid, form):
+                    continue
+                data = self._sidecar(cid, form)
+                try:
+                    value = sidecar_lookup(data, path) if path else data
+                except KeyError:
+                    value = None
+                self.catalog.set_run_sidecar(prof.name, run_key, name, path, cid, form,
+                                             None if value is None else
+                                             json.dumps(value, default=str))
+        for k in set(have) - keep:
+            self.catalog.set_run_sidecar(prof.name, *k, None, None, None)
 
     def _sidecar(self, content_id: str, parser: str) -> Any:
         """Parsed sidecar data, cached: a run's files share one sidecar."""

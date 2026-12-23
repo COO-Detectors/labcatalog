@@ -279,6 +279,29 @@ class Catalog(_Store):
         """(content_id, form) of every parsed sidecar a link refers to."""
         return set(self.db.execute("SELECT DISTINCT content_id, parser FROM sidecar_link"))
 
+    def run_links(self, profile: str) -> dict[tuple[str, str], tuple[str, str]]:
+        """(run_key, sidecar name) -> (content_id, form) of a profile's run-scope sidecars."""
+        return {(t, n): (c, f) for t, n, c, f in self.db.execute(
+            "SELECT target, name, content_id, parser FROM sidecar_link WHERE profile=? "
+            "AND scope='run' ORDER BY source_id DESC", (profile,))}
+
+    def run_sidecars(self, profile: str) -> dict[tuple[str, str, str], tuple[str, str]]:
+        """(run_key, name, path) -> (content_id, form) of the stored run-page excerpts."""
+        return {(r, n, p): (c, f) for r, n, p, c, f in self.db.execute(
+            "SELECT run_key, name, path, content_id, form FROM run_sidecar WHERE profile=?",
+            (profile,))}
+
+    def set_run_sidecar(self, profile: str, run_key: str, name: str, path: str,
+                        content_id: str | None, form: str | None, value_json: str | None) -> None:
+        """Store a run-page excerpt; content_id None deletes it."""
+        if content_id is None:
+            self.db.execute("DELETE FROM run_sidecar WHERE profile=? AND run_key=? AND name=? "
+                            "AND path=?", (profile, run_key, name, path))
+            return
+        self.db.execute("INSERT OR REPLACE INTO run_sidecar(profile, run_key, name, path, "
+                        "content_id, form, value_json) VALUES (?,?,?,?,?,?,?)",
+                        (profile, run_key, name, path, content_id, form, value_json))
+
     def sidecar_links(self) -> dict[tuple[str, str], dict[str, tuple[str, str, str]]]:
         """(profile, target) -> {sidecar name: (content_id, parser, tag)}. A target that two
         sources hold (lab and NAS) takes the first source's, by source id."""

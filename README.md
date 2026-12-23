@@ -22,7 +22,8 @@ Package `src/labcatalog/`:
 | `sidecars.py` | `SidecarSpec`, `SidecarReader` | profile-declared sidecars: core parsers (yaml, json, text), the extract pass, key-path lookup |
 | `concepts/` | `Vocabulary`, `Concept`, `ConceptMapping`, `Resolver`, `ConceptTables` | concept vocabulary, per-profile mappings, `resolve` into the `condition` table, and the generated per-profile tables |
 | `discover/` | `Discoverer`, `KeywordStats`, `ScopeStats`, `Registry`, `ProfileDraft` | attribute registry per profile and HDU scope, and a commented draft profile |
-| `browse.py` | `DatasetteMetadata` | Datasette metadata (descriptions, units, facets, sort) from the catalog and profiles |
+| `browse.py` | `DatasetteMetadata` | Datasette metadata (descriptions, units, facets, sort, plugin settings) from the catalog and profiles |
+| `datasette_plugin/` | (Datasette hooks, templates) | display: numbers with units, short content IDs, home page, run pages |
 | `plugins.py` | `PluginRegistry`, `Plugin` | backends, header readers, sidecar parsers and named functions, from the core and from entry-point plugins |
 | `identity.py` | (functions) | `content_id = "sha256:<hex>"`, annex key parsing |
 
@@ -75,7 +76,26 @@ them per table kind:
 browse:
   facets: {files: [test_type, image_type, slot, led], exposures: [test_type, image_type]}
   sort_desc: {runs: timestamp_min}
+  run_page:                       # shown on each run's page
+    sidecars:                     # run-scope sidecars, whole or one key path
+      - {sidecar: run_metadata, path: test_metadata}
+      - {sidecar: procedure_log}
+    exposure_columns: [image_type, exposure_time_min, exposure_time_max, back_bias_min]
 ```
+
+The `serve` extra also installs labcatalog's Datasette plugin (display only; the data and the
+JSON/CSV exports keep the stored values). It acts on databases whose metadata has the
+`plugins: {labcatalog: ...}` block that `labcatalog datasette` writes:
+
+- floats shown to 6 significant digits (`--digits`) with their unit, full value on hover;
+  `content_id` columns cut short;
+- the home page lists, per profile, run/exposure/file counts and the latest runs;
+- a run's page lists its exposures and the sidecar excerpts of `browse.run_page`. `resolve`
+  copies those excerpts into the catalog (`run_sidecar`), refreshing them when a sidecar changes;
+  an entry naming an undeclared, file-scope or dropped sidecar path is warned about and skipped.
+
+Plots and analysis (PTC, QE, ...) are done with the external analysis tool eregion, not in the
+browse UI.
 
 Files and exposures link to their run row, and pivots to their file row. Rows of files that left
 a source (after a full scan) or a profile are removed at the next `resolve`.
