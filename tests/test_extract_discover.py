@@ -49,7 +49,7 @@ def dtu_primary(slot, imtype, level, rep, seq):
             ("TIMEUTC", f"2026-10-07T20:{seq:02d}:12.224")]
 
 
-RUN = "PTC/SCI/20261007-200849"  # DTU layout: <testtype>/<fp>/<run>/; the profile matches on it
+RUN = "DTU_fullfp_bringup/PTC/SCI/20261007-200849"  # <campaign>/<testtype>/<fp>/<run>/, as dtu_v0 expects
 
 
 def make_tree(root: Path, slots=(1, 2, 3), levels=(0.5, 1.0, 1.5, 2.0)) -> Path:
@@ -125,8 +125,9 @@ def test_discovery_on_dtu_shaped_files(tmp_path):
     lc.scan(src)
     assert lc.extract(src).extracted == 3 * (2 + 4 * 2)
     regs = lc.discover()
-    assert set(regs) == {"dtu_ptc_v0"}
-    reg = regs["dtu_ptc_v0"]
+    assert set(regs) == {"dtu_v0[ptc]"}  # one registry per variant (test type)
+    reg = regs["dtu_v0[ptc]"]
+    assert (reg.profile, reg.variant, reg.file_stem) == ("dtu_v0", "ptc", "dtu_v0.ptc")
     assert reg.files == 30 and reg.runs == 1 and reg.extractor == "headers-1"
     assert set(reg.scopes) == {"primary", "AMPE|AMPF", "ARCHON_BIASES"}
 
@@ -166,7 +167,8 @@ def test_discovery_on_dtu_shaped_files(tmp_path):
 
     # written drafts carry the profile's own `extends`
     _, draft_path = lc.write_discovery(reg, tmp_path / "out")
-    assert yaml.safe_load(draft_path.read_text())["extends"] == "dtu_base"
+    assert draft_path.name == "dtu_v0.ptc.draft.yml"
+    assert yaml.safe_load(draft_path.read_text())["extends"] == "archon_base"
 
 
 def test_zero_config_without_profiles(tmp_path):
@@ -189,10 +191,10 @@ def _annex_repo(tmp_path, content: bytes, present: bool):
     obj.parent.mkdir(parents=True)
     if present:
         obj.write_bytes(content)
-    run = repo / "PTC" / "SCI" / "20261007-200849"
+    run = repo / RUN
     run.mkdir(parents=True)
     (run / f"DTU_DT-SCI_1_flat_1.000_0_{TS}.fits").write_bytes(
-        f"../../../.git/annex/objects/qW/J0/{key}/{key}".encode())
+        f"../../../../.git/annex/objects/qW/J0/{key}/{key}".encode())
     (run / "metadata.yml").write_text("a: 1\n")
     return repo, key
 
@@ -205,7 +207,7 @@ def test_annex_link_text_pointers(tmp_path, present):
     src = SourceConfig(id="nas", type="annex", root=repo,
                        identity={"pending_ok": True, "on_other_backend": "compute"})
     assert lc.scan(src).matched == 1
-    rel = f"PTC/SCI/20261007-200849/DTU_DT-SCI_1_flat_1.000_0_{TS}.fits"
+    rel = f"{RUN}/DTU_DT-SCI_1_flat_1.000_0_{TS}.fits"
     size, cid = lc.catalog.db.execute(
         "SELECT size, content_id FROM file_path WHERE rel_path=?", (rel,)).fetchone()
     assert size == len(content)  # from the key, not the 100-byte pointer
@@ -326,3 +328,24 @@ def test_plugin_registry_adds_readers_and_functions(tmp_path):
     assert lc.extract(src).extracted == 1
     kws = lc.discover()[UNPROFILED].scopes["primary"]["keywords"]
     assert kws["GAIN"]["type"] == "float" and kws["GAIN"]["stored_as"] == "str"
+
+
+def test_discovery_splits_test_types(tmp_path):
+    """One profile, two test types: one registry each, stored under 'profile[variant]'."""
+    root = tmp_path / "dtu"
+    ptc = make_tree(root, slots=(1, 2), levels=(1.0,))
+    sflat = root / "DTU_fullfp_bringup" / "sflat_SCI_FAR_RED" / "20261217-105726"
+    shutil.copytree(ptc, sflat)
+    lc, src = lab(tmp_path), posix(root)
+    lc.scan(src)
+    lc.extract(src)  # same bytes in both runs: one content row each, extracted once
+    regs = lc.discover()
+    assert set(regs) == {"dtu_v0[ptc]", "dtu_v0[superflat]"}
+    assert regs["dtu_v0[superflat]"].files == regs["dtu_v0[ptc]"].files == 8
+    names = {r[0] for r in lc.catalog.db.execute("SELECT DISTINCT profile FROM attribute")}
+    assert names == {"dtu_v0[ptc]", "dtu_v0[superflat]"}
+    paths = [p.name for reg in regs.values() for p in lc.write_discovery(reg, tmp_path / "out")]
+    assert sorted(paths) == ["dtu_v0.ptc.draft.yml", "dtu_v0.ptc.registry.yml",
+                             "dtu_v0.superflat.draft.yml", "dtu_v0.superflat.registry.yml"]
+    assert "variants.cases.superflat" in (tmp_path / "out" / "dtu_v0.superflat.draft.yml").read_text()
+    assert Registry.load(tmp_path / "out" / "dtu_v0.superflat.registry.yml").variant == "superflat"

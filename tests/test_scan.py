@@ -1,4 +1,5 @@
 import hashlib
+import json
 import os
 from pathlib import Path
 
@@ -12,7 +13,7 @@ PROFILES = Path(__file__).parent.parent / "profiles"
 TS = "2026-10-07T200912.224"
 
 
-RUN = "PTC/SCI/20261007-200849"  # DTU layout: <testtype>/<fp>/<run>/; the profile matches on it
+RUN = "DTU_fullfp_bringup/PTC/SCI/20261007-200849"  # <campaign>/<testtype>/<fp>/<run>/, as dtu_v0 expects
 
 
 def make_dtu(root: Path, slots=range(1, 9), levels=(0.0, 0.5), skip=None, run=RUN) -> Path:
@@ -44,43 +45,103 @@ def count(lc, table) -> int:
     return lc.catalog.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
 
 
-def test_parse_filenames():
-    p = ProfileSet.load(PROFILES)["dtu_ptc_v0"]
-    flat = p.parse_filename(f"DTU_DT-SCI_3_flat_1.030_1_{TS}.fits")
-    assert flat["slot"] == 3 and flat["level"] == 1.03 and flat["rep"] == 1
-    assert flat["imtype"] == "flat"
-    bias = p.parse_filename(f"sub/DTU_DT-SCI_7_bias_4_{TS}.fits")
-    assert bias["imtype"] == "bias" and "level" not in bias
-    assert p.parse_filename("metadata.yml") is None
+CAMP = "DTU_fullfp_bringup"
+SFLAT = f"{CAMP}/sflat_SCI_FAR_RED/20261217-105726"
 
 
-def test_extends_merges():
-    p = ProfileSet.load(PROFILES)["dtu_ptc_v0"]
-    assert "fields" in p.config  # inherited from archon_base, through dtu_base
-    assert p.extends == "dtu_base"
-    assert p.complete_by == "slot"  # from dtu_base, merged with the PTC's own grouping
-    assert p.grouping["test_run"] == {"rule": "one_directory", "type": "ptc"}
-    assert len(p.patterns) == 2  # filename patterns from dtu_base
-    assert not ProfileSet.load(PROFILES)["dtu_base"].matches(f"{RUN}/DTU_DT-SCI_1_bias_0_{TS}.fits")
+@pytest.mark.parametrize("rel, want", [
+    (f"{RUN}/DTU_DT-SCI_3_flat_1.030_1_{TS}.fits",
+     {"campaign": CAMP, "test_type": "ptc", "fp": "SCI", "slot": 3, "imtype": "flat",
+      "level": 1.03, "rep": 1}),
+    (f"{SFLAT}/DTU_DT-SCI_7_bias_4_{TS}.fits",
+     {"test_type": "superflat", "led": "FAR_RED", "fp": "SCI", "imtype": "bias", "rep": 4}),
+    (f"{CAMP}/flat/VBBsweep/SCI/20260601-120000/DTU_DT-SCI_2_flat_VBB-30.0_1.000_0_{TS}.fits",
+     {"test_type": "flat", "subtest": "VBBsweep", "vbb": -30.0, "level": 1.0, "rep": 0}),
+    (f"DTU_singledet_acceptance/dark/Tsweep/SCI/20251017-124812/DTU_DT-SCI_2_darkbin5x5_T150_450.000_0_{TS}.fits",
+     {"test_type": "dark", "subtest": "Tsweep", "imtype": "dark", "binning": "5x5",
+      "temp_tag": 150.0, "level": 450.0}),
+    (f"{CAMP}/TDI/IPhisweep/SCI/20260601-120000/DTU_DT-SCI_1_TDIbias128_VIPhi2.5_3_{TS}.fits",
+     {"test_type": "tdi", "mode": "TDI", "imtype": "bias", "tdi_n": 128, "viphi": 2.5}),
+    (f"{CAMP}/TDI/IPhisweep/SCI/20260601-120000/DTU_DT-SCI_1_TDI128_VIPhi2.5_3_{TS}.fits",
+     {"mode": "TDI", "imtype": "image"}),  # derive default: no "bias" in the name
+    (f"{CAMP}/VCHO/SCI/20260601-120000/DTU_DT-SCI_4_VCHOBias_VRD12.0_VOG-2.0_0_{TS}.fits",
+     {"test_type": "vcho", "imtype": "bias", "vrd": 12.0, "vog": -2.0}),  # map Bias -> bias
+    (f"{CAMP}/bintest/SCI/20260722-140543/DTU_DT-SCI_1_TDCser2dump_0.500_0_{TS}.fits",
+     {"test_type": "bintest", "mode": "TDCser", "mode_n": 2, "dump": "dump", "level": 0.5}),
+    (f"{CAMP}/manual/bias_image_with_grounding/DTU_DT-SCI_1_bias_VBB-50.0_0_{TS}.fits",
+     {"test_type": "manual", "run": "bias_image_with_grounding", "vbb": -50.0}),
+])
+def test_dtu_path_and_filename_fields(rel, want):
+    p = ProfileSet.load(PROFILES)["dtu_v0"]
+    assert p.matches(rel)
+    got = p.parse_path(rel)
+    assert {k: got.get(k) for k in want} == want
 
 
-def test_ptc_and_superflat_are_told_apart_by_directory(tmp_path):
-    """Same filenames in both test types: the directory decides, and never both."""
-    root = tmp_path / "repo" / "DTU_fullfp_bringup"
+def test_parse_path_rejects():
+    p = ProfileSet.load(PROFILES)["dtu_v0"]
+    assert p.parse_path(f"{RUN}/metadata.yml") is None                      # no filename pattern
+    assert p.parse_path(f"PTC/SCI/run/DTU_DT-SCI_1_bias_0_{TS}.fits") is None  # no campaign level
+    assert p.parse_path(f"{RUN}/DTU_DT-SCI_1_mystery_0_{TS}.fits") is None    # unknown tag
+
+
+def test_extends_and_variants():
+    p = ProfileSet.load(PROFILES)["dtu_v0"]
+    assert "fields" in p.config and p.extends == "archon_base"
+    assert p.complete_by == "slot"
+    ptc = p.parse_path(f"{RUN}/DTU_DT-SCI_1_flat_1.500_0_{TS}.fits")
+    sfl = p.parse_path(f"{SFLAT}/DTU_DT-SCI_1_flat_0.800_0_{TS}.fits")
+    dark = p.parse_path(f"{CAMP}/dark/SCI/20260527-155859/DTU_DT-SCI_1_dark_30.000_0_{TS}.fits")
+    assert (p.variant(ptc), p.variant(sfl), p.variant(dark)) == ("ptc", "superflat", "dark")
+    assert p.effective(ptc)["grouping"]["independent_variable"] == "level"
+    assert p.effective(ptc)["grouping"]["complete_by"] == "slot"      # defaults kept under a case
+    assert p.effective(sfl)["grouping"]["exposure_key"] == ["imtype", "rep", "ts"]
+    assert p.effective(dark) is p.config                               # no case: the defaults
+    assert p.variant(None) is None
+
+
+def test_derive_and_variants_generic():
+    """The mechanisms themselves, with no DTU knowledge."""
+    p = Profile.from_dict({
+        "profile": "x", "match": {"rel_path_regex": r"\.dat$"},
+        "path": [{"regex": r"^(?P<kind>[a-z]+)/"}],
+        "filename": [{"regex": r"^(?P<n>\d+)(?:_(?P<tag>[A-Z]))?\.dat$"}],
+        "field_types": {"n": "int"},
+        "derive": {"family": {"from": "kind", "map": {"qe": "optical"}},
+                   "tag": {"default": "none"}},
+        "grouping": {"complete_by": "n"},
+        "variants": {"by": "family", "cases": {"optical": {"grouping": {"complete_by": "tag"}}}}})
+    f = p.parse_path("qe/7.dat")
+    assert f == {"kind": "qe", "n": 7, "family": "optical", "tag": "none",
+                 "_path": "0", "_pattern": "0"}
+    assert p.effective(f)["grouping"]["complete_by"] == "tag"
+    g = p.parse_path("dark/8_B.dat")
+    assert g["family"] == "dark" and g["tag"] == "B"                    # unmapped value passes
+    assert p.effective(g)["grouping"]["complete_by"] == "n"
+    assert p.parse_path("8.dat") is None                                # path pattern required
+    bad = Profile.from_dict({"profile": "y", "filename": [{"regex": r"^(?P<n>\w+)$"}],
+                             "field_types": {"n": "int"}})
+    assert bad.parse_path("abc") is None                                # cast failure: no match
+
+
+def test_test_types_are_told_apart_by_directory(tmp_path):
+    """Same filenames in every test type: the directory gives test_type, one profile, no overlap."""
+    root = tmp_path / "repo"
     make_dtu(root, slots=[1], levels=(1.5,))
-    make_dtu(root, slots=[1], levels=(0.8,), run="sflat_SCI_FAR_RED/20261217-105726")
-    make_dtu(root, slots=[1], levels=(), run="dark/SCI/20260527-155859")  # no profile yet
+    make_dtu(root, slots=[1], levels=(0.8,), run=SFLAT)
+    make_dtu(root, slots=[1], levels=(), run=f"{CAMP}/dark/SCI/20260527-155859")
+    (root / CAMP / "odd").mkdir()
+    (root / CAMP / "odd" / f"DTU_DT-SCI_1_bias_0_{TS}.fits").write_bytes(b"x")  # no layout
     lc = lab()
     st = lc.scan(posix(root, pending_ok=True))
     assert st.overlaps == []
-    got = dict(lc.catalog.db.execute(
-        "SELECT rel_path, profile FROM file_path WHERE rel_path LIKE '%_1_flat_%'"))
-    assert got == {f"{RUN}/DTU_DT-SCI_1_flat_1.500_0_{TS}.fits": "dtu_ptc_v0",
-                   f"{RUN}/DTU_DT-SCI_1_flat_1.500_1_{TS}.fits": "dtu_ptc_v0",
-                   f"sflat_SCI_FAR_RED/20261217-105726/DTU_DT-SCI_1_flat_0.800_0_{TS}.fits": "dtu_sflat_v0",
-                   f"sflat_SCI_FAR_RED/20261217-105726/DTU_DT-SCI_1_flat_0.800_1_{TS}.fits": "dtu_sflat_v0"}
-    assert lc.catalog.db.execute(
-        "SELECT COUNT(*) FROM file_path WHERE rel_path LIKE 'dark/%' AND profile IS NULL").fetchone()[0] == 3
+    assert st.unparsed == [(f"{CAMP}/odd/DTU_DT-SCI_1_bias_0_{TS}.fits", "dtu_v0")]
+    tt = {}
+    for rel, fj in lc.catalog.db.execute(
+            "SELECT rel_path, fields_json FROM file_path WHERE profile='dtu_v0' AND fields_json IS NOT NULL"):
+        tt[rel.rsplit("/", 2)[0]] = json.loads(fj)["test_type"]
+    assert tt == {f"{CAMP}/PTC/SCI": "ptc", f"{CAMP}/sflat_SCI_FAR_RED": "superflat",
+                  f"{CAMP}/dark/SCI": "dark"}
 
 
 def test_annex_rel_paths_are_repo_relative(tmp_path):
@@ -88,16 +149,14 @@ def test_annex_rel_paths_are_repo_relative(tmp_path):
     match on the test-type directory work whatever root was given."""
     repo = tmp_path / "annex"
     (repo / ".git" / "annex" / "objects").mkdir(parents=True)
-    run = make_dtu(repo / "DTU_fullfp_bringup", slots=[1], levels=(),
-                   run="sflat_SCI_FAR_RED/20261217-105726")
+    run = make_dtu(repo, slots=[1], levels=(), run=SFLAT)
     lc = lab()
     src = SourceConfig(id="nas", type="annex", root=run, identity={"pending_ok": False})
     st = lc.scan(src)
     assert st.matched == 2
     rels = {r[0] for r in lc.catalog.db.execute("SELECT rel_path FROM file_path WHERE profile=?",
-                                                ("dtu_sflat_v0",))}
-    assert rels == {f"DTU_fullfp_bringup/sflat_SCI_FAR_RED/20261217-105726/DTU_DT-SCI_1_bias_{r}_{TS}.fits"
-                    for r in (0, 1)}
+                                                ("dtu_v0",))}
+    assert rels == {f"{SFLAT}/DTU_DT-SCI_1_bias_{r}_{TS}.fits" for r in (0, 1)}
     with lc.backend(src).open(sorted(rels)[0]) as f:  # opened through the repo top
         assert f.read() == b"b10"
 
@@ -140,7 +199,7 @@ def test_completeness_flags_missing_file(tmp_path):
     lc = lab()
     src = posix(root, pending_ok=False)
     lc.scan(src)
-    assert lc.completeness(src) == [f"dtu_ptc_v0: {RUN}: slot 5: 5 files (expected 6)"]
+    assert lc.completeness(src) == [f"dtu_v0: {RUN}: slot 5: 5 files (expected 6)"]
     # no profile, no instrument assumptions
     assert lc.catalog.completeness(src.id, ProfileSet()) == []
 
@@ -200,9 +259,9 @@ def test_annex_symlinks(tmp_path):
 def test_completeness_is_per_run(tmp_path):
     """A gap in one run must not be hidden by a different gap in another run."""
     root = tmp_path / "data"
-    gaps = {("runA", 1, 1), ("runB", 2, 1)}
-    for run in ("runA", "runB"):
-        d = root / "PTC" / "SCI" / run
+    gaps = {("20260101-000000", 1, 1), ("20260102-000000", 2, 1)}
+    for run in ("20260101-000000", "20260102-000000"):
+        d = root / "DTU_fullfp_bringup" / "PTC" / "SCI" / run
         d.mkdir(parents=True)
         for s in (1, 2):
             for rep in range(2):
@@ -212,8 +271,8 @@ def test_completeness_is_per_run(tmp_path):
     lc = lab()
     src = posix(root, pending_ok=True)
     lc.scan(src)
-    assert lc.completeness(src) == ["dtu_ptc_v0: PTC/SCI/runA: slot 1: 1 files (expected 2)",
-                                    "dtu_ptc_v0: PTC/SCI/runB: slot 2: 1 files (expected 2)"]
+    assert lc.completeness(src) == ["dtu_v0: DTU_fullfp_bringup/PTC/SCI/20260101-000000: slot 1: 1 files (expected 2)",
+                                    "dtu_v0: DTU_fullfp_bringup/PTC/SCI/20260102-000000: slot 2: 1 files (expected 2)"]
 
 
 def test_rescan_prunes_and_supersedes(tmp_path):

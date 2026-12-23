@@ -58,9 +58,21 @@ Files no profile matched are discovered as `_unprofiled`.
 ## Not built yet
 
 Sidecar parsing, background hasher, exposure/run grouping rows,
-annotations, Datasette config generation, Tiled adapter. The `stable_keys` entries in the DTU
-profiles are placeholders, and the timing formulas in `dtu_base.yml` are comments until the profile
-format has derived-field expressions.
+annotations, Datasette config generation, Tiled adapter. The `stable_keys` entry in `dtu_v0.yml` is
+a placeholder, and its timing formulas are comments until the profile format has derived-field
+expressions.
+
+## Profiles: path fields, derive, variants
 
 Annex sources give paths from the repo top even when `--root` is one run inside the repo, so a
-profile can match on the test-type directory (`dtu_ptc_v0` on `PTC/`, `dtu_sflat_v0` on `sflat_`).
+profile can read the directories as well as the filename. `profiles/dtu_v0.yml` covers every DTU
+test type this way:
+
+- `path:` patterns (searched in the whole rel path) and `filename:` patterns (matched against the
+  basename) give typed fields; the first pattern in each list that matches wins. A file that
+  matches a profile but none of its patterns is reported by `scan` as `UNPARSED`.
+- `derive:` maps a field's values to another field (`testdir: PTC` -> `test_type: ptc`), with a
+  `default` when the source field is absent.
+- `variants: {by: test_type, cases: {ptc: {...}}}` overrides config per value, merged like
+  `extends`; values with no case use the defaults. `discover` writes one registry and draft per
+  variant (`dtu_v0.ptc.registry.yml`, `dtu_v0.ptc.draft.yml`).

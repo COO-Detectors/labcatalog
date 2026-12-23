@@ -40,6 +40,10 @@ def cmd_scan(args) -> int:
                   f"no_content={s.no_content} removed={s.removed}")
             for rel, names in s.overlaps:
                 print(f"  OVERLAP {rel}: {names}")
+            for rel, prof in s.unparsed[:20]:
+                print(f"  UNPARSED {rel}: matches {prof} but none of its path/filename patterns")
+            if len(s.unparsed) > 20:
+                print(f"  ... {len(s.unparsed) - 20} more unparsed")
             for line in lc.completeness(src):
                 print(f"  INCOMPLETE {line}")
     return 0
@@ -76,8 +80,8 @@ def cmd_discover(args) -> int:
         for name, reg in regs.items():
             print("\n".join(reg.summary()))
             if args.out:
-                reg_path, _ = lc.write_discovery(reg, args.out)
-                print(f"wrote {reg_path} and {name}.draft.yml")
+                reg_path, draft_path = lc.write_discovery(reg, args.out)
+                print(f"wrote {reg_path} and {draft_path.name}")
     return 0
 
 

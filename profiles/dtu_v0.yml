@@ -1,0 +1,98 @@
+# DTU (Archon + DTU acquisition software): every test type in one profile. Test types share one
+# filename grammar, so the test type comes from the directory (path patterns) and per-type settings
+# are `variants.cases.<test_type>`; test types without a case get the defaults and still get
+# DTU's fields, timing notes and sidecars.
+#
+# Layouts in DTU_dettest, relative to the repo top (the annex backend always gives these, whatever
+# --root is; a posix source must be rooted at the repo top too). `campaign` is the first directory,
+# e.g. DTU_fullfp_bringup or DTU_singledet_acceptance; each layout has its own depth:
+#   <campaign>/<testtype>/<fp>/<run>/             PTC, dark, VCHO, bintest
+#   <campaign>/<testtype>/<subtest>/<fp>/<run>/   flat|dark/VBBsweep, TDI/IPhisweep, dark/Tsweep,
+#                                                 dark/consistency
+#   <campaign>/sflat_<fp>_<LED>/<run>/            superflats
+#   <campaign>/manual/<name>/                     one-off frames, no run timestamp
+# Filenames: DTU_DT-<fp>_<slot>_<tag>[_VBB<v> | _T<v> | _VIPhi<v> | _VRD<v>_VOG<v>][_<level>]_<rep>_<ts>.fits
+#
+# Timing (confirmed on PTC levels 0.000-2.939 and a 0.800 superflat): each time is a split s/ms pair,
+#   dark = integrate_s + integrate_ms/1000, lit = integrate_illum_s + integrate_illum_ms/1000,
+#   and for flats the filename `level` equals lit exactly. Biases are all zeros. Dark + lit is a
+#   run-plan choice (3.0 s in the PTC, 0.8 s in the superflat), not an instrument constant.
+#   To be written as derived fields once the profile format has expressions.
+# Run-plan header cards depend on the test type (PTC: min_etime, max_etime, N_PAIRS; superflat:
+#   ETIME, etime_illum, N_IMAGES, TOPSTR, DARK; both: N_BIASES, LED), with the same values as
+#   test_metadata in metadata.yml.
+profile: dtu_v0
+extends: archon_base
+
+match:
+  rel_path_regex: '(^|/)DTU_DT-[A-Z]+_\d+_[^/]*\.fits$'
+
+path:
+  - name: sflat
+    regex: '^(?P<campaign>[^/]+)/(?P<testdir>sflat)_(?P<fp>[A-Z]+)_(?P<led>\w+)/(?P<run>\d{8}-\d{6})/[^/]+$'
+  - name: subtest
+    regex: '^(?P<campaign>[^/]+)/(?P<testdir>[^/]+)/(?P<subtest>[^/]+)/(?P<fp>[A-Z]+)/(?P<run>\d{8}-\d{6})/[^/]+$'
+  - name: standard
+    regex: '^(?P<campaign>[^/]+)/(?P<testdir>[^/]+)/(?P<fp>[A-Z]+)/(?P<run>\d{8}-\d{6})/[^/]+$'
+  - name: manual
+    regex: '^(?P<campaign>[^/]+)/(?P<testdir>manual)/(?P<run>[^/]+)/[^/]+$'
+
+# All four share fp, slot, rep, ts. `imtype` is bias|flat|dark where the name says so; `mode`
+# names a readout mode (TDI, TDC..., VCHO, linbin); `level` is the time in the name (lit time for
+# flats; for darks presumably the dark time, unconfirmed).
+filename:
+  - name: frame          # bias / flat / dark, optionally binned, optionally at a VBB or T setting
+    regex: '^DTU_DT-(?P<fp>[A-Z]+)_(?P<slot>\d+)_(?P<imtype>bias|flat|dark)(?:bin(?P<binning>\d+x\d+))?(?:_VBB(?P<vbb>-?\d+(?:\.\d+)?))?(?:_T(?P<temp_tag>\d+(?:\.\d+)?))?(?:_(?P<level>\d+\.\d+))?_(?P<rep>\d+)_(?P<ts>\d{4}-\d{2}-\d{2}T[\d.]+)\.fits$'
+  - name: tdi            # TDI<n> / TDIbias<n>, optionally at a VIPhi setting
+    regex: '^DTU_DT-(?P<fp>[A-Z]+)_(?P<slot>\d+)_(?P<mode>TDI)(?P<imtype>bias)?(?P<tdi_n>\d+)(?:_VIPhi(?P<viphi>-?\d+(?:\.\d+)?))?_(?P<rep>\d+)_(?P<ts>\d{4}-\d{2}-\d{2}T[\d.]+)\.fits$'
+  - name: vcho           # VCHOBias at a VRD / VOG setting
+    regex: '^DTU_DT-(?P<fp>[A-Z]+)_(?P<slot>\d+)_(?P<mode>VCHO)(?P<imtype>Bias)_VRD(?P<vrd>-?\d+(?:\.\d+)?)_VOG(?P<vog>-?\d+(?:\.\d+)?)_(?P<rep>\d+)_(?P<ts>\d{4}-\d{2}-\d{2}T[\d.]+)\.fits$'
+  - name: transfer       # bintest: TDCser<n>[dump], TDCllel, linbin; `_bias` marks their biases
+    regex: '^DTU_DT-(?P<fp>[A-Z]+)_(?P<slot>\d+)_(?P<mode>TDCser|TDCllel|linbin)(?P<mode_n>\d+)?(?P<dump>dump)?(?:_(?P<imtype>bias))?(?:_(?P<level>\d+\.\d+))?_(?P<rep>\d+)_(?P<ts>\d{4}-\d{2}-\d{2}T[\d.]+)\.fits$'
+
+field_types:
+  slot: int
+  rep: int
+  level: float
+  vbb: float
+  temp_tag: float       # dark/Tsweep: T<n> in the name (140-170; probably K, unconfirmed)
+  viphi: float
+  vrd: float
+  vog: float
+  tdi_n: int
+  mode_n: int
+
+derive:
+  test_type: {from: testdir, map: {PTC: ptc, sflat: superflat, dark: dark, flat: flat, TDI: tdi, VCHO: vcho, bintest: bintest, manual: manual}}
+  imtype: {from: imtype, map: {Bias: bias}, default: image}   # TDI / TDC frames without "bias"
+
+grouping:                                   # defaults for every test type
+  test_run: {rule: one_directory}
+  complete_by: slot                         # every CCD slot should have the same file count per run
+  exposure_key: [imtype, mode, tdi_n, level, vbb, temp_tag, viphi, vrd, vog, rep, ts]  # no slot:
+                                            # all CCDs share one exposure
+
+variants:
+  by: test_type
+  cases:
+    ptc:
+      # per CCD: N_BIASES biases and N_PAIRS levels x 2 reps, levels in shuffled order
+      grouping: {exposure_key: [imtype, level, rep, ts], independent_variable: level}
+    superflat:
+      # per CCD: n_biases biases then n_images flats at one level, in time order
+      grouping: {exposure_key: [imtype, rep, ts]}
+    # From filenames only (headers not inspected yet):
+    tdi:
+      grouping: {independent_variable: viphi}
+    vcho:
+      grouping: {independent_variable: [vrd, vog]}
+
+# metadata.yml holds test_metadata (the run plan: LED, etime, etime_illum, n_biases, ...), the full
+# Archon config, module props and a file manifest.
+sidecars:
+  - {name: run_metadata, rel_path: metadata.yml, parser: yaml, scope: run}
+  - {name: procedure_log, rel_path: procedure_log.txt, parser: text, scope: run}
+
+# Placeholder until stable keys are designed.
+stable_keys:
+  exposure: "{test_type}/{imtype}/{level}/{rep}"

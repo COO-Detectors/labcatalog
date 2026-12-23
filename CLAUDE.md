@@ -29,9 +29,12 @@ plugins, never in labcatalog's core code.
    paths, so one profile works on a lab machine and on the NAS. For annex sources "repo-relative"
    means from the repo top even when `root` is one run inside it, so a profile can match on the
    directories that name the test type (DTU test types share filenames; only the path differs).
-4. **Profiles compose** via `extends` (e.g. `dtu_ptc_v0` and `dtu_sflat_v0` extend `dtu_base`, which
-   extends `archon_base`; a profile with no `match` is a base and never matches). Overlapping profile
-   matches are reported, never silently resolved.
+4. **Profiles compose** via `extends` (e.g. `dtu_v0` extends `archon_base`; a profile with no `match`
+   is a base and never matches). Overlapping profile matches are reported, never silently resolved.
+   One profile can cover several test types of an instrument: `path:` patterns read directory parts
+   (campaign, test type, sub-test) as fields, `derive:` maps values (`PTC` -> `ptc`), and `variants:`
+   (`by: test_type`, `cases:`) overrides config per value, merged like `extends`. Discovery writes one
+   registry per variant (`dtu_v0[ptc]`, files `dtu_v0.ptc.*.yml`), since test types carry different cards.
 5. **Layered metadata:** raw (every header card, kept in a separate DB) -> discovered (auto attribute
    registry per profile: type, unit guess, presence rate, cardinality, min/max) -> curated (human-approved,
    versioned YAML mappings) -> small canonical core (device, image type, exposure time, timestamp,
@@ -86,7 +89,7 @@ from exposure key). Levels were taken in shuffled order, so grouping by time ord
 `integrate_illum_ms=514`; the run plan is in constant cards `min_etime='0.0'`, `max_etime='3.0'`,
 `N_BIASES='5'`, `N_PAIRS='100'`, `LED='GREEN'`. Confirmed on levels 0.000, 0.485, 1.514, 2.939 (2 slots,
 2 runs). The flat cadence is constant because readout (~80 s) dominates.
-DTU timing (instrument-specific: belongs in profiles/dtu_ptc_v0.yml or archon_base, or a DTU plugin,
+DTU timing (instrument-specific: belongs in profiles/dtu_v0.yml or archon_base, or a DTU plugin,
 never in core code or the core schema). Archon timing-core parameters (confirmed by the user): `integrate_s` + `integrate_ms` = dark integration
 (whole seconds + milliseconds); `integrate_illum_s` + `integrate_illum_ms` = integration with the light on.
 Both are split s/ms pairs, so each time is `s + ms/1000`: needs a generic derived-field expression in the
@@ -99,7 +102,7 @@ undefined (not populated, so image type must come from the filename); `T_DET_1` 
 -108.15 over 9 h while `T_DET_2` moves 0.02 K (very stable, not necessarily a setpoint); `backbias_volts`
 is per run (-30 in 20261007-200849, -50 in 20261008-031855).
 
-## DTU superflat (profiles/dtu_sflat_v0.yml)
+## DTU superflat (variant `superflat` of profiles/dtu_v0.yml)
 Same repo (a checkout with some content: ~/dettest_data/DTU_dettest), directory
 `DTU_fullfp_bringup/sflat_<fp>_<LED>/<run>/`, filenames identical to the PTC, so the path is the only
 test-type signal (headers: `TOPSTR='flat'`, `IMAGE_TYPE='None'`). Run 20261217-105726: 10 biases + 50
@@ -114,15 +117,34 @@ flats per slot at level 0.800, VBB 0 V; 20261217-130119: 10 + 100, VBB -70 V. 16
 - `T_DET_1` -113.15 (PTC run: -108.15). `ILLUM` duplicate conflict as in the PTC.
 - ARCHON_BIASES / ARCHON_CLOCKS column **order differs between bias and flat frames** (same names):
   table extraction must go by column name; discovery currently counts the two orders as two column sets.
-Campaign-wide dry match (52,741 files in DTU_fullfp_bringup): 29,272 dtu_ptc_v0, 4,720 dtu_sflat_v0,
-no overlaps. Unprofiled DTU FITS: flat/VBBsweep, dark/VBBsweep, TDI/IPhisweep, VCHO/SCI, bintest/SCI,
-dark/SCI, PTC/FCS (`DTU_DT-FCS_` names), manual/.
+
+## All DTU test types (profiles/dtu_v0.yml)
+Dry parse of every path in DTU_dettest (both campaigns, DTU_fullfp_bringup and
+DTU_singledet_acceptance): all 55,948 `DTU_DT-*.fits` parse, none unparsed, no overlaps. By test type:
+ptc 30,682 (incl. PTC/FCS), flat (VBBsweep) 8,166, superflat 4,720, dark 5,356 (plain, VBBsweep,
+Tsweep, consistency), tdi (IPhisweep) 2,832, bintest 2,320, vcho 1,840, manual 32.
+- Layouts by depth: `<campaign>/<testtype>/<fp>/<run>/`, `<campaign>/<testtype>/<subtest>/<fp>/<run>/`,
+  `<campaign>/sflat_<fp>_<LED>/<run>/`, `<campaign>/manual/<name>/`. `campaign` must be the first
+  path segment, so a posix source has to be rooted at the repo top (annex sources always are).
+- One filename grammar: `DTU_DT-<fp>_<slot>_<tag>[_VBB<v>|_T<v>|_VIPhi<v>|_VRD<v>_VOG<v>][_<level>]_<rep>_<ts>`.
+  Tags: bias/flat/dark (optionally `bin5x5`), `TDI<n>`/`TDIbias<n>`, `VCHOBias`, bintest modes
+  `TDCser<n>[dump]`, `TDCllel`, `linbin` (with `_bias` for their biases). Frames without "bias" in
+  TDI/TDC names get `imtype: image` (derive default).
+- Not yet confirmed from headers: what `level` means for darks (presumably dark time), the `T<n>` unit
+  in dark/Tsweep (140-170, probably K), and the variant settings for tdi and vcho (from filenames only).
+- Discovered with headers so far: superflat (16 files) and bintest (240 files, run 20260722-171930),
+  in discovered/dtu_v0.{superflat,bintest}.*. discovered/dtu_ptc_v0.* predate dtu_v0 (PTC run on the
+  Windows checkout); regenerate as dtu_v0.ptc.* there.
+- bintest headers agree with the filename `mode`: flags `DCH_SER`, `DCH_LLEL`, `LINBIN` (0/1) are
+  determined by it, and `integrate_illum_ms` is one-to-one with `level` (lit = level holds here too).
 
 ## Status
 Built: config formats, posix + annex backends, identity, schema, `labcatalog scan` (filename parsing,
 completeness check per run (directory) by a profile-declared field (`grouping.complete_by`), overlap report), header extraction into a raw-header DB (`extract`), and
 discovery (`discover`: registry in the `attribute` table + `<profile>.registry.yml`/`.draft.yml`).
-Profiles: `archon_base` <- `dtu_base` (DTU filenames, sidecars, timing notes) <- `dtu_ptc_v0`, `dtu_sflat_v0`.
+Profiles: `archon_base` <- `dtu_v0` (all DTU test types: path/filename fields, derive, variants per
+test type, sidecars, timing notes). Scan reports `UNPARSED` files that match a profile but none of its
+path/filename patterns.
 Code is class-based (see README layout table): `LabCatalog` (app.py) is the entry point and the CLI
 only parses and prints; config/storage/stages are classes (`SourceConfig`, `ProfileSet`, `Catalog`,
 `RawHeaderStore`, `Scanner`, `Extractor` with pluggable `HeaderReader`s, `Discoverer` -> `Registry`);
@@ -187,7 +209,7 @@ Next, in order:
    `V_OD{n}ST`), table (DTU ARCHON_BIASES rows), sidecar, plugin (named function from an instrument
    plugin); generic `condition` long table; generated wide views. Core concept names/units follow
    astro_metadata_translator's ObservationInfo where they overlap (exposure_time vs dark_time fits
-   DTU's lit vs total time). Then curate dtu_ptc_v0 and write an opmd profile against it.
+   DTU's lit vs total time). Then curate dtu_v0 and write an opmd profile against it.
 2. Small-table extraction (ARCHON_BIASES/CLOCKS rows) as declared per profile.
 3. Sidecar parsing + joins (metadata.yml holds the full Archon config, module props, file manifest,
    test_metadata); exposure/test_run rows; stable keys.

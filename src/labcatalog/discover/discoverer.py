@@ -6,6 +6,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from datetime import datetime, timezone
 
+from ..config import ProfileSet
 from ..model import FileRecord, Hdu
 from ..store import Catalog, RawHeaderStore
 from .registry import Registry
@@ -14,18 +15,31 @@ from .values import natural_key
 
 
 class Discoverer:
-    def __init__(self, catalog: Catalog, raw: RawHeaderStore, extractor: str):
+    def __init__(self, catalog: Catalog, raw: RawHeaderStore, extractor: str,
+                 profiles: ProfileSet | None = None):
         self.catalog, self.raw, self.extractor = catalog, raw, extractor
+        self.profiles = profiles if profiles is not None else ProfileSet()
 
     def run(self, profile: str | None = None, source_id: str | None = None) -> dict[str, Registry]:
-        """Registry per profile name. profile=None: every profile present (and _unprofiled)."""
-        files = self.catalog.files(profile, source_id, only=self.raw.extracted())
-        by_prof: dict[str, list[FileRecord]] = defaultdict(list)
+        """Registry per profile, and per variant for profiles with `variants:` (keyed
+        'profile[variant]'): test types under one profile carry different cards, and one merged
+        inventory would blur them. profile=None: every profile present (and _unprofiled)."""
+        def group(f: FileRecord) -> tuple[str, str | None]:
+            prof = self.profiles.get(f.profile)
+            return f.profile, prof.variant(f.fields) if prof else None
+
+        files = self.catalog.files(profile, source_id, only=self.raw.extracted(),
+                                   key=lambda f: (*group(f), f.content_id))
+        groups: dict[tuple[str, str | None], list[FileRecord]] = defaultdict(list)
         for f in files:
-            by_prof[f.profile].append(f)
+            groups[group(f)].append(f)
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        return {prof: self.analyse(prof, pf, self.raw.hdus([f.content_id for f in pf]), now)
-                for prof, pf in sorted(by_prof.items())}
+        regs = {}
+        for (prof, variant), pf in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")):
+            reg = self.analyse(prof, pf, self.raw.hdus([f.content_id for f in pf]), now)
+            reg.variant = variant
+            regs[reg.name] = reg
+        return regs
 
     def analyse(self, profile: str, files: list[FileRecord],
                 hdus: Iterable[tuple[str, Hdu]], generated: str) -> Registry:

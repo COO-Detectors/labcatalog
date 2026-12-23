@@ -1,15 +1,20 @@
-profile: dtu_sflat_v0
-generated: '2026-12-23T04:20:04+00:00'
+profile: dtu_v0
+variant: superflat
+generated: '2026-12-23T04:34:04+00:00'
 extractor: headers-1
 files: 16
 runs: 1
 filename_fields:
-- det_group
+- campaign
+- fp
 - imtype
-- instrument
+- led
 - level
 - rep
+- run
 - slot
+- test_type
+- testdir
 - ts
 scopes:
   primary:

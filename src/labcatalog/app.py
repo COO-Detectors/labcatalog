@@ -53,18 +53,18 @@ class LabCatalog:
                  store: bool = True) -> dict[str, Registry]:
         """Registry per profile; stored in the catalog's attribute table unless store=False."""
         version = "+".join(r.version for r in self.plugins.readers)
-        regs = Discoverer(self.catalog, self.raw, version).run(profile, source_id)
+        regs = Discoverer(self.catalog, self.raw, version, self.profiles).run(profile, source_id)
         if store:
             for reg in regs.values():
                 self.catalog.store_registry(reg)
         return regs
 
     def write_discovery(self, reg: Registry, out_dir: Path | str) -> tuple[Path, Path]:
-        """Write <profile>.registry.yml and <profile>.draft.yml; returns both paths."""
+        """Write <profile>[.<variant>].registry.yml and .draft.yml; returns both paths."""
         out = Path(out_dir)
         out.mkdir(parents=True, exist_ok=True)
         prof = self.profiles.get(reg.profile)
-        reg_path, draft_path = out / f"{reg.profile}.registry.yml", out / f"{reg.profile}.draft.yml"
+        reg_path, draft_path = out / f"{reg.file_stem}.registry.yml", out / f"{reg.file_stem}.draft.yml"
         reg_path.write_text(reg.to_yaml())
         draft_path.write_text(reg.draft(prof.extends if prof else None).render())
         return reg_path, draft_path

@@ -1,0 +1,1048 @@
+profile: dtu_v0
+variant: bintest
+generated: '2026-12-23T04:34:04+00:00'
+extractor: headers-1
+files: 240
+runs: 1
+filename_fields:
+- campaign
+- dump
+- fp
+- imtype
+- level
+- mode
+- mode_n
+- rep
+- run
+- slot
+- test_type
+- testdir
+- ts
+scopes:
+  primary:
+    kind: primary
+    members:
+      PRIMARY: 240
+    hdus: 240
+    files: 240
+    presence: 1.0
+    commentary_cards: 1440
+    keywords:
+      abortintegrate:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      backbias_volts:
+        type: float
+        stored_as: str
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: -60
+        max: -60
+        examples:
+        - - '-60.0'
+          - 240
+      BINSTR:
+        type: empty
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - ''
+          - 240
+      CCD_MPN:
+        type: str
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - CCD261-84-1-G18
+          - 240
+      CCD_SERN:
+        type: str
+        presence: 1.0
+        cardinality: 8
+        varies: per_file
+        examples:
+        - - 22461-19-03
+          - 30
+        - - 22461-18-01
+          - 30
+        - - 22452-03-03
+          - 30
+        - - 22461-21-03
+          - 30
+        - - 22461-18-03
+          - 30
+        filename_relations:
+          slot: one_to_one
+      dc_llel_etime:
+        type: str
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - '[0.002, 0.06]'
+          - 240
+      dc_ser_etime:
+        type: str
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - '[0.002, 0.06]'
+          - 240
+      DCH_LLEL:
+        type: int
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0
+        max: 1
+        examples:
+        - - 0
+          - 192
+        - - 1
+          - 48
+        duplicates:
+          hdus: 240
+          conflicting: 0
+        filename_relations:
+          mode: determined_by
+          ts: determined_by
+      DCH_SER:
+        type: int
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0
+        max: 1
+        examples:
+        - - 1
+          - 128
+        - - 0
+          - 112
+        duplicates:
+          hdus: 240
+          conflicting: 0
+        filename_relations:
+          mode: determined_by
+          ts: determined_by
+      dsch_ser_direction:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      dsch_ser_dump_bcs:
+        type: int
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0
+        max: 1
+        examples:
+        - - 0
+          - 176
+        - - 1
+          - 64
+        duplicates:
+          hdus: 240
+          conflicting: 0
+        filename_relations:
+          ts: determined_by
+      DTU_FPTYPE:
+        type: str
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - SCI
+          - 240
+      DTU_POS:
+        type: int
+        presence: 1.0
+        cardinality: 8
+        varies: per_file
+        min: 1
+        max: 8
+        examples:
+        - - 6
+          - 30
+        - - 4
+          - 30
+        - - 1
+          - 30
+        - - 3
+          - 30
+        - - 2
+          - 30
+        filename_relations:
+          slot: equals
+        same_values_as:
+        - POSITION
+      enable_ser_bin:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      ENGMODE:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      engmode_fcs:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      FcsExpTimeMSec:
+        type: int
+        unit_guess: ms
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      FcsExpTimeSec:
+        type: int
+        unit_guess: s
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      FCSSTART:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      FLUSH:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      FPTYPE:
+        type: str
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - SCI
+          - 240
+      framecount:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      HTR1_PCT:
+        type: float
+        unit_guess: '%'
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0.0
+          - 240
+      HTR2_PCT:
+        type: float
+        unit_guess: '%'
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 3.299999952316284
+        max: 3.4000000953674316
+        examples:
+        - - 3.4000000953674316
+          - 157
+        - - 3.299999952316284
+          - 83
+      ILLUM:
+        type: int
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0
+        max: 1
+        examples:
+        - - 1
+          - 128
+        - - 0
+          - 112
+        duplicates:
+          hdus: 240
+          conflicting: 0
+        filename_relations:
+          imtype: determined_by
+          level: constant_across
+          ts: determined_by
+      INSTR:
+        type: str
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - DEIMOS_DTU
+          - 240
+      integrate_illum_ms:
+        type: int
+        unit_guess: ms
+        presence: 1.0
+        cardinality: 3
+        varies: per_file
+        min: 0
+        max: 60
+        examples:
+        - - 0
+          - 112
+        - - 60
+          - 80
+        - - 2
+          - 48
+        duplicates:
+          hdus: 240
+          conflicting: 0
+        filename_relations:
+          level: one_to_one
+          ts: determined_by
+      integrate_illum_s:
+        type: int
+        unit_guess: s
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      integrate_ms:
+        type: int
+        unit_guess: ms
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      integrate_s:
+        type: int
+        unit_guess: s
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      LED:
+        type: str
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - GREEN
+          - 240
+      LINBIN:
+        type: int
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0
+        max: 1
+        examples:
+        - - 0
+          - 208
+        - - 1
+          - 32
+        duplicates:
+          hdus: 240
+          conflicting: 0
+        filename_relations:
+          mode: determined_by
+          ts: determined_by
+      linbin_etime:
+        type: float
+        stored_as: str
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0.06
+        max: 0.06
+        examples:
+        - - '0.06'
+          - 240
+      line_clamp_delay_us:
+        type: int
+        unit_guess: us
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 10
+        max: 10
+        examples:
+        - - 10
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      LLEL_BIN:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      llel_coincident:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      LLEL_SEQ:
+        type: int
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0
+        max: 1
+        examples:
+        - - 0
+          - 208
+        - - 1
+          - 32
+        duplicates:
+          hdus: 240
+          conflicting: 0
+        filename_relations:
+          mode: constant_across
+          ts: determined_by
+      MJD-0BS:
+        type: float
+        presence: 1.0
+        cardinality: 30
+        varies: per_file
+        min: 61243.72206726948
+        max: 61243.76184578044
+        examples:
+        - - 61243.729951736816
+          - 8
+        - - 61243.74453483914
+          - 8
+        - - 61243.72699614851
+          - 8
+        - - 61243.73291600796
+          - 8
+        - - 61243.74626614985
+          - 8
+        filename_relations:
+          imtype: determines
+          level: determines
+          mode: determines
+          rep: determines
+          ts: one_to_one
+      N_BIASES:
+        type: int
+        stored_as: str
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2
+        max: 2
+        examples:
+        - - '2'
+          - 240
+      N_IMAGES:
+        type: int
+        stored_as: str
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 2
+        max: 2
+        examples:
+        - - '2'
+          - 240
+      ORIGIN:
+        type: str
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        examples:
+        - - COO
+          - 240
+      POSITION:
+        type: int
+        stored_as: str
+        presence: 1.0
+        cardinality: 8
+        varies: per_file
+        min: 1
+        max: 8
+        examples:
+        - - '6'
+          - 30
+        - - '4'
+          - 30
+        - - '1'
+          - 30
+        - - '3'
+          - 30
+        - - '2'
+          - 30
+        filename_relations:
+          slot: equals
+        same_values_as:
+        - DTU_POS
+      rg_mod_test_mode:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      SCISTART:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      SCISTOP:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      SEQNUM:
+        type: int
+        stored_as: str
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        min: 0
+        max: 1
+        examples:
+        - - '0'
+          - 120
+        - - '1'
+          - 120
+        filename_relations:
+          rep: equals
+          ts: determined_by
+      SER_BIN:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      SLOW_PIX:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      summit_sci_is_integrating:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      T_CP_1:
+        type: float
+        presence: 1.0
+        cardinality: 54
+        varies: per_file
+        min: -193.11399841308594
+        max: -192.9810028076172
+        examples:
+        - - -193.09300231933594
+          - 15
+        - - -193.0449981689453
+          - 8
+        - - -193.08799743652344
+          - 8
+        - - -193.11399841308594
+          - 8
+        - - -192.99099731445312
+          - 8
+        filename_relations:
+          imtype: determines
+          level: determines
+          mode: determines
+      T_CP_2:
+        type: float
+        presence: 1.0
+        cardinality: 49
+        varies: per_file
+        min: -194.17100524902344
+        max: -194.07000732421875
+        examples:
+        - - -194.156005859375
+          - 15
+        - - -194.07000732421875
+          - 14
+        - - -194.11399841308594
+          - 8
+        - - -194.13099670410156
+          - 8
+        - - -194.09500122070312
+          - 8
+        filename_relations:
+          level: determines
+          mode: determines
+      T_DET_1:
+        type: float
+        presence: 1.0
+        cardinality: 3
+        varies: per_file
+        min: -113.1510009765625
+        max: -113.14900207519531
+        examples:
+        - - -113.1500015258789
+          - 222
+        - - -113.1510009765625
+          - 11
+        - - -113.14900207519531
+          - 7
+      T_DET_2:
+        type: float
+        presence: 1.0
+        cardinality: 3
+        varies: per_file
+        min: -114.04900360107422
+        max: -114.0469970703125
+        examples:
+        - - -114.0479965209961
+          - 208
+        - - -114.0469970703125
+          - 21
+        - - -114.04900360107422
+          - 11
+      tdi_wait_us:
+        type: int
+        unit_guess: us
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 0
+        max: 0
+        examples:
+        - - 0
+          - 240
+        duplicates:
+          hdus: 240
+          conflicting: 0
+      TIMEUTC:
+        type: datetime
+        presence: 1.0
+        cardinality: 30
+        varies: per_file
+        min: '2026-07-22T17:19:46.612083'
+        max: '2026-07-22T18:17:03.475430'
+        examples:
+        - - '2026-07-22T17:31:07.830061'
+          - 8
+        - - '2026-07-22T17:52:07.810102'
+          - 8
+        - - '2026-07-22T17:26:52.467231'
+          - 8
+        - - '2026-07-22T17:35:23.943088'
+          - 8
+        - - '2026-07-22T17:54:37.395347'
+          - 8
+        filename_relations:
+          imtype: determines
+          level: determines
+          mode: determines
+          rep: determines
+          ts: one_to_one
+      TM_OFS_N:
+        type: int
+        presence: 1.0
+        cardinality: 21
+        varies: per_file
+        min: 19
+        max: 979
+        examples:
+        - - 579
+          - 32
+        - - 569
+          - 24
+        - - 859
+          - 16
+        - - 589
+          - 16
+        - - 779
+          - 16
+        filename_relations:
+          ts: determined_by
+  AMPE|AMPF:
+    kind: compimage
+    members:
+      AMPE: 240
+      AMPF: 240
+    hdus: 480
+    files: 240
+    presence: 1.0
+    shapes:
+      1094x4124: 480
+    keywords:
+      BIASSEC:
+        type: str
+        presence: 1.0
+        cardinality: 4
+        varies: per_hdu
+        examples:
+        - - '[-1:-4106:-1,-1074:1094:1]'
+          - 120
+        - - '[2:4105:1,1075:1094:1]'
+          - 120
+        - - '[-1:-4106:-1,1075:1094:1]'
+          - 120
+        - - '[2:4105:1,-1074:1094:1]'
+          - 120
+      DETSEC:
+        type: str
+        presence: 1.0
+        cardinality: 4
+        varies: per_hdu
+        examples:
+        - - '[-1:-4106:-1,-50:-1075:-1]'
+          - 120
+        - - '[2:4105:1,51:1074:1]'
+          - 120
+        - - '[-1:-4106:-1,51:1074:1]'
+          - 120
+        - - '[2:4105:1,-50:-1075:-1]'
+          - 120
+      TAPCHAN:
+        type: int
+        presence: 1.0
+        cardinality: 16
+        varies: per_hdu
+        min: 37
+        max: 54
+        examples:
+        - - 49
+          - 30
+        - - 43
+          - 30
+        - - 37
+          - 30
+        - - 41
+          - 30
+        - - 39
+          - 30
+      TAPGAIN:
+        type: float
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 1
+        max: 1
+        examples:
+        - - 1.0
+          - 480
+      TAPLR:
+        type: bool
+        presence: 1.0
+        cardinality: 2
+        varies: per_hdu
+        examples:
+        - - true
+          - 240
+        - - false
+          - 240
+      TAPOFFS:
+        type: int
+        presence: 1.0
+        cardinality: 1
+        varies: constant
+        min: 100
+        max: 100
+        examples:
+        - - 100
+          - 480
+      TOP_UP:
+        type: bool
+        presence: 1.0
+        cardinality: 2
+        varies: per_file
+        examples:
+        - - false
+          - 240
+        - - true
+          - 240
+        filename_relations:
+          slot: determined_by
+  ARCHON_BIASES:
+    kind: bintable
+    members:
+      ARCHON_BIASES: 480
+    hdus: 480
+    files: 240
+    presence: 1.0
+    columns:
+    - names:
+      - label
+      - Imeas
+      - name
+      - enable
+      - Iset
+      - Vset
+      - Vmeas
+      - order
+      hdus: 256
+    - names:
+      - label
+      - Imeas
+      - name
+      - enable
+      - Vset
+      - Iset
+      - Vmeas
+      - order
+      hdus: 224
+    keywords: {}
+  ARCHON_CLOCKS:
+    kind: bintable
+    members:
+      ARCHON_CLOCKS: 480
+    hdus: 480
+    files: 240
+    presence: 1.0
+    columns:
+    - names:
+      - enable
+      - slew_fast
+      - label
+      - source
+      - chan
+      - slew_slow
+      hdus: 80
+    - names:
+      - slew_fast
+      - enable
+      - source
+      - chan
+      - label
+      - slew_slow
+      hdus: 64
+    - names:
+      - slew_fast
+      - enable
+      - source
+      - label
+      - chan
+      - slew_slow
+      hdus: 48
+    - names:
+      - enable
+      - slew_fast
+      - source
+      - chan
+      - label
+      - slew_slow
+      hdus: 48
+    - names:
+      - enable
+      - slew_fast
+      - chan
+      - label
+      - source
+      - slew_slow
+      hdus: 48
+    - names:
+      - slew_fast
+      - enable
+      - chan
+      - label
+      - source
+      - slew_slow
+      hdus: 48
+    - names:
+      - enable
+      - slew_fast
+      - source
+      - label
+      - chan
+      - slew_slow
+      hdus: 32
+    - names:
+      - slew_fast
+      - enable
+      - label
+      - source
+      - chan
+      - slew_slow
+      hdus: 32
+    - names:
+      - slew_fast
+      - enable
+      - label
+      - chan
+      - source
+      - slew_slow
+      hdus: 32
+    - names:
+      - enable
+      - slew_fast
+      - label
+      - chan
+      - source
+      - slew_slow
+      hdus: 32
+    - names:
+      - slew_fast
+      - enable
+      - chan
+      - source
+      - label
+      - slew_slow
+      hdus: 16
+    keywords: {}

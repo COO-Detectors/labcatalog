@@ -10,7 +10,7 @@ import json
 import posixpath
 import sqlite3
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Hashable, Iterable, Iterator
 from datetime import datetime, timezone
 from importlib import resources
 from pathlib import Path
@@ -156,9 +156,12 @@ class Catalog(_Store):
         return [PathRow(*r) for r in self.db.execute(q + " ORDER BY rel_path", (source_id,))]
 
     def files(self, profile: str | None = None, source_id: str | None = None,
-              only: set[str] | None = None) -> list[FileRecord]:
-        """One record per distinct (profile, content). profile=UNPROFILED: unmatched files only.
-        only: keep content_ids in this set (e.g. successfully extracted)."""
+              only: set[str] | None = None,
+              key: Callable[[FileRecord], Hashable] | None = None) -> list[FileRecord]:
+        """One record per distinct key, by default (profile, content); discovery passes a key
+        that adds the profile variant, so the same bytes under two test types count in both.
+        profile=UNPROFILED: unmatched files only. only: keep content_ids in this set (e.g.
+        successfully extracted)."""
         q = ("SELECT source_id, rel_path, content_id, profile, fields_json FROM file_path "
              "WHERE content_id IS NOT NULL")
         args: list[Any] = []
@@ -170,11 +173,15 @@ class Catalog(_Store):
             q += " AND source_id=?"; args.append(source_id)
         seen, out = set(), []
         for sid, rel, cid, prof, fj in self.db.execute(q + " ORDER BY source_id, rel_path", args):
-            if (only is not None and cid not in only) or (prof, cid) in seen:
+            if only is not None and cid not in only:
                 continue
-            seen.add((prof, cid))
             fields = {k: v for k, v in json.loads(fj).items() if not k.startswith("_")} if fj else {}
-            out.append(FileRecord(cid, rel, sid, prof or UNPROFILED, fields))
+            rec = FileRecord(cid, rel, sid, prof or UNPROFILED, fields)
+            k = key(rec) if key else (rec.profile, cid)
+            if k in seen:
+                continue
+            seen.add(k)
+            out.append(rec)
         return out
 
     # -- checks -----------------------------------------------------------------------------
@@ -182,20 +189,25 @@ class Catalog(_Store):
     def completeness(self, source_id: str, profiles: ProfileSet) -> list[str]:
         """For each profile declaring `grouping.complete_by: <filename field>` (e.g. one value per
         detector), report, within each run (directory), values whose file counts differ from the
-        run's most common count. Per run, so a gap in one run cannot be hidden by another."""
+        run's most common count. Per run, so a gap in one run cannot be hidden by another. The
+        field comes from each file's effective config, so a profile variant can set its own."""
         out = []
         for name, prof in profiles.items():
-            fld = prof.complete_by
-            if not fld:
-                continue
-            by_run: dict[str, Counter] = defaultdict(Counter)
-            for rel, v in self.db.execute(
-                    "SELECT rel_path, json_extract(fields_json, '$.' || ?) FROM file_path "
+            by_run: dict[tuple[str, str], Counter] = defaultdict(Counter)
+            fld_of: dict[str | None, str | None] = {}  # variant -> complete_by
+            for rel, fj in self.db.execute(
+                    "SELECT rel_path, fields_json FROM file_path "
                     "WHERE source_id=? AND profile=? AND fields_json IS NOT NULL",
-                    (fld, source_id, name)):
-                by_run[posixpath.dirname(rel) or "."][v] += 1
-            for run in sorted(by_run):
-                counts = by_run[run]
+                    (source_id, name)):
+                fields = json.loads(fj)
+                v = prof.variant(fields)
+                if v not in fld_of:
+                    fld_of[v] = (prof.effective(fields).get("grouping") or {}).get("complete_by")
+                fld = fld_of[v]
+                if fld:
+                    by_run[(posixpath.dirname(rel) or ".", fld)][fields.get(fld)] += 1
+            for run, fld in sorted(by_run):
+                counts = by_run[(run, fld)]
                 tally = Counter(counts.values())
                 mode = max(tally, key=lambda c: (tally[c], c))  # ties: the larger count
                 out += [f"{name}: {run}: {fld} {v}: {c} files (expected {mode})"
@@ -205,14 +217,14 @@ class Catalog(_Store):
     # -- discovery --------------------------------------------------------------------------
 
     def store_registry(self, reg: Registry) -> None:
-        self.db.execute("DELETE FROM attribute WHERE profile=?", (reg.profile,))
+        self.db.execute("DELETE FROM attribute WHERE profile=?", (reg.name,))
         for scope, sr in reg.scopes.items():
             for kw, e in sr["keywords"].items():
                 self.db.execute(
                     "INSERT INTO attribute(profile, scope, keyword, type, unit_guess, presence, "
                     "cardinality, vmin, vmax, varies, info_json, discovered_at) "
                     "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (reg.profile, scope, kw, e["type"], e.get("unit_guess"), e["presence"],
+                    (reg.name, scope, kw, e["type"], e.get("unit_guess"), e["presence"],
                      e["cardinality"] if isinstance(e["cardinality"], int) else None,
                      _s(e.get("min")), _s(e.get("max")), e["varies"],
                      json.dumps(e, default=str), reg.generated))

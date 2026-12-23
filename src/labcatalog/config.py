@@ -72,22 +72,32 @@ class FilenamePattern:
     regex: re.Pattern
 
 
+def _patterns(entries: list[dict] | None) -> list[FilenamePattern]:
+    return [FilenamePattern(f.get("name", str(i)), re.compile(f["regex"]))
+            for i, f in enumerate(entries or [])]
+
+
 @dataclass
 class Profile:
-    """How to interpret one kind of file. Built from a profile YAML merged with its `extends`."""
+    """How to interpret one kind of file. Built from a profile YAML merged with its `extends`.
+
+    Fields come from `path:` patterns (searched in the whole rel path, for directory parts such as
+    the test type) and `filename:` patterns (matched against the basename); in each list the first
+    pattern that matches wins. `derive:` then maps field values to other fields, and `variants:`
+    picks config overrides by one field's value (see `effective`)."""
     name: str
     config: dict[str, Any]
     extends: str | None = None
     match_re: re.Pattern | None = None
     patterns: list[FilenamePattern] = field(default_factory=list)
+    path_patterns: list[FilenamePattern] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, d: dict[str, Any], extends: str | None = None) -> Profile:
         rx = (d.get("match") or {}).get("rel_path_regex")
-        pats = [FilenamePattern(f.get("name", str(i)), re.compile(f["regex"]))
-                for i, f in enumerate(d.get("filename", []))]
         return cls(name=d["profile"], config=d, extends=extends,
-                   match_re=re.compile(rx) if rx else None, patterns=pats)
+                   match_re=re.compile(rx) if rx else None,
+                   patterns=_patterns(d.get("filename")), path_patterns=_patterns(d.get("path")))
 
     def get(self, key: str, default: Any = None) -> Any:
         return self.config.get(key, default)
@@ -108,17 +118,67 @@ class Profile:
     def matches(self, rel_path: str) -> bool:
         return bool(self.match_re and self.match_re.search(rel_path))
 
-    def parse_filename(self, rel_path: str) -> dict[str, Any] | None:
-        """Typed filename fields, plus `_pattern` naming the pattern that matched."""
-        base = rel_path.rsplit("/", 1)[-1]
-        for pat in self.patterns:
-            m = pat.regex.match(base)
-            if m:
+    def _first(self, pats: list[FilenamePattern], text: str, search: bool):
+        """(pattern name, typed fields) of the first pattern that matches and whose values cast to
+        their field_types; None if none does. Optional groups that did not take part are left out."""
+        for pat in pats:
+            m = pat.regex.search(text) if search else pat.regex.match(text)
+            if not m:
+                continue
+            try:
                 fields = {k: _CASTS[self.field_types.get(k, "str")](v)
-                          for k, v in m.groupdict().items()}
-                fields["_pattern"] = pat.name
-                return fields
+                          for k, v in m.groupdict().items() if v is not None}
+            except ValueError:
+                continue
+            return pat.name, fields
         return None
+
+    def parse_path(self, rel_path: str) -> dict[str, Any] | None:
+        """Typed fields from the path and filename patterns, then `derive:`. `_path` and `_pattern`
+        name the patterns that matched. None if a declared list of patterns has no match (or the
+        profile declares no patterns at all): the file is matched but not understood."""
+        if not self.patterns and not self.path_patterns:
+            return None
+        fields: dict[str, Any] = {}
+        if self.path_patterns:
+            hit = self._first(self.path_patterns, rel_path, search=True)
+            if hit is None:
+                return None
+            fields.update(hit[1]); fields["_path"] = hit[0]
+        if self.patterns:
+            hit = self._first(self.patterns, rel_path.rsplit("/", 1)[-1], search=False)
+            if hit is None:
+                return None
+            fields.update(hit[1]); fields["_pattern"] = hit[0]
+        self._derive(fields)
+        return fields
+
+    def _derive(self, fields: dict[str, Any]) -> None:
+        """`derive: {target: {from: field, map: {value: new}, default: value}}`, in order. A value
+        not in `map` passes through; `default` applies when the source field is absent."""
+        for target, rule in (self.config.get("derive") or {}).items():
+            src = rule.get("from", target)
+            if src in fields:
+                v = fields[src]
+                fields[target] = (rule.get("map") or {}).get(v, v)
+            elif "default" in rule:
+                fields[target] = rule["default"]
+
+    # -- variants ---------------------------------------------------------------------------
+
+    def variant(self, fields: dict[str, Any] | None) -> str | None:
+        """Value of the `variants.by` field for these fields (e.g. the test type), if any."""
+        by = (self.config.get("variants") or {}).get("by")
+        if not by or not fields or fields.get(by) is None:
+            return None
+        return str(fields[by])
+
+    def effective(self, fields: dict[str, Any] | None) -> dict[str, Any]:
+        """The profile config with `variants.cases.<variant>` merged over it (as `extends` merges).
+        Variants without a case get the profile's defaults."""
+        v = self.variant(fields)
+        case = ((self.config.get("variants") or {}).get("cases") or {}).get(v) if v else None
+        return _merge(self.config, case) if case else self.config
 
 
 class ProfileSet(Mapping[str, Profile]):
