@@ -5,7 +5,10 @@ are, their format and what their keys mean are instrument knowledge: a profile d
       - {name: run_metadata, rel_path: metadata.yml, parser: yaml, scope: run}
       - {name: frame_log, rel_path: "{stem}.json", parser: json, scope: file}
 
-and maps values out of them with the `sidecar:` concept source. The core only offers:
+and maps values out of them with the `sidecar:` concept source. Everything a parser returns is
+kept by default; `drop: [key.path, ...]` (dotted, `*` = any key or index at that level) removes
+expensive parts (e.g. a file manifest the scan already has), and `drop: all` keeps no data: the
+sidecar is still hashed, catalogued and linked. The core only offers:
 
 - scopes (joins): `run` = `rel_path` relative to the file's test run directory (profile
   grouping), shared by every file of the run; `file` = `rel_path` is a template over the file's
@@ -16,7 +19,8 @@ and maps values out of them with the `sidecar:` concept source. The core only of
   fn(data: bytes, rel_path: str) returns plain JSON-able data.
 
 `extract` reads each declared sidecar once per content (hashed; stored parsed in the raw DB keyed
-by content and parser) and links it to its targets (run_key or file content_id) in the catalog.
+by content and form = parser plus drop list) and links it to its targets (run_key or file
+content_id) in the catalog. Parsed data no link refers to any more is pruned.
 """
 from __future__ import annotations
 
@@ -85,6 +89,27 @@ class SidecarSpec:
     rel_path: str
     parser: str
     scope: str
+    drop: tuple[str, ...] = ()        # dotted key paths removed after parsing
+    drop_all: bool = False            # keep no data, only the link
+
+    @property
+    def form(self) -> str:
+        """How the parsed data is stored: the parser, plus the drop list if any. Two declarations
+        of one file with the same form share the stored data; a changed drop list re-parses."""
+        if self.drop_all:
+            return f"{self.parser}~all"
+        if not self.drop:
+            return self.parser
+        h = hashlib.sha1(json.dumps(sorted(self.drop)).encode()).hexdigest()[:8]
+        return f"{self.parser}~{h}"
+
+    def dropped(self, path: str | Iterable[str]) -> bool:
+        """True if the data at a key path is not kept (under a dropped path)."""
+        if self.drop_all:
+            return True
+        parts = path.split(".") if isinstance(path, str) else list(path)
+        return any(len(d) <= len(parts) and all(x in ("*", y) for x, y in zip(d, parts))
+                   for d in (dp.split(".") for dp in self.drop))
 
     @classmethod
     def from_dict(cls, profile: str, d: Mapping[str, Any]) -> SidecarSpec:
@@ -95,10 +120,17 @@ class SidecarSpec:
         scope = d.get("scope", "run")
         if scope not in SCOPES:
             raise ValueError(f"{where}: scope must be one of {SCOPES}, not {scope!r}")
-        unknown = set(d) - {"name", "rel_path", "parser", "scope"}
+        unknown = set(d) - {"name", "rel_path", "parser", "scope", "drop"}
         if unknown:
             raise ValueError(f"{where}: unknown option(s) {sorted(unknown)}")
-        return cls(str(d["name"]), str(d["rel_path"]), str(d["parser"]), scope)
+        drop = d.get("drop") or ()
+        if drop == "all":
+            return cls(str(d["name"]), str(d["rel_path"]), str(d["parser"]), scope, (), True)
+        if isinstance(drop, str) or not all(isinstance(x, str) and x and "" not in x.split(".")
+                                            for x in drop):
+            raise ValueError(f"{where}: drop must be `all` or a list of dotted key paths")
+        return cls(str(d["name"]), str(d["rel_path"]), str(d["parser"]), scope,
+                   tuple(dict.fromkeys(drop)))
 
     def target_path(self, fields: Mapping[str, Any] | None, rel_path: str,
                     run_key: str) -> str | None:
@@ -129,12 +161,14 @@ def sidecar_specs(prof: Profile, fields: Mapping[str, Any] | None) -> list[Sidec
 
 @dataclass
 class SidecarStats:
-    declared: int = 0      # distinct (sidecar file, parser) the profiled files call for
-    parsed: int = 0
+    declared: int = 0      # distinct (sidecar file, form) the profiled files call for
+    parsed: int = 0        # (re)stored this pass (drop: all counts, with no data)
     skipped_done: int = 0
     absent: int = 0        # declared but not in the source (or content not present)
     errors: int = 0        # parser failed; recorded in the raw DB
     linked: int = 0        # (profile, sidecar, target) links written
+    stored_bytes: int = 0  # parsed JSON written this pass, after drops
+    pruned: int = 0        # stored forms no link refers to any more, deleted
 
     def as_dict(self) -> dict[str, int]:
         return asdict(self)
@@ -155,8 +189,8 @@ class SidecarReader:
         st = SidecarStats()
         rows = self.catalog.paths(backend.id)
         by_path: dict[str, PathRow] = {r.rel_path: r for r in rows}
-        # sidecar path -> parser -> [(profile, name, scope, target)]
-        wanted: dict[str, dict[str, list[tuple[str, str, str, str]]]] = {}
+        # sidecar path -> form -> (spec, [(profile, name, scope, target)])
+        wanted: dict[str, dict[str, tuple[SidecarSpec, list[tuple[str, str, str, str]]]]] = {}
         specs_of: dict[tuple[str, str | None], list[SidecarSpec]] = {}
         for r in rows:
             if not r.profile or r.profile not in self.profiles:
@@ -175,58 +209,116 @@ class SidecarReader:
                 if path is None:
                     continue
                 target = run_key if s.scope == "run" else r.content_id
-                wanted.setdefault(path, {}).setdefault(s.parser, []).append(
-                    (r.profile, s.name, s.scope, target))
+                entry = wanted.setdefault(path, {}).setdefault(s.form, (s, []))
+                entry[1].append((r.profile, s.name, s.scope, target))
         for path in sorted(wanted):
-            for parser_name, links in wanted[path].items():
+            content = _Content(backend, by_path.get(path), path, self.catalog)
+            for form, (spec, links) in wanted[path].items():
                 st.declared += 1
-                cid, version = self._read(backend, by_path.get(path), path, parser_name, force, st)
+                cid, tag = self._read(content, spec, force, st)
                 for prof_name, name, scope, target in dict.fromkeys(links):
                     self.catalog.set_sidecar_link(prof_name, name, scope, target, path, cid,
-                                                  parser_name, version)
+                                                  form, tag)
                     st.linked += cid is not None
+        st.pruned = self.raw.prune_sidecars(self.catalog.sidecar_forms())
         self.raw.commit()
         self.catalog.commit()
         return st
 
-    def _read(self, backend: Backend, row: PathRow | None, path: str, parser_name: str,
-              force: bool, st: SidecarStats) -> tuple[str | None, str | None]:
-        """(content_id, parser version) of the parsed sidecar, or (None, None) if absent or no
-        parser. Already parsed content (known content_id, same parser version) is not re-read."""
-        fn = self.plugins.parsers.get(parser_name)
-        if fn is None:
-            self._warn(f"no plugin provides sidecar parser {parser_name!r}; {path} skipped")
-            return None, None
-        owner, version = self.plugins.parser_version(parser_name)
-        tag = f"{owner}:{version}"
-        if row is None:
+    def _read(self, content: _Content, spec: SidecarSpec, force: bool,
+              st: SidecarStats) -> tuple[str | None, str | None]:
+        """(content_id, parser tag) of the stored sidecar form, or (None, None) if absent, no
+        parser or a parse error. A form already stored for the content (same parser version) is
+        not re-read."""
+        path, form = content.path, spec.form
+        if spec.drop_all:
+            tag = "none"      # nothing parsed: no parser needed
+        else:
+            if spec.parser not in self.plugins.parsers:
+                self._warn(f"no plugin provides sidecar parser {spec.parser!r}; {path} skipped")
+                return None, None
+            tag = "{}:{}".format(*self.plugins.parser_version(spec.parser))
+        if content.row is None:
             st.absent += 1
             return None, None
-        if not force and row.content_id and self.raw.sidecar_tag(row.content_id, parser_name) == tag:
+        known = content.row.content_id
+        if not force and known and self.raw.sidecar_tag(known, form) == tag:
             st.skipped_done += 1
-            return row.content_id, tag
-        try:
-            with backend.open(path) as f:
-                data = f.read()
-        except OSError:  # FileNotFoundError: annex content not present; others: unreadable
+            return known, tag
+        if not content.load():
             st.absent += 1
             return None, None
-        cid = backend.content_id(Entry(path, row.size, row.mtime)) \
-            or make_id(hashlib.sha256(data).hexdigest())
-        if cid != row.content_id:
-            self.catalog.record_content(backend.id, path, cid, len(data), None)
-        if not force and self.raw.sidecar_tag(cid, parser_name) == tag:
+        cid = content.cid
+        if not force and self.raw.sidecar_tag(cid, form) == tag:
             st.skipped_done += 1
             return cid, tag
-        try:
-            parsed, err = fn(data, path), None
-            dj = json.dumps(parsed, default=str, separators=(",", ":"))
-        except Exception as e:  # recorded; never stops the pass
-            dj, err = None, f"{type(e).__name__}: {e}"
-            st.errors += 1
-        self.raw.store_sidecar(cid, parser_name, tag, dj, err)
+        dj = err = None
+        if not spec.drop_all:
+            try:
+                parsed = self.plugins.parsers[spec.parser](content.data, path)
+                for d in spec.drop:
+                    drop_path(parsed, d)
+                dj = json.dumps(parsed, default=str, separators=(",", ":"))
+            except Exception as e:  # recorded; never stops the pass
+                err = f"{type(e).__name__}: {e}"
+                st.errors += 1
+        self.raw.store_sidecar(cid, form, tag, dj, err)
         st.parsed += err is None
+        st.stored_bytes += len(dj or "")
         return (cid, tag) if err is None else (None, None)
+
+
+class _Content:
+    """A sidecar file's bytes and content_id, read at most once for all forms declared on it."""
+
+    def __init__(self, backend: Backend, row: PathRow | None, path: str, catalog: Catalog):
+        self.backend, self.row, self.path, self.catalog = backend, row, path, catalog
+        self.data: bytes | None = None
+        self.cid: str | None = None
+        self._tried = False
+
+    def load(self) -> bool:
+        if not self._tried:
+            self._tried = True
+            try:
+                with self.backend.open(self.path) as f:
+                    self.data = f.read()
+            except OSError:  # FileNotFoundError: annex content not present; others: unreadable
+                return False
+            row = self.row
+            self.cid = self.backend.content_id(Entry(self.path, row.size, row.mtime)) \
+                or make_id(hashlib.sha256(self.data).hexdigest())
+            if self.cid != row.content_id:
+                self.catalog.record_content(self.backend.id, self.path, self.cid,
+                                            len(self.data), None)
+        return self.data is not None
+
+
+def drop_path(data: Any, path: str) -> None:
+    """Remove the value(s) at a dotted key path in place (`*` = every key or index at that level;
+    integer keys match their string form). Paths that are not there are ignored."""
+    def go(node: Any, parts: list[str]) -> None:
+        head, rest = parts[0], parts[1:]
+        if isinstance(node, dict):
+            keys = list(node) if head == "*" else [k for k in node if str(k) == head]
+            for k in keys:
+                if rest:
+                    go(node[k], rest)
+                else:
+                    del node[k]
+        elif isinstance(node, list):
+            if head == "*":
+                idx = list(range(len(node)))
+            elif head.lstrip("-").isdigit() and -len(node) <= int(head) < len(node):
+                idx = [int(head) % len(node)]
+            else:
+                idx = []
+            for i in sorted(idx, reverse=True):
+                if rest:
+                    go(node[i], rest)
+                else:
+                    del node[i]
+    go(data, path.split("."))
 
 
 def lookup(data: Any, path: str | Iterable[str]) -> Any:

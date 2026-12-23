@@ -126,8 +126,8 @@ def test_extract_reads_run_sidecars_once(tmp_path):
     assert set(links) == {("dtu_v0", RUN)}
     assert set(links[("dtu_v0", RUN)]) == {"run_metadata", "procedure_log"}
     cid, parser, tag = links[("dtu_v0", RUN)]["run_metadata"]
-    assert (parser, tag) == ("yaml", "core:core-1")
-    data = lc.raw.sidecar_data(cid, "yaml")
+    assert parser.startswith("yaml~") and tag == "core:core-1"  # dtu_v0 drops file_manifest
+    data = lc.raw.sidecar_data(cid, parser)
     assert data["test_metadata"]["backbias_volts"] == -70.0
     assert data["archon_moduleprops"]["1"][0]["label"] == "PCLK_B3_2"  # int keys -> JSON strings
     assert lc.raw.sidecar_data(links[("dtu_v0", RUN)]["procedure_log"][0], "text")[1] \
@@ -225,3 +225,94 @@ def test_yaml_parser_reads_unknown_tags_as_plain_data():
            b"s: !custom 5\nn: 3\n"
     assert parse_yaml(text, "m.yml") == {"cfg": [["BIGBUF", "0"]], "obj": {"a": 1}, "s": "5",
                                          "n": 3}
+
+
+# -- drop: what a declaration does not keep ---------------------------------------------------
+
+def test_drop_path():
+    from labcatalog.sidecars import drop_path
+    d = {"a": {"x": 1, "y": 2}, "m": {1: [{"k": 1, "v": 2}, {"k": 3, "v": 4}]}, "l": [1, 2, 3]}
+    drop_path(d, "a.x")
+    drop_path(d, "m.*.*.v")      # wildcard over keys and list items; integer key by its string
+    drop_path(d, "l.-1")
+    drop_path(d, "nope.deeper")  # absent: ignored
+    assert d == {"a": {"y": 2}, "m": {1: [{"k": 1}, {"k": 3}]}, "l": [1, 2]}
+
+
+def test_drop_declarations():
+    base = {"name": "m", "rel_path": "metadata.yml", "parser": "yaml"}
+    keep = SidecarSpec.from_dict("p", base)
+    some = SidecarSpec.from_dict("p", {**base, "drop": ["file_manifest", "cfg.*.slew"]})
+    none = SidecarSpec.from_dict("p", {**base, "drop": "all"})
+    assert keep.form == "yaml" and some.form.startswith("yaml~") and none.form == "yaml~all"
+    assert SidecarSpec.from_dict("p", {**base, "drop": ["cfg.*.slew", "file_manifest"]}).form \
+        == some.form  # order does not matter
+    assert some.dropped("file_manifest.3") and some.dropped("cfg.1.slew")
+    assert not some.dropped("cfg.1.label") and not some.dropped("test_metadata.LED")
+    assert none.dropped("test_metadata.LED") and not keep.dropped("file_manifest")
+    for bad in ("file_manifest", ["a..b"], [""], [3]):
+        with pytest.raises(ValueError, match="drop must be"):
+            SidecarSpec.from_dict("p", {**base, "drop": bad})
+
+
+def sidecar_rows(lc):
+    return lc.raw.db.execute("SELECT parser, tag, data_json IS NULL FROM sidecar "
+                             "ORDER BY parser").fetchall()
+
+
+def test_drop_shrinks_what_is_stored_and_prunes_old_forms(tmp_path):
+    root = tree(tmp_path)
+    lc, src = lab(tmp_path), posix(root)  # dtu_v0 drops file_manifest
+    lc.scan(src)
+    sc = lc.extract(src).sidecars
+    cid, form, _ = lc.catalog.sidecar_links()[("dtu_v0", RUN)]["run_metadata"]
+    assert form.startswith("yaml~")
+    data = lc.raw.sidecar_data(cid, form)
+    assert "file_manifest" not in data and data["test_metadata"]["n_biases"] == 10
+    assert sc.stored_bytes > 0 and sc.pruned == 0
+    # a new drop list is a new form: re-parsed, and the old one pruned
+    lc.profiles = profiles_with(tmp_path, "drop: [file_manifest]",
+                                "drop: [file_manifest, archon_moduleprops.*.*.label]")
+    lc.scan(src)
+    sc = lc.extract(src).sidecars
+    assert (sc.parsed, sc.skipped_done, sc.pruned) == (1, 1, 1)
+    cid2, form2, _ = lc.catalog.sidecar_links()[("dtu_v0", RUN)]["run_metadata"]
+    assert cid2 == cid and form2 != form
+    assert lc.raw.sidecar_data(cid, form2)["archon_moduleprops"]["1"] == [{"chan": 1}]
+    assert [r[0] for r in sidecar_rows(lc)] == sorted([form2, "text"])
+
+
+def test_drop_all_keeps_the_link_only(tmp_path):
+    root = tree(tmp_path)
+    lc, src = lab(tmp_path), posix(root)
+    # no parser needed when nothing is kept; the back_bias fallback must go with the data
+    lc.profiles = profiles_with(tmp_path, "parser: text, scope: run}",
+                                "parser: nobody_has_this, scope: run, drop: all}")
+    lc.scan(src)
+    sc = lc.extract(src).sidecars
+    assert sc.linked == 2 and sc.errors == 0
+    cid, form, tag = lc.catalog.sidecar_links()[("dtu_v0", RUN)]["procedure_log"]
+    assert (form, tag) == ("nobody_has_this~all", "none")
+    assert lc.raw.sidecar_data(cid, form) is None
+    assert ("nobody_has_this~all", "none", 1) in sidecar_rows(lc)
+    assert lc.extract(src).sidecars.skipped_done == 2
+
+
+def test_reading_a_dropped_key_is_a_profile_error(tmp_path):
+    root = tree(tmp_path)
+    lc, src = lab(tmp_path), posix(root)
+    lc.profiles = profiles_with(tmp_path, "drop: [file_manifest]", "drop: [test_metadata]")
+    lc.scan(src)
+    lc.extract(src)
+    with pytest.raises(MappingError, match="test_metadata.backbias_volts of sidecar "
+                                           "'run_metadata', which its `drop:` does not keep"):
+        lc.resolve()
+
+
+def test_failed_parse_is_kept_for_the_report(tmp_path):
+    root = tree(tmp_path, metadata="a: [unclosed\n")
+    lc, src = lab(tmp_path), posix(root)
+    lc.scan(src)
+    sc = lc.extract(src).sidecars
+    assert (sc.errors, sc.linked, sc.pruned) == (1, 1, 0)
+    assert len(lc.raw.sidecar_errors()) == 1

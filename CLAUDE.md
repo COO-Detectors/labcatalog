@@ -188,7 +188,13 @@ once per content: hashed, catalogued as an unprofiled file, parsed into the raw 
 (content_id, parser, tag = plugin:version; failures recorded and retried), linked in the catalog
 `sidecar_link` (profile, name, target = run_key or file content_id). Parsers come from
 `PluginRegistry.add_parser`; core: yaml (unknown tags as plain data: older DTU metadata.yml has
-`!!python/tuple` pairs), json, text (lines). Concept source `{sidecar: NAME, path: a.b.0}` (a
+`!!python/tuple` pairs), json, text (lines). Everything parsed is kept by default; a declaration's `drop: [dotted.path, ...]` (`*` = any key
+or item at one level) removes parts, `drop: all` keeps only the link (no parser needed). Stored
+key = form = parser + `~<hash of drop list>` (or `~all`), in the `parser` columns of raw `sidecar`
+and `sidecar_link`; forms no link uses are pruned after each sidecar pass (failed parses stay);
+the per-file resolve hash covers (content, form, tag). A mapping reading a dropped path fails at
+plan time. dtu_v0 drops file_manifest (real: 2,080 -> 1,481 KB for 12 runs; archon_config ~110 KB
+per run, kept). Concept source `{sidecar: NAME, path: a.b.0}` (a
 mapping/list gives one value per key for a qualified concept); the generic `fallback:` option tries
 another mapping when the first gives none. Undeclared sidecar names fail at plan time. A file's
 stored hash covers the content + parser tag of the sidecars its plan reads, so a changed sidecar
@@ -272,8 +278,7 @@ Next, in order:
    MONOWL as wavelength only with the light on: a `when:` condition or a plugin); pruning of
    resolved rows for contents gone from a source.
 2. Sidecars, rest: time-window joins (monochromator/photodiode logs) with per-exposure aggregates;
-   more DTU run-plan concepts (e.g. the VBB sweep); whether to keep whole parsed sidecars (the
-   Archon config is most of each) or let a profile declare which keys to keep; stable keys.
+   more DTU run-plan concepts (e.g. the VBB sweep); stable keys.
 3. Background hasher.
 4. Datasette config generator; annotations ingest; custom plots (PTC, QE curves).
 5. Tiled FITS adapter spike.

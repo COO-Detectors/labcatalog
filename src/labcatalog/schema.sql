@@ -144,7 +144,7 @@ CREATE TABLE IF NOT EXISTS sidecar_link (
     target     TEXT NOT NULL,
     rel_path   TEXT NOT NULL,
     content_id TEXT NOT NULL,
-    parser     TEXT NOT NULL,
-    tag        TEXT NOT NULL,         -- parser plugin:version
+    parser     TEXT NOT NULL,         -- form: parser[~drop hash | ~all], as in raw `sidecar`
+    tag        TEXT NOT NULL,         -- parser plugin:version ('none' for drop: all)
     PRIMARY KEY (profile, name, target)
 ) WITHOUT ROWID;

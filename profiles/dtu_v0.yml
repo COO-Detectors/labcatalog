@@ -136,8 +136,10 @@ tables:
 # Archon config (archon_config: one string of KEY=value lines), module props (archon_moduleprops,
 # keyed by module number) and a file manifest (file_manifest: the run's filenames). Read by
 # `extract` once per run (scope run = the run directory); concepts map keys with `sidecar:`.
+# Kept whole except file_manifest (the run's filenames, which the scan already has: up to 100 KB
+# of 190 per run; archon_config is ~110 KB and kept).
 sidecars:
-  - {name: run_metadata, rel_path: metadata.yml, parser: yaml, scope: run}
+  - {name: run_metadata, rel_path: metadata.yml, parser: yaml, scope: run, drop: [file_manifest]}
   - {name: procedure_log, rel_path: procedure_log.txt, parser: text, scope: run}
 
 # Placeholder until stable keys are designed.

@@ -252,6 +252,10 @@ class Catalog(_Store):
             "content_id, parser, tag) VALUES (?,?,?,?,?,?,?,?)",
             (profile, name, scope, target, rel_path, content_id, parser, tag))
 
+    def sidecar_forms(self) -> set[tuple[str, str]]:
+        """(content_id, form) of every parsed sidecar a link refers to."""
+        return set(self.db.execute("SELECT DISTINCT content_id, parser FROM sidecar_link"))
+
     def sidecar_links(self) -> dict[tuple[str, str], dict[str, tuple[str, str, str]]]:
         """(profile, target) -> {sidecar name: (content_id, parser, tag)}."""
         out: dict[tuple[str, str], dict[str, tuple[str, str, str]]] = defaultdict(dict)
@@ -444,6 +448,16 @@ class RawHeaderStore(_Store):
         r = self.db.execute("SELECT data_json FROM sidecar WHERE content_id=? AND parser=? "
                             "AND error IS NULL", (content_id, parser)).fetchone()
         return json.loads(r[0]) if r and r[0] is not None else None
+
+    def prune_sidecars(self, keep: set[tuple[str, str]]) -> int:
+        """Delete stored sidecar forms not in `keep` (no catalog link refers to them, e.g. after
+        a drop list changed). Failed parses stay, to be reported and retried. Returns how many
+        were deleted. The file shrinks on VACUUM."""
+        gone = [k for k in self.db.execute(
+                    "SELECT content_id, parser FROM sidecar WHERE error IS NULL")
+                if tuple(k) not in keep]
+        self.db.executemany("DELETE FROM sidecar WHERE content_id=? AND parser=?", gone)
+        return len(gone)
 
     def sidecar_errors(self, limit: int = 5) -> list[tuple[str, str]]:
         return self.db.execute(

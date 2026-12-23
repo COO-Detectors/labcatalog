@@ -61,10 +61,10 @@ class Plan:
     sidecars: frozenset[str] = frozenset()   # sidecar names the mappings read
 
     def file_hash(self, links: Mapping[str, tuple[str, str, str]]) -> str:
-        """The mapping hash, plus the content and parser of each sidecar read (if any)."""
+        """The mapping hash, plus the content, form and parser tag of each sidecar read (if any)."""
         if not self.sidecars:
             return self.hash
-        used = sorted((n, links[n][0], links[n][2]) for n in self.sidecars if n in links)
+        used = sorted((n, *links[n]) for n in self.sidecars if n in links)
         return hashlib.sha1(json.dumps([self.hash, used]).encode()).hexdigest()[:16]
 
 
@@ -111,7 +111,7 @@ class Resolver:
                 raise MappingError(f"{where}: {e}") from None
         order = self._order(where, mappings)
         try:
-            declared = {sc.name for sc in sidecar_specs(prof, fields)}
+            declared = {sc.name: sc for sc in sidecar_specs(prof, fields)}
         except ValueError as e:
             raise MappingError(str(e)) from None
         plugins, sidecars = {}, set()
@@ -129,6 +129,10 @@ class Resolver:
                         raise MappingError(f"{where}: {cm.concept.name} reads sidecar "
                                            f"{cm.arg!r}, which the profile does not declare "
                                            f"(`sidecars:`)")
+                    if declared[str(cm.arg)].dropped(cm.path):
+                        raise MappingError(f"{where}: {cm.concept.name} reads "
+                                           f"{'.'.join(cm.path)} of sidecar {cm.arg!r}, which "
+                                           "its `drop:` does not keep")
                     sidecars.add(str(cm.arg))
         h = hashlib.sha1(json.dumps({
             "resolver": VERSION, "mappings": spec, "plugins": plugins,

@@ -126,8 +126,10 @@ keys mean are instrument knowledge, so a profile declares them:
 
 ```yaml
 sidecars:
-  - {name: run_metadata, rel_path: metadata.yml, parser: yaml, scope: run}  # in the run directory
+  - {name: run_metadata, rel_path: metadata.yml, parser: yaml, scope: run,  # in the run directory
+     drop: [file_manifest]}                     # everything kept but these key paths
   - {name: frame_log, rel_path: "{stem}.json", parser: json, scope: file}   # template per file
+  - {name: scope_trace, rel_path: "{stem}.csv", parser: csv, scope: file, drop: all}  # link only
 concepts:
   back_bias:
     keyword: backbias_volts                     # the header card where frames have it,
@@ -136,7 +138,12 @@ concepts:
 ```
 
 `extract` reads each declared sidecar once per content (stored parsed in the raw DB's `sidecar`
-table, keyed by content and parser) and links it to its run or file (`sidecar_link`). Parsers
+table, keyed by content and form) and links it to its run or file (`sidecar_link`). Everything a
+parser returns is kept unless the declaration's `drop:` lists dotted key paths to leave out (`*`
+matches any key or list item at one level, e.g. `archon_moduleprops.*.*.label`); `drop: all`
+keeps no data but still hashes, catalogues and links the file. The form is the parser plus the
+drop list, so changing `drop:` re-parses, and stored forms no link uses any more are pruned
+(the raw DB file shrinks on `VACUUM`). A mapping that reads a dropped path is a profile error. Parsers
 come from the plugin registry: the core has `yaml` (unknown tags such as `!!python/tuple` read
 as plain data), `json` and `text` (lines); a plugin adds formats with
 `registry.add_parser(name, fn)`, and its name and version are recorded with what it parsed.

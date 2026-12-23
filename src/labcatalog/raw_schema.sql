@@ -50,8 +50,10 @@ CREATE TABLE IF NOT EXISTS table_extraction (
     error        TEXT               -- NULL on success
 );
 
--- Parsed sidecars (profile `sidecars:`), one row per (content, parser). data_json is the parser's
--- output; tag = "<plugin>:<version>" of the parser, so a new parser version re-parses.
+-- Parsed sidecars (profile `sidecars:`), one row per (content, form). form (column `parser`) =
+-- the parser name, plus "~<hash>" of the declaration's drop list, or "~all" (drop: all: no data,
+-- tag 'none'). data_json is the parser's output minus dropped paths; tag = "<plugin>:<version>"
+-- of the parser, so a new parser version re-parses. Forms no catalog link uses are pruned.
 CREATE TABLE IF NOT EXISTS sidecar (
     content_id TEXT NOT NULL,
     parser     TEXT NOT NULL,
