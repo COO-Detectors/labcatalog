@@ -58,5 +58,9 @@ Files no profile matched are discovered as `_unprofiled`.
 ## Not built yet
 
 Sidecar parsing, background hasher, exposure/run grouping rows,
-annotations, Datasette config generation, Tiled adapter. The `stable_keys` and `independent_variable`
-entries in `dtu_ptc_v0.yml` are placeholders until `metadata.yml` and real headers are seen.
+annotations, Datasette config generation, Tiled adapter. The `stable_keys` entries in the DTU
+profiles are placeholders, and the timing formulas in `dtu_base.yml` are comments until the profile
+format has derived-field expressions.
+
+Annex sources give paths from the repo top even when `--root` is one run inside the repo, so a
+profile can match on the test-type directory (`dtu_ptc_v0` on `PTC/`, `dtu_sflat_v0` on `sflat_`).

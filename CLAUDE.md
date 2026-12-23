@@ -26,8 +26,11 @@ plugins, never in labcatalog's core code.
    browsable catalog. Profiles improve it (units, canonical mappings, grouping); they are not required.
 3. **Sources vs profiles are separate.** `sources.yml` = where files live and how they are identified
    (posix, annex, later s3). `profiles/*.yml` = how to interpret files. Profiles only see repo-relative
-   paths, so one profile works on a lab machine and on the NAS.
-4. **Profiles compose** via `extends` (e.g. `dtu_ptc_v0` extends `archon_base`). Overlapping profile
+   paths, so one profile works on a lab machine and on the NAS. For annex sources "repo-relative"
+   means from the repo top even when `root` is one run inside it, so a profile can match on the
+   directories that name the test type (DTU test types share filenames; only the path differs).
+4. **Profiles compose** via `extends` (e.g. `dtu_ptc_v0` and `dtu_sflat_v0` extend `dtu_base`, which
+   extends `archon_base`; a profile with no `match` is a base and never matches). Overlapping profile
    matches are reported, never silently resolved.
 5. **Layered metadata:** raw (every header card, kept in a separate DB) -> discovered (auto attribute
    registry per profile: type, unit guess, presence rate, cardinality, min/max) -> curated (human-approved,
@@ -96,10 +99,30 @@ undefined (not populated, so image type must come from the filename); `T_DET_1` 
 -108.15 over 9 h while `T_DET_2` moves 0.02 K (very stable, not necessarily a setpoint); `backbias_volts`
 is per run (-30 in 20261007-200849, -50 in 20261008-031855).
 
+## DTU superflat (profiles/dtu_sflat_v0.yml)
+Same repo (a checkout with some content: ~/dettest_data/DTU_dettest), directory
+`DTU_fullfp_bringup/sflat_<fp>_<LED>/<run>/`, filenames identical to the PTC, so the path is the only
+test-type signal (headers: `TOPSTR='flat'`, `IMAGE_TYPE='None'`). Run 20261217-105726: 10 biases + 50
+flats per slot at level 0.800, VBB 0 V; 20261217-130119: 10 + 100, VBB -70 V. 16 files inspected
+(bias rep 1 + flat rep 15, all 8 slots):
+- Timing: flats `integrate_illum_s=0`, `integrate_illum_ms=800` (lit = level, as in the PTC), and
+  `integrate_s = integrate_ms = 0`: no dark padding, so dark + lit = 0.8 s. The PTC's 3.0 s total was
+  its run plan, not an instrument constant.
+- Run-plan cards differ by test type: superflat has `ETIME`, `etime_illum`, `N_IMAGES`, `TOPSTR`, `DARK`
+  (PTC: `min_etime`, `max_etime`, `N_PAIRS`); both have `N_BIASES`, `LED` (FAR_RED here). Same values as
+  `test_metadata` in metadata.yml.
+- `T_DET_1` -113.15 (PTC run: -108.15). `ILLUM` duplicate conflict as in the PTC.
+- ARCHON_BIASES / ARCHON_CLOCKS column **order differs between bias and flat frames** (same names):
+  table extraction must go by column name; discovery currently counts the two orders as two column sets.
+Campaign-wide dry match (52,741 files in DTU_fullfp_bringup): 29,272 dtu_ptc_v0, 4,720 dtu_sflat_v0,
+no overlaps. Unprofiled DTU FITS: flat/VBBsweep, dark/VBBsweep, TDI/IPhisweep, VCHO/SCI, bintest/SCI,
+dark/SCI, PTC/FCS (`DTU_DT-FCS_` names), manual/.
+
 ## Status
 Built: config formats, posix + annex backends, identity, schema, `labcatalog scan` (filename parsing,
 completeness check per run (directory) by a profile-declared field (`grouping.complete_by`), overlap report), header extraction into a raw-header DB (`extract`), and
 discovery (`discover`: registry in the `attribute` table + `<profile>.registry.yml`/`.draft.yml`).
+Profiles: `archon_base` <- `dtu_base` (DTU filenames, sidecars, timing notes) <- `dtu_ptc_v0`, `dtu_sflat_v0`.
 Code is class-based (see README layout table): `LabCatalog` (app.py) is the entry point and the CLI
 only parses and prints; config/storage/stages are classes (`SourceConfig`, `ProfileSet`, `Catalog`,
 `RawHeaderStore`, `Scanner`, `Extractor` with pluggable `HeaderReader`s, `Discoverer` -> `Registry`);

@@ -1,30 +1,17 @@
+# DTU photon transfer curve: per CCD, N_BIASES biases and N_PAIRS levels x 2 reps of flats, levels
+# taken in shuffled order (so grouping by time fails; run = directory). Run plan in header cards
+# min_etime / max_etime / N_BIASES / N_PAIRS / LED; dark + lit = max_etime.
 profile: dtu_ptc_v0
-extends: archon_base
+extends: dtu_base
 
 match:
-  rel_path_regex: '(^|/)DTU_DT-SCI_\d+_(bias|flat)'
-
-filename:
-  - name: bias
-    regex: '^(?P<instrument>\w+)_(?P<det_group>[\w-]+)_(?P<slot>\d+)_(?P<imtype>bias)_(?P<rep>\d+)_(?P<ts>[\d\-T.]+)\.fits$'
-  - name: flat
-    regex: '^(?P<instrument>\w+)_(?P<det_group>[\w-]+)_(?P<slot>\d+)_(?P<imtype>flat)_(?P<level>\d+\.\d+)_(?P<rep>\d+)_(?P<ts>[\d\-T.]+)\.fits$'
-
-field_types:
-  slot: int
-  rep: int
-  level: float
+  rel_path_regex: '(^|/)PTC/[^/]+/[^/]+/DTU_DT-SCI_\d+_(bias|flat)_'
 
 grouping:
   exposure_key: [imtype, level, rep, ts]   # slot excluded: all CCDs share one exposure
-  test_run: {rule: one_directory, type: ptc}
-  complete_by: slot                        # every CCD slot should have the same file count
-  independent_variable: level              # UNCONFIRMED until headers are inspected
+  test_run: {type: ptc}
+  independent_variable: level              # lit time; confirmed on 4 levels, 2 runs
 
-sidecars:
-  - {name: run_metadata, rel_path: metadata.yml, parser: yaml, scope: run}
-  - {name: procedure_log, rel_path: procedure_log.txt, parser: text, scope: run}
-
-# Placeholder until metadata.yml is seen.
+# Placeholder until stable keys are designed.
 stable_keys:
   exposure: "{imtype}/{level}/{rep}"

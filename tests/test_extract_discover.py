@@ -49,7 +49,12 @@ def dtu_primary(slot, imtype, level, rep, seq):
             ("TIMEUTC", f"2026-10-07T20:{seq:02d}:12.224")]
 
 
-def make_tree(root: Path, slots=(1, 2, 3), levels=(0.5, 1.0, 1.5, 2.0)):
+RUN = "PTC/SCI/20261007-200849"  # DTU layout: <testtype>/<fp>/<run>/; the profile matches on it
+
+
+def make_tree(root: Path, slots=(1, 2, 3), levels=(0.5, 1.0, 1.5, 2.0)) -> Path:
+    """DTU-shaped FITS in root/RUN; returns the run directory."""
+    root = root / RUN
     root.mkdir(parents=True, exist_ok=True)
     seq = 0
     for rep in range(2):
@@ -64,6 +69,7 @@ def make_tree(root: Path, slots=(1, 2, 3), levels=(0.5, 1.0, 1.5, 2.0)):
                     fits_bytes(dtu_primary(s, "flat", lv, rep, seq), seed=seq))
             seq += 1
     (root / "metadata.yml").write_text("a: 1\n")
+    return root
 
 
 def lab(tmp_path, profiles=True) -> LabCatalog:
@@ -93,20 +99,21 @@ def test_read_headers_keeps_every_card(tmp_path):
 
 def test_extract_fills_hashes_and_is_incremental(tmp_path):
     root = tmp_path / "dtu"
-    make_tree(root, slots=(1,), levels=(1.0,))
+    run = make_tree(root, slots=(1,), levels=(1.0,))
     lc, src = lab(tmp_path), posix(root)
     lc.scan(src)
     st = lc.extract(src)
     assert (st.extracted, st.unsupported, st.hashed) == (4, 1, 4)
-    p = root / f"DTU_DT-SCI_1_bias_0_{TS}.fits"
+    p = run / f"DTU_DT-SCI_1_bias_0_{TS}.fits"
+    rel = f"{RUN}/{p.name}"
     cid = "sha256:" + hashlib.sha256(p.read_bytes()).hexdigest()
     q = "SELECT content_id, status FROM file_path WHERE rel_path=?"
-    assert lc.catalog.db.execute(q, (p.name,)).fetchone() == (cid, "indexed")
+    assert lc.catalog.db.execute(q, (rel,)).fetchone() == (cid, "indexed")
     assert lc.raw.db.execute("SELECT n_hdus FROM extraction WHERE content_id=?",
                              (cid,)).fetchone() == (5,)
     # rescan keeps the hash (size/mtime unchanged); re-extract skips everything
     lc.scan(src)
-    assert lc.catalog.db.execute(q, (p.name,)).fetchone()[0] == cid
+    assert lc.catalog.db.execute(q, (rel,)).fetchone()[0] == cid
     st2 = lc.extract(src)
     assert st2.extracted == 0 and st2.skipped_done == 4
 
@@ -159,7 +166,7 @@ def test_discovery_on_dtu_shaped_files(tmp_path):
 
     # written drafts carry the profile's own `extends`
     _, draft_path = lc.write_discovery(reg, tmp_path / "out")
-    assert yaml.safe_load(draft_path.read_text())["extends"] == "archon_base"
+    assert yaml.safe_load(draft_path.read_text())["extends"] == "dtu_base"
 
 
 def test_zero_config_without_profiles(tmp_path):

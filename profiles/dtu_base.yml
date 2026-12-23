@@ -1,0 +1,35 @@
+# Shared DTU conventions (Archon + DTU acquisition software). Not matched directly: no `match`.
+# Test-type profiles (dtu_ptc_v0, dtu_sflat_v0, ...) extend this and match their directory, because
+# every DTU test type uses the same filenames; only the path says which test it is.
+#
+# Repo layout (DTU_dettest): <campaign>/<testtype>/<fp>/<run>/, e.g. DTU_fullfp_bringup/PTC/SCI/20261007-200849/;
+# superflats are <campaign>/sflat_<fp>_<LED>/<run>/.
+#
+# Timing (confirmed on PTC levels 0.000-2.939 and a 0.800 superflat): each time is a split s/ms pair,
+#   dark = integrate_s + integrate_ms/1000, lit = integrate_illum_s + integrate_illum_ms/1000,
+#   and the filename `level` equals lit exactly. Biases are all zeros. Dark + lit is a run-plan
+#   choice (3.0 s in the PTC, 0.8 s in the superflat), not an instrument constant.
+#   To be written as derived fields once the profile format has expressions.
+profile: dtu_base
+extends: archon_base
+
+filename:
+  - name: bias
+    regex: '^(?P<instrument>\w+)_(?P<det_group>[\w-]+)_(?P<slot>\d+)_(?P<imtype>bias)_(?P<rep>\d+)_(?P<ts>[\d\-T.]+)\.fits$'
+  - name: flat
+    regex: '^(?P<instrument>\w+)_(?P<det_group>[\w-]+)_(?P<slot>\d+)_(?P<imtype>flat)_(?P<level>\d+\.\d+)_(?P<rep>\d+)_(?P<ts>[\d\-T.]+)\.fits$'
+
+field_types:
+  slot: int
+  rep: int
+  level: float          # lit (illuminated) time in seconds
+
+grouping:
+  test_run: {rule: one_directory}
+  complete_by: slot     # every CCD slot should have the same file count per run
+
+# metadata.yml holds test_metadata (the run plan: LED, etime, etime_illum, n_biases, ...), the full
+# Archon config, module props and a file manifest.
+sidecars:
+  - {name: run_metadata, rel_path: metadata.yml, parser: yaml, scope: run}
+  - {name: procedure_log, rel_path: procedure_log.txt, parser: text, scope: run}

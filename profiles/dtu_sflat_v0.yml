@@ -1,0 +1,18 @@
+# DTU superflat: per CCD, n_biases biases then n_images flats at one level (lit time), in time
+# order. Directory sflat_<fp>_<LED>/<run>/ (e.g. sflat_SCI_FAR_RED); the headers say only
+# TOPSTR='flat', so the path is what identifies a superflat. Run plan in header cards
+# ETIME / etime_illum / N_BIASES / N_IMAGES / LED / DARK (same values as test_metadata in
+# metadata.yml). Seen: 20261217-105726 (10 + 50 per slot, VBB 0 V) and 20261217-130119
+# (10 + 100 per slot, VBB -70 V), level 0.800, integrate_s = integrate_ms = 0 (no dark padding).
+profile: dtu_sflat_v0
+extends: dtu_base
+
+match:
+  rel_path_regex: '(^|/)sflat_[^/]+/[^/]+/DTU_DT-SCI_\d+_(bias|flat)_'
+
+grouping:
+  exposure_key: [imtype, rep, ts]          # one level per run; slot excluded as in the PTC
+  test_run: {type: superflat}
+
+stable_keys:
+  exposure: "{imtype}/{rep}"

@@ -12,18 +12,24 @@ PROFILES = Path(__file__).parent.parent / "profiles"
 TS = "2026-10-07T200912.224"
 
 
-def make_dtu(root: Path, slots=range(1, 9), levels=(0.0, 0.5), skip=None):
-    root.mkdir(parents=True, exist_ok=True)
+RUN = "PTC/SCI/20261007-200849"  # DTU layout: <testtype>/<fp>/<run>/; the profile matches on it
+
+
+def make_dtu(root: Path, slots=range(1, 9), levels=(0.0, 0.5), skip=None, run=RUN) -> Path:
+    """DTU-named files in root/<run>; returns the run directory."""
+    d = root / run
+    d.mkdir(parents=True, exist_ok=True)
     for s in slots:
         for rep in range(2):
-            (root / f"DTU_DT-SCI_{s}_bias_{rep}_{TS}.fits").write_bytes(b"b%d%d" % (s, rep))
+            (d / f"DTU_DT-SCI_{s}_bias_{rep}_{TS}.fits").write_bytes(b"b%d%d" % (s, rep))
         for lv in levels:
             for rep in range(2):
                 name = f"DTU_DT-SCI_{s}_flat_{lv:.3f}_{rep}_{TS}.fits"
                 if skip and (s, name) == skip:
                     continue
-                (root / name).write_bytes(f"f{s}{lv}{rep}".encode())
-    (root / "metadata.yml").write_text("a: 1\n")
+                (d / name).write_bytes(f"f{s}{lv}{rep}".encode())
+    (d / "metadata.yml").write_text("a: 1\n")
+    return d
 
 
 def lab(profiles=True) -> LabCatalog:
@@ -50,9 +56,50 @@ def test_parse_filenames():
 
 def test_extends_merges():
     p = ProfileSet.load(PROFILES)["dtu_ptc_v0"]
-    assert "fields" in p.config  # inherited from archon_base
-    assert p.extends == "archon_base"
-    assert p.complete_by == "slot"
+    assert "fields" in p.config  # inherited from archon_base, through dtu_base
+    assert p.extends == "dtu_base"
+    assert p.complete_by == "slot"  # from dtu_base, merged with the PTC's own grouping
+    assert p.grouping["test_run"] == {"rule": "one_directory", "type": "ptc"}
+    assert len(p.patterns) == 2  # filename patterns from dtu_base
+    assert not ProfileSet.load(PROFILES)["dtu_base"].matches(f"{RUN}/DTU_DT-SCI_1_bias_0_{TS}.fits")
+
+
+def test_ptc_and_superflat_are_told_apart_by_directory(tmp_path):
+    """Same filenames in both test types: the directory decides, and never both."""
+    root = tmp_path / "repo" / "DTU_fullfp_bringup"
+    make_dtu(root, slots=[1], levels=(1.5,))
+    make_dtu(root, slots=[1], levels=(0.8,), run="sflat_SCI_FAR_RED/20261217-105726")
+    make_dtu(root, slots=[1], levels=(), run="dark/SCI/20260527-155859")  # no profile yet
+    lc = lab()
+    st = lc.scan(posix(root, pending_ok=True))
+    assert st.overlaps == []
+    got = dict(lc.catalog.db.execute(
+        "SELECT rel_path, profile FROM file_path WHERE rel_path LIKE '%_1_flat_%'"))
+    assert got == {f"{RUN}/DTU_DT-SCI_1_flat_1.500_0_{TS}.fits": "dtu_ptc_v0",
+                   f"{RUN}/DTU_DT-SCI_1_flat_1.500_1_{TS}.fits": "dtu_ptc_v0",
+                   f"sflat_SCI_FAR_RED/20261217-105726/DTU_DT-SCI_1_flat_0.800_0_{TS}.fits": "dtu_sflat_v0",
+                   f"sflat_SCI_FAR_RED/20261217-105726/DTU_DT-SCI_1_flat_0.800_1_{TS}.fits": "dtu_sflat_v0"}
+    assert lc.catalog.db.execute(
+        "SELECT COUNT(*) FROM file_path WHERE rel_path LIKE 'dark/%' AND profile IS NULL").fetchone()[0] == 3
+
+
+def test_annex_rel_paths_are_repo_relative(tmp_path):
+    """Scanning one run of an annex repo still gives paths from the repo top, so profiles that
+    match on the test-type directory work whatever root was given."""
+    repo = tmp_path / "annex"
+    (repo / ".git" / "annex" / "objects").mkdir(parents=True)
+    run = make_dtu(repo / "DTU_fullfp_bringup", slots=[1], levels=(),
+                   run="sflat_SCI_FAR_RED/20261217-105726")
+    lc = lab()
+    src = SourceConfig(id="nas", type="annex", root=run, identity={"pending_ok": False})
+    st = lc.scan(src)
+    assert st.matched == 2
+    rels = {r[0] for r in lc.catalog.db.execute("SELECT rel_path FROM file_path WHERE profile=?",
+                                                ("dtu_sflat_v0",))}
+    assert rels == {f"DTU_fullfp_bringup/sflat_SCI_FAR_RED/20261217-105726/DTU_DT-SCI_1_bias_{r}_{TS}.fits"
+                    for r in (0, 1)}
+    with lc.backend(src).open(sorted(rels)[0]) as f:  # opened through the repo top
+        assert f.read() == b"b10"
 
 
 def test_annex_key_parsing():
@@ -93,7 +140,7 @@ def test_completeness_flags_missing_file(tmp_path):
     lc = lab()
     src = posix(root, pending_ok=False)
     lc.scan(src)
-    assert lc.completeness(src) == ["dtu_ptc_v0: .: slot 5: 5 files (expected 6)"]
+    assert lc.completeness(src) == [f"dtu_ptc_v0: {RUN}: slot 5: 5 files (expected 6)"]
     # no profile, no instrument assumptions
     assert lc.catalog.completeness(src.id, ProfileSet()) == []
 
@@ -152,50 +199,51 @@ def test_annex_symlinks(tmp_path):
 
 def test_completeness_is_per_run(tmp_path):
     """A gap in one run must not be hidden by a different gap in another run."""
-    root = tmp_path / "ptc"
+    root = tmp_path / "data"
     gaps = {("runA", 1, 1), ("runB", 2, 1)}
     for run in ("runA", "runB"):
-        (root / run).mkdir(parents=True)
+        d = root / "PTC" / "SCI" / run
+        d.mkdir(parents=True)
         for s in (1, 2):
             for rep in range(2):
                 if (run, s, rep) not in gaps:
-                    (root / run / f"DTU_DT-SCI_{s}_bias_{rep}_{TS}.fits").write_bytes(
+                    (d / f"DTU_DT-SCI_{s}_bias_{rep}_{TS}.fits").write_bytes(
                         f"{run}{s}{rep}".encode())
     lc = lab()
     src = posix(root, pending_ok=True)
     lc.scan(src)
-    assert lc.completeness(src) == ["dtu_ptc_v0: runA: slot 1: 1 files (expected 2)",
-                                    "dtu_ptc_v0: runB: slot 2: 1 files (expected 2)"]
+    assert lc.completeness(src) == ["dtu_ptc_v0: PTC/SCI/runA: slot 1: 1 files (expected 2)",
+                                    "dtu_ptc_v0: PTC/SCI/runB: slot 2: 1 files (expected 2)"]
 
 
 def test_rescan_prunes_and_supersedes(tmp_path):
     root = tmp_path / "dtu"
-    make_dtu(root, slots=[1], levels=())
-    changed = root / f"DTU_DT-SCI_1_bias_0_{TS}.fits"
-    gone = root / f"DTU_DT-SCI_1_bias_1_{TS}.fits"
+    run = make_dtu(root, slots=[1], levels=())
+    changed = run / f"DTU_DT-SCI_1_bias_0_{TS}.fits"
+    gone = run / f"DTU_DT-SCI_1_bias_1_{TS}.fits"
+    changed_rel = f"{RUN}/{changed.name}"
     lc = lab()
     src = posix(root, pending_ok=False)
     lc.scan(src)
     old = lc.catalog.db.execute("SELECT content_id FROM file_path WHERE rel_path=?",
-                                (changed.name,)).fetchone()[0]
+                                (changed_rel,)).fetchone()[0]
     gone.unlink()
     changed.write_bytes(b"new bytes")
     st = lc.scan(src)
     assert st.removed == 1
     paths = {r[0] for r in lc.catalog.db.execute("SELECT rel_path FROM file_path")}
-    assert gone.name not in paths and changed.name in paths
+    assert f"{RUN}/{gone.name}" not in paths and changed_rel in paths
     # every location points at content some current path holds, at a path that exists
     assert lc.catalog.db.execute(
         "SELECT COUNT(*) FROM location l LEFT JOIN file_path p ON p.source_id=l.source_id "
         "AND p.content_id=l.content_id AND p.rel_path=l.uri WHERE p.rel_path IS NULL").fetchone()[0] == 0
     assert lc.catalog.db.execute("SELECT rel_path, content_id FROM superseded").fetchall() == [
-        (changed.name, old)]
+        (changed_rel, old)]
 
 
 def test_touched_unchanged_file_is_not_superseded(tmp_path):
     root = tmp_path / "dtu"
-    make_dtu(root, slots=[1], levels=())
-    f = root / f"DTU_DT-SCI_1_bias_0_{TS}.fits"
+    f = make_dtu(root, slots=[1], levels=()) / f"DTU_DT-SCI_1_bias_0_{TS}.fits"
     lc = lab()
     src = posix(root, pending_ok=False)
     lc.scan(src)

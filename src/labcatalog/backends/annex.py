@@ -35,12 +35,20 @@ class AnnexBackend(Backend):
 
     The target basename is the annex key, so SHA256/SHA256E keys give the content ID without
     reading content. Other key types (MD5E, ...) are hashed on demand when the content is present
-    and identity.on_other_backend == "compute"."""
+    and identity.on_other_backend == "compute".
+
+    `root` may be any directory inside the repo; only that subtree is enumerated, but rel paths
+    are always relative to the repo top (the directory holding .git). So profiles see the same
+    path, e.g. `DTU_fullfp_bringup/PTC/SCI/<run>/<file>`, whether one run or the whole repo is
+    scanned, and can match on the directories that name the test type."""
 
     type = "annex"
 
     def __init__(self, source):
         super().__init__(source)
+        self.root = Path(source.root).absolute()
+        self.top = next((d for d in (self.root, *self.root.parents) if (d / ".git").exists()),
+                        self.root)
         self._links: dict[str, str] | None = None
         self._tracked: set[str] = set()
         self._objects: dict[str, Path] | None = None
@@ -66,7 +74,7 @@ class AnnexBackend(Backend):
 
     def _rel(self, p: Path) -> str:
         """Repo-relative POSIX path of p, with WSL character mapping undone where git needs it."""
-        rel = p.relative_to(self.root).as_posix()
+        rel = p.relative_to(self.top).as_posix()
         if os.name != "nt" or not any(0xF000 < ord(c) < 0xF100 for c in rel):
             return rel
         self._git_links()
@@ -76,18 +84,21 @@ class AnnexBackend(Backend):
         return alt if alt in self._tracked else rel
 
     def _disk(self, rel: str) -> Path:
-        p = self.root / rel
+        p = self.top / rel
         if os.name == "nt" and any(c in rel for c in _NTFS_ILLEGAL[1:]):
-            p = self.root / rel.translate(_TO_DISK)
+            p = self.top / rel.translate(_TO_DISK)
         return p
 
     def _git_links(self) -> dict[str, str]:
-        """rel_path -> symlink target for every symlink in the git index under root."""
+        """rel_path (from the repo top) -> symlink target for every symlink in the git index
+        under root."""
         if self._links is not None:
             return self._links
         self._links = {}
+        sub = self.root.relative_to(self.top).as_posix()
+        spec = [] if sub == "." else ["--", sub]
         try:
-            ls = subprocess.run(["git", "-C", str(self.root), "ls-files", "-s", "-z"],
+            ls = subprocess.run(["git", "-C", str(self.top), "ls-files", "-s", "-z", *spec],
                                 capture_output=True, check=True).stdout
         except (OSError, subprocess.CalledProcessError):
             return self._links
@@ -102,7 +113,7 @@ class AnnexBackend(Backend):
             links.append((path.decode("utf-8", "surrogateescape"), meta.split()[1].decode()))
         if not links:
             return self._links
-        out = subprocess.run(["git", "-C", str(self.root), "cat-file", "--batch"],
+        out = subprocess.run(["git", "-C", str(self.top), "cat-file", "--batch"],
                              input=b"".join(b.encode() + b"\n" for _, b in links),
                              capture_output=True, check=True).stdout
         pos = 0
