@@ -633,8 +633,42 @@ first is not covered yet (dh_meta/*.yml here are procedure/component definitions
   group (procedure_uuid, power meter detector model/cal date); `tables/Radiometry/Power (W)`
   (power-meter time series). Root `system_timestamp` = the last frame's.
 - procedure_log.txt lists each step's parameters (`{'gain': 0, 'exposure_time': 10000,
-  'nframes': 10}`, exposure in us), the procedure UUID, and "turning off LED": a plugin parser
-  could give unfetched files their exposure time (not built).
+  'nframes': 10}`, exposure in us), the procedure UUID, and "turning off LED". A log-parser
+  plugin was set aside (user, 2026-12-24): the plan is to tidy the OPMD_dh database on the DAQ
+  machine and generate the real per-run YAML sidecars (the first form), then map those.
+- DAQ machine survey (pplxdaq30, read-only, 2026-12-24): the DB is
+  /localdata/magis/magis_db/db.sqlite (OPMD_dh SQLAlchemy schema; 835 procedures, 8,645 steps,
+  6,132 artifacts). Code: OPMD_dh (DB/HDF5/YAML), OPMD_acq (fills the DB, names the HDF5
+  metadata), magis_foxtrot (C++ hardware setup: LED controller, monochromator + lamp supply,
+  power meter, spectrometer, stages, chiller, Peltier, camera; no laser). Procedure status is
+  TODO everywhere (real outcome only per step), artifacts metadata empty, 152 procedures name
+  a type_name with no procedure_types.class_name; OPMD_dh's own `dhtool ingestdb` export
+  rebuilds paths from stale patterns and would write operator names/emails, so it is not used.
+  Standalone exporter (decided by the user): contrib/magis/export_run_sidecars.py (read-only
+  DB, writes `<artifact_path>/magis_run.yml` under --out; run, summary, steps, files keyed by
+  stem; derived run status; no operators; times written ISO with Z). Trial on a copy of the
+  real DB (2026-12-24, /tmp/labcatalog_export_trial on pplxdaq30): 299 sidecars for the runs
+  in magis_testdata, 3.5 MB; DB times are UTC (`YYYY-MM-DD HH:MM:SS.ffffff`, create_time =
+  run directory name; filename times, London, fall inside their step); step seq is 0-based
+  and equals the filename's first number (second = file index in the step) for all 3,768
+  files; 39 listed files missing on disk (2 runs). Not yet in magis_testdata (user decides),
+  and the magis profile does not map it yet (a file's own step plan needs a key path with the
+  file's stem, e.g. `files.{stem}.plan.exposure_time`: not supported yet). Decided by the
+  user (2026-12-24): MagisDark/MagisBias are the renamed MagisDarkTest/MagisBiasTest (OPMD_acq
+  986724d; watch for inconsistencies; parameter names differ in older runs), mapped in the
+  exporter with `matched_via_old_class_name`; sidecars live in a separate folder for now,
+  pplxdaq30:/home/weatherill/Documents/magis_sidecars/runs (299 runs; made before the UTC Z
+  change), to be integrated into the data repo later. Since then: 47 runs moved by hand
+  inside magis_testdata (e.g. `cameras/MTF/<serial>/old/testing/<run>`) exported at their
+  current path with a `moved:` block (346 in all; exporter `--locate`); 17 runs exist only as
+  annex objects with no tree path (found via HDF5 procedure_uuid; **never `git annex
+  dropunused` magis_testdata**): their links had been dropped by git-annex sync commits
+  (58f5db671 2025-02-25, 830e204aa 2025-11-23) and are restored in f2027c931 (2026-12-24,
+  synced to this checkout; being copied to the Oxford cluster). 203 MagisMTF runs (431 files;
+  MTF/230300156 2024-11-25..2025-02-27, MTF/231800583 incl. noTarget 2025-04-10..15,
+  microplastics 2025-04-11/14) are recorded in the DB but found nowhere: not on pplxdaq30, its
+  home backups or this checkout's history; search set aside (user, 2026-12-24); the live
+  /home/woodd on pplxdaq30 is unchecked (not readable from that account).
 - **Illumination (user):** sometimes an LED, sometimes a laser, and the monochromator on QE.
   Evidence (2026-12-24, all 361 procedure logs + the fetched sample, one file per test type):
   QE files record the source in headers: root `illuminator/*` (QTH_AmpPreset/AmpLimit/
