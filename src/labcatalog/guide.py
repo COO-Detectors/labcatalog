@@ -14,7 +14,9 @@ from .concepts.tables import table_name
 from .store import Catalog
 
 FIXED = {
-    "content_id": "File identity: sha256 of its bytes",
+    "content_id": ("File identity: sha256 of its bytes, or until they are read a provisional "
+                   "annex:<BACKEND>-s<size>--<hex> from a git-annex checksum key (then replaced; "
+                   "see content_alias)"),
     "variant": "Profile variant (the profile's `variants.by` value, e.g. the test type)",
     "rel_path": "A path of the file, relative to its repository / source root",
     "run_key": "Test run: the directory of the run (profile grouping)",
@@ -43,6 +45,9 @@ CORE_TABLES = {
                    "Full-text search: annotation_fts."),
     "location": "Where each content is: one row per (content, source).",
     "superseded": "Content that used to be at a path and was replaced.",
+    "content_alias": ("Provisional content IDs (annex:..., from git-annex checksum keys such as "
+                      "MD5E) that were replaced by the sha256 content_id once the bytes were "
+                      "read. Look a provisional ID up here to find the file now."),
     "attribute": ("Discovered attribute registry (proposals): per profile, HDU scope and "
                   "keyword, its type, unit guess, presence, cardinality, range and variation."),
     "concept": ("The concept vocabulary in use: name, type, unit, description, and whether it "

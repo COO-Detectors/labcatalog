@@ -41,6 +41,8 @@ from typing import Any, Protocol
 
 import yaml
 
+from .identity import PROVISIONAL, is_provisional
+
 TARGETS = ("run", "file")
 KINDS = ("note", "tag")
 _FRONT = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)(.*)\Z", re.S)
@@ -79,8 +81,9 @@ class Note:
 
 
 def target_type_of(key: str) -> str:
-    """A content ID names a file; anything else is a run key."""
-    return "file" if key.startswith("sha256:") else "run"
+    """A content ID (sha256, or a provisional annex ID) names a file; anything else is a run
+    key."""
+    return "file" if key.startswith(("sha256:", PROVISIONAL)) else "run"
 
 
 def parse_note(text: str, where: str = "note") -> Note:
@@ -137,6 +140,8 @@ class CatalogChecker:
         self.tables = {kind: dict(db.execute(
             "SELECT profile, name FROM generated_table WHERE kind=?", (kind,)))
             for kind in ("runs", "files")}
+        self.has_alias = bool(db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='content_alias'").fetchone())
 
     @classmethod
     def open(cls, path: Path | str) -> CatalogChecker:
@@ -147,6 +152,10 @@ class CatalogChecker:
 
     def profiles_with(self, target_type: str, key: str) -> list[str]:
         kind, col = ("runs", "run_key") if target_type == "run" else ("files", "content_id")
+        if kind == "files" and self.has_alias and is_provisional(key):  # hashed since?
+            r = self.db.execute("SELECT content_id FROM content_alias WHERE alias=?",
+                                (key,)).fetchone()
+            key = r[0] if r else key
         out = []
         for prof, table in sorted(self.tables[kind].items()):
             if self.db.execute(f'SELECT 1 FROM "{table}" WHERE {col}=? LIMIT 1', (key,)).fetchone():
@@ -192,6 +201,14 @@ class DatasetteChecker:
 
     def profiles_with(self, target_type: str, key: str) -> list[str]:
         kind = "runs" if target_type == "run" else "files"
+        if kind == "files" and is_provisional(key):  # a provisional ID hashed since: its sha256
+            for db in sorted({db for db, _, _ in self.tables}):
+                r = self._get(f"/{urllib.parse.quote(db)}/content_alias/{tilde_encode(key)}.json"
+                              "?_shape=objects")
+                rows = (r or {}).get("rows") or []
+                if rows:
+                    key = rows[0]["content_id"]
+                    break
         out = []
         for db, prof, t in self.tables:
             if t.get(kind) and self._get(f"/{urllib.parse.quote(db)}/"

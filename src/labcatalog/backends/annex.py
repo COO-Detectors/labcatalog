@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 from typing import BinaryIO, Iterator
 
-from ..identity import annex_key_info, hash_file, parse_annex_key
+from ..identity import annex_key_info, hash_file, parse_annex_key, provisional_id
 from .base import Backend, Entry
 
 _POINTER_MAX = 1024  # annex pointers are one short line; anything larger is content
@@ -198,6 +198,9 @@ class AnnexBackend(Backend):
             if (self.identity.get("on_other_backend") == "compute"
                     and obj is not None and obj.exists()):
                 return hash_file(obj)
+            # a checksum key names the content: a provisional ID until the bytes are hashed
+            if self.identity.get("provisional", True):
+                return provisional_id(key)
             return None
         # Non-pointer: compute when allowed, otherwise leave pending.
         if not entry.content_present or self.identity.get("pending_ok", True):

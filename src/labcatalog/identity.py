@@ -1,4 +1,10 @@
-"""Content identity: content_id = "sha256:<hex>"."""
+"""Content identity: content_id = "sha256:<hex>".
+
+A file whose bytes have not been read can still have a stable provisional identity when it is
+in git-annex under a checksum key other than SHA256 (MD5E, SHA1, ...): `annex:<BACKEND>-s<size>--
+<hex>`, normalised so the `E` (extension) variants and the extension do not matter. It stands in
+for the sha256 ID until the bytes are read, and is then kept as an alias of it. WORM and URL keys
+do not name the content and get no provisional ID."""
 from __future__ import annotations
 
 import hashlib
@@ -44,3 +50,24 @@ def annex_key_info(key: str) -> tuple[str, int | None] | None:
         return None
     size = re.search(r"-s(\d+)", m["fields"])
     return m["backend"], int(size[1]) if size else None
+
+
+PROVISIONAL = "annex:"
+# git-annex backends whose key holds a checksum of the content (the E variants add the extension)
+_CHECKSUM = re.compile(r"^(MD5|SHA1|SHA224|SHA256|SHA384|SHA512|SHA3_\d+|SKEIN\d+|BLAKE2[A-Z0-9_]*)E?$")
+_KEY_PARTS = re.compile(r"^(?P<backend>[A-Z0-9_]+)(?P<fields>(?:-[smSC]\d+)*)--(?P<hex>[0-9a-f]+)(?:\..*)?$")
+
+
+def provisional_id(key: str) -> str | None:
+    """`annex:<BACKEND>-s<size>--<hex>` for a checksum annex key, else None (WORM, URL, chunk
+    keys, malformed). SHA256 keys give the real ID instead (parse_annex_key)."""
+    m = _KEY_PARTS.match(key)
+    if not m or not _CHECKSUM.match(m["backend"]) or re.search(r"-[SC]\d+", m["fields"]):
+        return None
+    backend = m["backend"][:-1] if m["backend"].endswith("E") else m["backend"]
+    size = re.search(r"-s(\d+)", m["fields"])
+    return f"{PROVISIONAL}{backend}{'-s' + size[1] if size else ''}--{m['hex']}"
+
+
+def is_provisional(content_id: str | None) -> bool:
+    return bool(content_id) and content_id.startswith(PROVISIONAL)

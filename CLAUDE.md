@@ -50,6 +50,18 @@ plugins, never in labcatalog's core code.
 - File identity is `content_id = "sha256:<hex>"`, never a path or row id.
 - git-annex SHA256/SHA256E keys give the ID for free (parsed from the symlink, no read; works when the
   content is not fetched). Other annex key types (MD5/SHA1/URL/WORM): hash on demand.
+- Provisional IDs (built; identity.py): an unfetched annex file with another checksum key
+  (MD5E, SHA1, ...; not WORM/URL/chunk keys) gets `annex:<BACKEND>-s<size>--<hex>` (E suffix and
+  extension dropped), so it is catalogued and resolved headerless like a SHA256E file. When its
+  bytes are read (scan with compute, extract, sidecar read) `Catalog.rekey` swaps in `sha256:`
+  (file_content, file_path, location, superseded, sidecar_link, run_sidecar; merging with an
+  existing hash row; never superseded) and keeps `content_alias` (alias -> content_id);
+  resolution/condition/table rows of the old ID go stale and are cleaned by the next resolve.
+  Scan canonicalises keys through the alias, so a dropped file keeps its sha256. Notes (key
+  check, orphans, pages), ContentLocator and Tiled by_content resolve aliases. Source option
+  `identity.provisional` (default true). Known gap: a catalog hashed before this feature has no
+  aliases, so without `compute` its unfetched rows get provisional IDs (superseding the old
+  sha) until the next extract reads them again.
 - Posix: hash the bytes; `(size, mtime)` is a cache hint only. `pending_ok` lets files be indexed before
   hashing; a background hasher (not built) fills `content_id` and merges rows.
 - Tables: `file_content` (one per hash), `file_path` (source_id, rel_path), `location`. Same bytes at two
@@ -240,7 +252,7 @@ Files without extracted headers (annex content not fetched) are resolved too, fr
 and sidecars only (plugins not called): `resolution.headers` = 0, `has_headers` 0 in `<p>__files`,
 `n_with_headers` in the aggregates; their hash ends `~paths`, so extraction re-resolves them;
 missing-value counts and `check` skip them. Needs a content_id without content (SHA256E annex
-keys: yes; MD5E/posix unhashed: no, left out). Datetimes also parse compact `YYYYMMDDhhmmss`
+keys: yes; MD5E etc.: provisional `annex:` IDs; WORM/URL/posix unhashed: no, left out). Datetimes also parse compact `YYYYMMDDhhmmss`
 (filename times; opmd timestamp falls back to the filename `ts`). OPMD master: 110,487 files,
 458 runs, 409 with notes; a full resolve ~60 s, a no-op resolve 4 s; catalog 663 MB live
 (~6 KB per file).
@@ -592,8 +604,8 @@ Annex forms seen here (all handled by backends/annex.py, tested in test_extract_
 Zero-config scan of the whole repo takes ~1.5 min on Windows.
 
 ## Third fixture: MAGIS-100 science cameras (profiles/magis.yml, HDF5)
-~/dettest_data/magis_testdata: datalad/git-annex, **MD5E** keys (content_id needs the bytes, so
-unfetched files stay out of the generated tables, as for DTU), acquired with OPMD_dh (aravis) on
+~/dettest_data/magis_testdata: datalad/git-annex, **MD5E** keys (unfetched files get
+provisional `annex:` IDs: all 4,173 camera contents resolve headerless in ~2 s), acquired with OPMD_dh (aravis) on
 pplxdaq30 (Oxford). Two forms exist (user): with YAML sidecars written from the OPMD_dh database,
 and without (paths, filenames, HDF5 attributes only). **This checkout is the second form**; the
 first is not covered yet (dh_meta/*.yml here are procedure/component definitions, not per-run).
@@ -659,7 +671,8 @@ Next, in order:
    source decided 60,743 -> 15,381 (led 31k -> 77k, from run plans `led: True`); the rest need headers.
 2. Sidecars, rest: time-window joins (monochromator/photodiode logs) with per-exposure aggregates;
    stable keys.
-3. Background hasher.
+3. Background hasher (posix `pending_ok` files; also rekeys provisional IDs without a full
+   extract).
 4. Datasette 1.0 config (`-c`) when it is stable; maybe image previews (can use
    `ContentLocator`, as Tiled does). Plots and analysis stay in the
    external tool eregion.

@@ -50,6 +50,7 @@ sources:
     root: /nas/annex/dtu       # directory to enumerate
     identity:
       on_other_backend: compute   # annex: hash MD5/SHA1/WORM-keyed files (SHA256 keys are used as is)
+      provisional: true           # annex: unfetched MD5/SHA1 files get a provisional ID (default)
       pending_ok: true            # list files now, hash them during extract
     profiles: [dtu_v0]         # optional: only try these profiles on this source
 ```
@@ -67,6 +68,14 @@ Things to know about sources:
   reading the file, even when the content is not fetched. Other files are hashed: posix files
   during `extract` (with `pending_ok: true`) or during `scan` (`pending_ok: false`); annex files
   with other key types when their content is present.
+- **Provisional IDs.** An annex file whose key is another checksum (MD5E, SHA1, ...) and whose
+  content is not here gets a provisional ID from its key, `annex:MD5-s<size>--<md5>`, so it is
+  catalogued and resolved from its path and sidecars like a SHA256 file. When its bytes are
+  read (`scan` with `on_other_backend: compute`, or `extract`), the provisional ID is replaced by
+  the `sha256:` ID everywhere and kept in table `content_alias`, so notes, links and Tiled
+  `by_content` URLs that used it still work. WORM and URL keys do not name the content and get
+  no provisional ID. `provisional: false` turns this off (those files then wait, as
+  `pending_hash`, until read).
 - **Content that is not here.** Annex files whose content is not fetched are catalogued by path
   and, where the key allows, by content ID, but their headers cannot be read until you
   `git annex get` them. `extract` reports how many.
@@ -86,7 +95,10 @@ labcatalog scan --root ~/dettest_data/DTU_dettest --profiles profiles --db dtu.d
 DTU frames matched to `dtu_v0`. The 2,303 unmatched files are other instruments' FITS (old
 LFC and DEIMOS frames, analysis products), NetCDF, logs and run plans.
 `pending_hash` files have no content ID yet: their annex keys are MD5, so they are hashed once
-their content is here. `no_content` files are not fetched.)
+their content is here. `no_content` files are not fetched. That run predates provisional IDs:
+today the unfetched ones are counted as `provisional`, as in this MAGIS scan, where 4,506
+unfetched MD5E files get provisional IDs and 22 present ones wait for `extract` to hash them:
+`[magis] files=4901 matched=4176 unmatched=725 pending_hash=22 provisional=4506 no_content=4506`.)
 
 `scan` lists every file, records its path and (when available) content ID in the catalog DB, and
 matches it to a profile by its path. It never reads file contents. Most of the time you will run
@@ -247,8 +259,9 @@ checkout, content not fetched) still gets a row, from what needs no headers: its
 filename fields and its sidecars (e.g. the run's notes). Its header concepts stay empty and
 `has_headers` is 0 (`headerless=` in the report); once it is fetched and extracted, the next
 `resolve` fills the rest. So a partial checkout still lists every run. This needs the file's
-content ID without its content: git-annex SHA256/SHA256E keys give it; other key types (e.g.
-DTU's MD5E) and unhashed posix files do not, and those files stay out of the tables until read.
+content ID without its content: git-annex SHA256/SHA256E keys give it, other checksum keys
+(e.g. DTU's and MAGIS's MD5E) give a provisional one (above); WORM/URL keys and unhashed posix
+files do not, and those files stay out of the tables until read.
 
 **Which files are here.** `content_present` is 1 when the last `scan` found the file's content
 (git-annex: fetched in that checkout), 0 when the file is only listed; runs and exposures count

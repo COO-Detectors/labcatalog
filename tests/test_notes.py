@@ -112,6 +112,22 @@ def test_ingest_search_orphans_and_pages(tmp_path):
     assert "Amp 3 looks broken" in page and "on its run" in page and "Tiled" not in page
     table = get("/cat/annotation?_search=broken")
     assert "Amp 3 looks broken" in table
+    # a note written against a provisional ID (before the file was hashed) follows its alias
+    alias = "annex:MD5-s10--0123456789abcdef0123456789abcdef"
+    db.execute("INSERT INTO content_alias VALUES (?, ?, '2026-12-24')", (alias, cid))
+    db.commit()
+    write_note(notes, alias, "Noted before the fetch.", author="C")
+    st = lc.ingest_notes(notes)
+    assert st.notes == 4 and [o[2] for o in st.orphans] == ["gone/run"]
+    assert CatalogChecker(db).profiles_with("file", alias) == ["dtu_v0"]
+    get = serve(lc)
+    assert "Noted before the fetch" in get(f"/cat/dtu_v0__files/{te(cid)}")
+    assert "Noted before the fetch" in get(f"/cat/dtu_v0__runs/{te(RUN)}")
+    db.execute("DELETE FROM content_alias")
+    for p in notes.rglob("*.md"):
+        if "before the fetch" in p.read_text():
+            p.unlink()
+    lc.ingest_notes(notes)
     # an empty directory never deletes notes; removing a note file does
     empty = tmp_path / "empty"
     empty.mkdir()

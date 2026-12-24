@@ -58,6 +58,13 @@ def test_navigate_read_and_search(catalog):
     assert amp.metadata["header"]["TAPCHAN"] == 38
     same = c["by_content"][f.metadata["content_id"]]["AMPF"].read()
     assert (same == full).all()
+    alias = "annex:MD5-s10--0123456789abcdef0123456789abcdef"   # an old provisional ID
+    db = sqlite3.connect(tmp / "cat.db")
+    db.execute("INSERT INTO content_alias VALUES (?, ?, '2026-12-24')",
+               (alias, f.metadata["content_id"]))
+    db.commit()
+    db.close()
+    assert (c["by_content"][alias]["AMPF"].read() == full).all()
 
     hits = p.search(Eq("test_type", "ptc")).search(Comparison("ge", "n_files", 12))
     assert len(hits) == 1

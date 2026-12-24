@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from ..backends.base import Backend, Entry
-from ..identity import hash_stream
+from ..identity import hash_stream, is_provisional
 from ..store import Catalog, RawHeaderStore
 from .base import HeaderReader
 
@@ -114,9 +114,9 @@ class Extractor:
                 if reader is None:
                     st.unsupported += 1
                     continue
-                if cid is None:
+                if cid is None or is_provisional(cid):  # the bytes are here: the real ID
                     cid = backend.content_id(Entry(row.rel_path, row.size, row.mtime))
-                    if cid is None:
+                    if cid is None or is_provisional(cid):
                         cid = hash_stream(f)
                         f.seek(0)
                     st.hashed += 1

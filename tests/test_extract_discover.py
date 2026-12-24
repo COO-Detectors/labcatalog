@@ -230,7 +230,9 @@ def test_annex_link_text_pointers(tmp_path, present):
         "SELECT size, content_id FROM file_path WHERE rel_path=?", (rel,)).fetchone()
     assert size == len(content)  # from the key, not the 100-byte pointer
     want = "sha256:" + hashlib.sha256(content).hexdigest()
-    assert cid == (want if present else None)  # never the hash of the link text
+    md5 = hashlib.md5(content).hexdigest()
+    # never the hash of the link text; unfetched: the provisional ID from the MD5E key
+    assert cid == (want if present else f"annex:MD5-s{len(content)}--{md5}")
 
     ex = lc.extract(src)
     if present:

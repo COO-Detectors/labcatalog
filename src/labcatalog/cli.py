@@ -41,7 +41,7 @@ def cmd_scan(args) -> int:
         for src in _sources(args):
             s = lc.scan(src)
             print(f"[{src.id}] files={s.files} matched={s.matched} "
-                  f"unmatched={s.unmatched} pending_hash={s.pending_hash} "
+                  f"unmatched={s.unmatched} pending_hash={s.pending_hash} provisional={s.provisional} "
                   f"no_content={s.no_content} removed={s.removed}")
             for rel, names in s.overlaps:
                 print(f"  OVERLAP {rel}: {names}")

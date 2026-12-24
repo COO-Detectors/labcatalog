@@ -46,7 +46,7 @@ from .config import ProfileSet
 from .guide import CORE_TABLES, FIXED
 from .store import Catalog
 
-HIDDEN = ("profile_concept", "concept_qualifier", "generated_table")
+HIDDEN = ("profile_concept", "concept_qualifier", "generated_table", "content_alias")
 SORT = {"files": "timestamp", "exposures": "timestamp_min", "runs": "timestamp_min"}
 # Not faceted by default: test_run has one value per run (the runs table is the better view); an
 # exposure or run usually spans several devices, so device there is mostly empty.

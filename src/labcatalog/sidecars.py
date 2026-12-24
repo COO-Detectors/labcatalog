@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Any
 import yaml
 
 from .backends.base import Backend, Entry
-from .identity import make_id
+from .identity import is_provisional, make_id
 
 if TYPE_CHECKING:
     from .config import Profile, ProfileSet
@@ -291,8 +291,9 @@ class _Content:
             except OSError:  # FileNotFoundError: annex content not present; others: unreadable
                 return False
             row = self.row
-            self.cid = self.backend.content_id(Entry(self.path, row.size, row.mtime)) \
-                or make_id(hashlib.sha256(self.data).hexdigest())
+            cid = self.backend.content_id(Entry(self.path, row.size, row.mtime))
+            self.cid = cid if cid and not is_provisional(cid) \
+                else make_id(hashlib.sha256(self.data).hexdigest())
             if self.cid != row.content_id:
                 self.catalog.record_content(self.backend.id, self.path, self.cid,
                                             len(self.data), None)

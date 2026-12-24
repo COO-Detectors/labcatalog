@@ -21,6 +21,7 @@ sources:
     identity:
       on_other_backend: compute    # SHA256/SHA256E keys give the content ID from the key;
                                    # MD5/SHA1/URL/WORM keys: hash when the content is present
+      provisional: true            # unfetched MD5/SHA1/... files: ID `annex:<key>` until hashed
       pending_ok: true
       strategy: from_key           # (planned) always from_key for annex today
     locations:                     # (planned) where else the content is, from `git annex whereis`

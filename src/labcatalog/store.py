@@ -18,6 +18,7 @@ from importlib import resources
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .identity import is_provisional
 from .model import UNPROFILED, Card, FileRecord, Hdu, PathRow, TableData
 
 if TYPE_CHECKING:
@@ -89,7 +90,9 @@ class Catalog(_Store):
             (source_id, rel_path)).fetchone()
         if old and old[0] is not None:
             unchanged = old[1] == size and old[2] == mtime
-            if (content_id is not None and content_id != old[0]) or (content_id is None and not unchanged):
+            if is_provisional(old[0]) and content_id is not None and not is_provisional(content_id):
+                self.rekey(old[0], content_id)   # hashed now: the same bytes, not a new file
+            elif (content_id is not None and content_id != old[0]) or (content_id is None and not unchanged):
                 self._supersede(source_id, rel_path, old[0])
         self.db.execute(
             "INSERT INTO file_path(source_id, rel_path, content_id, size, mtime, profile, fields_json, "
@@ -111,11 +114,16 @@ class Catalog(_Store):
 
     def record_content(self, source_id: str, rel_path: str, content_id: str,
                        size: int | None, profile: str | None) -> None:
-        """Attach a known content_id to a path: content row, location, and the path row itself."""
+        """Attach a known content_id to a path: content row, location, and the path row itself.
+        A provisional ID the path had is replaced by a real one everywhere (rekey), not
+        superseded: the annex key and the hash name the same bytes."""
         old = self.db.execute("SELECT content_id FROM file_path WHERE source_id=? AND rel_path=?",
                               (source_id, rel_path)).fetchone()
         if old and old[0] is not None and old[0] != content_id:
-            self._supersede(source_id, rel_path, old[0])
+            if is_provisional(old[0]) and not is_provisional(content_id):
+                self.rekey(old[0], content_id)
+            else:
+                self._supersede(source_id, rel_path, old[0])
         # A touched-but-unchanged file (posix: mtime moved, same bytes) was superseded only
         # provisionally by upsert_path; the hash shows the content is still here.
         self.db.execute("DELETE FROM superseded WHERE source_id=? AND rel_path=? AND content_id=?",
@@ -135,6 +143,48 @@ class Catalog(_Store):
             "ELSE status END WHERE source_id=? AND rel_path=?",
             (content_id, source_id, rel_path),
         )
+
+    def canonical(self, content_id: str | None) -> str | None:
+        """The sha256 ID a hashed provisional ID stands for; any other ID unchanged."""
+        if not is_provisional(content_id):
+            return content_id
+        r = self.db.execute("SELECT content_id FROM content_alias WHERE alias=?",
+                            (content_id,)).fetchone()
+        return r[0] if r else content_id
+
+    def aliases(self, content_id: str) -> list[str]:
+        """Provisional IDs that were replaced by this content_id."""
+        return [r[0] for r in self.db.execute(
+            "SELECT alias FROM content_alias WHERE content_id=? ORDER BY alias", (content_id,))]
+
+    def rekey(self, provisional: str, content_id: str) -> None:
+        """Replace a provisional content ID by the real one in every catalog table that names
+        content, merging with rows the real ID already has, and record the alias. Results
+        computed for the provisional ID (resolution, conditions, generated-table rows) are left:
+        no path binds them any more, so the next resolve removes them and resolves the real ID
+        (now with headers)."""
+        db = self.db
+        db.execute("INSERT INTO content_alias(alias, content_id, hashed_at) VALUES (?,?,?) "
+                   "ON CONFLICT(alias) DO UPDATE SET content_id=excluded.content_id, "
+                   "hashed_at=excluded.hashed_at", (provisional, content_id, _now()))
+        db.execute("INSERT INTO file_content(content_id, size, profile) "
+                   "SELECT ?, size, profile FROM file_content WHERE content_id=? "
+                   "ON CONFLICT(content_id) DO NOTHING", (content_id, provisional))
+        db.execute("UPDATE file_path SET content_id=? WHERE content_id=?", (content_id, provisional))
+        db.execute("INSERT OR IGNORE INTO location(content_id, source_id, uri) "
+                   "SELECT ?, source_id, uri FROM location WHERE content_id=?",
+                   (content_id, provisional))
+        db.execute("DELETE FROM location WHERE content_id=?", (provisional,))
+        db.execute("UPDATE OR IGNORE superseded SET content_id=? WHERE content_id=?",
+                   (content_id, provisional))
+        db.execute("DELETE FROM superseded WHERE content_id=?", (provisional,))
+        db.execute("UPDATE sidecar_link SET content_id=? WHERE content_id=?",
+                   (content_id, provisional))
+        db.execute("UPDATE OR IGNORE sidecar_link SET target=? WHERE scope='file' AND target=?",
+                   (content_id, provisional))
+        db.execute("UPDATE run_sidecar SET content_id=? WHERE content_id=?",
+                   (content_id, provisional))
+        db.execute("DELETE FROM file_content WHERE content_id=?", (provisional,))
 
     def _supersede(self, source_id: str, rel_path: str, old_content_id: str) -> None:
         self.db.execute(

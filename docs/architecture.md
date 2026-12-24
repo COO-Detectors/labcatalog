@@ -51,6 +51,12 @@ A file is its content: `content_id = "sha256:<hex>"`, never a path or a row ID.
   bytes at two sources are one content with two locations, so migrating lab -> NAS re-reads
   nothing.
 - New bytes at a path give a new ID; the old one goes to `superseded`.
+- Provisional IDs (`annex:<BACKEND>-s<size>--<hex>`, identity.py) stand in for unfetched annex
+  files with non-SHA256 checksum keys. `Catalog.rekey` replaces one by its `sha256:` ID when the
+  bytes are read (content, paths, locations, superseded, sidecar links, run sidecars; merging
+  with a row that already has that hash) and records it in `content_alias`; resolve then drops
+  the old resolution as stale. Notes, Datasette pages, `ContentLocator` and Tiled `by_content`
+  look keys up through `content_alias`.
 
 ## Data model
 

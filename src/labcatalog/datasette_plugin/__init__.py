@@ -295,17 +295,23 @@ async def _notes(datasette, database: str, request, target_type: str, key: str,
     if not await db.table_exists("annotation"):
         return {"notes": [], "note_command": cmd}
     cols = "note_id, target_type, target_key, kind, tags, author, created, body"
+    # notes written against a provisional content ID that has since been hashed
+    alias = await db.table_exists("content_alias")
     if target_type == "run":
+        files = f"SELECT content_id FROM [{files_table}] WHERE run_key=?"
+        if files_table and alias:
+            files += f" UNION SELECT alias FROM content_alias WHERE content_id IN ({files})"
         sql = (f"SELECT {cols} FROM annotation WHERE (target_type='run' AND target_key=?)"
-               + (f" OR (target_type='file' AND target_key IN (SELECT content_id FROM "
-                  f"[{files_table}] WHERE run_key=?))" if files_table else "")
+               + (f" OR (target_type='file' AND target_key IN ({files}))" if files_table else "")
                + " ORDER BY created")
-        args = [key, key] if files_table else [key]
+        args = [key] + ([key, key] if files_table and alias else [key] if files_table else [])
     else:
-        sql = (f"SELECT {cols} FROM annotation WHERE (target_type='file' AND target_key=?)"
+        same = ("target_key=? OR target_key IN (SELECT alias FROM content_alias WHERE "
+                "content_id=?)") if alias else "target_key=?"
+        sql = (f"SELECT {cols} FROM annotation WHERE (target_type='file' AND ({same}))"
                + (" OR (target_type='run' AND target_key=?)" if run_key else "")
                + " ORDER BY created")
-        args = [key, run_key] if run_key else [key]
+        args = ([key, key] if alias else [key]) + ([run_key] if run_key else [])
     notes = []
     for nid, ttype, tkey, kind, tags, author, created, body in await db.execute(sql, args):
         notes.append({"id": nid, "about": "" if ttype == target_type else

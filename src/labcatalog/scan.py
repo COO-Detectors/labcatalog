@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 
 from .backends.base import Backend
 from .config import ProfileSet
+from .identity import is_provisional
 from .store import Catalog
 
 
@@ -14,6 +15,7 @@ class ScanStats:
     matched: int = 0
     unmatched: int = 0
     pending_hash: int = 0    # files with no content_id yet (matched or not)
+    provisional: int = 0     # files known by a provisional ID (annex checksum key, not hashed)
     no_content: int = 0      # listed but not readable here (dangling link, annex not fetched)
     removed: int = 0         # path rows dropped because the source no longer has them
     unparsed: list[tuple[str, str]] = field(default_factory=list)  # (rel_path, profile): matched
@@ -45,7 +47,10 @@ class Scanner:
             if prof and fields is None:  # report: the profile claims it but cannot read the path
                 st.unparsed.append((entry.rel_path, prof))
 
-            cid = backend.content_id(entry)
+            # a provisional ID already hashed elsewhere stands for its sha256 ID
+            cid = self.catalog.canonical(backend.content_id(entry))
+            if is_provisional(cid):
+                st.provisional += 1
             status = "indexed" if prof and fields else "unmatched"
             if cid is None:
                 status = "pending_hash" if status == "indexed" else status

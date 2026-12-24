@@ -390,6 +390,9 @@ class ContentIndex(_Container):
             (limit, offset))]
 
     def _get(self, key):
+        if key.startswith("annex:"):  # a provisional ID hashed since: its sha256 ID
+            a = self.tree.db.one("SELECT content_id FROM content_alias WHERE alias = ?", (key,))
+            key = a["content_id"] if a else key
         r = self.tree.db.one("SELECT profile FROM resolution WHERE content_id = ? "
                              "ORDER BY profile LIMIT 1", (key,))
         if r is None or r["profile"] not in self.tree.profiles:

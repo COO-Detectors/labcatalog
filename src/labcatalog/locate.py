@@ -44,7 +44,8 @@ class ContentLocator:
         """Every (source, path) the catalog lists for the content, configured sources first,
         in the order the backends were given."""
         rows = self.rows("SELECT source_id, rel_path FROM file_path WHERE content_id = ? "
-                         "ORDER BY source_id, rel_path", (content_id,))
+                         "OR content_id = (SELECT content_id FROM content_alias WHERE alias = ?) "
+                         "ORDER BY source_id, rel_path", (content_id, content_id))
         order = {sid: i for i, sid in enumerate(self.backends)}
         locs = [Location(r[0], r[1]) for r in rows]
         return sorted(locs, key=lambda loc: order.get(loc.source_id, len(order)))
