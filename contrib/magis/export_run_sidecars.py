@@ -41,7 +41,7 @@ microseconds, as the DAQ writes it.
 
     python export_run_sidecars.py --db db.sqlite --out /scratch/sidecars [--repo REPO]
            [--name magis_run.yml] [--json] [--force] [--dry-run] [--source-name NAME]
-           [--locate] [--operator-email]
+           [--locate] [--operator-email] [--skip-no-files]
 
 --repo REPO only exports runs whose directory exists in that checkout (it is only read), and
 counts listed files missing from their directory (files_missing_in_repo; the sidecars do not
@@ -154,7 +154,8 @@ def _pick(row: dict | None, *names: str) -> dict | None:
 def export(db_path: Path, out: Path | None, repo: Path | None = None,
            name: str = "magis_run.yml", as_json: bool = False, force: bool = False,
            dry_run: bool = False, source_name: str | None = None,
-           locate: bool = False, operator_email: bool = False) -> dict:
+           locate: bool = False, operator_email: bool = False,
+           skip_no_files: bool = False) -> dict:
     """Write the sidecars; returns counts (and the documents when dry_run)."""
     if locate and repo is None:
         raise ValueError("locate needs repo")
@@ -170,6 +171,9 @@ def export(db_path: Path, out: Path | None, repo: Path | None = None,
                                           "procedure_class": r["procclass"]}
     op_fields = ("id", "name", "institution") + (("email",) if operator_email else ())
     operators = {k: _pick(v, *op_fields) for k, v in _rows(db, "operators", "id").items()}
+    for op in operators.values():   # names taken from the Unix account can end in ",,,"
+        if isinstance(op["name"], str):
+            op["name"] = op["name"].rstrip(", ")
     locations = {k: _pick(v, "descriptive_name", "lat", "lon")
                  for k, v in _rows(db, "locations", "id").items()}
     comp_types = {k: _pick(v, "descriptive_name", "manufacturer", "manufacturer_part_number",
@@ -196,7 +200,7 @@ def export(db_path: Path, out: Path | None, repo: Path | None = None,
     exported = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     stats = Counter()
     index = index_files(repo) if locate and repo is not None else {}
-    docs = {}
+    docs, targets = {}, set()
     for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall():
         if t not in EXPORTED_TABLES and not t.startswith("sqlite_"):
             n = db.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0]
@@ -208,9 +212,18 @@ def export(db_path: Path, out: Path | None, repo: Path | None = None,
         if not rel or ".." in PurePosixPath(rel).parts or PurePosixPath(rel).is_absolute():
             stats["no_artifact_path"] += 1
             continue
+        if skip_no_files and not any(files_by_step.get(s["id"])
+                                     for s in steps_by_proc.get(p["id"], [])):
+            stats["skipped_no_files"] += 1
+            continue
         moved = None
-        if repo is not None and not (repo / rel).is_dir():
-            names = [f for s in steps_by_proc.get(p["id"], []) for f in files_by_step.get(s["id"], [])]
+        names = [f for s in steps_by_proc.get(p["id"], []) for f in files_by_step.get(s["id"], [])]
+        # With --locate, a folder holding none of the run's files is not its folder: runs that
+        # shared one folder may since have been split up.
+        elsewhere = locate and names and not any(
+            os.path.lexists(repo / rel / PurePosixPath(f).name) for f in names) and any(
+            f in index for f in names)
+        if repo is not None and (elsewhere or not (repo / rel).is_dir()):
             found = [f for f in names if f in index]
             where = {d for f in found for d in index[f]}
             if len(where) != 1:
@@ -291,6 +304,10 @@ def export(db_path: Path, out: Path | None, repo: Path | None = None,
             stats["would_write"] += 1
             continue
         target = out / rel / name
+        if target in targets:       # one sidecar per folder: never replace another run's
+            stats["shared_folder_skipped"] += 1
+            continue
+        targets.add(target)
         if target.exists() and not force:
             stats["kept_existing"] += 1
             continue
@@ -328,6 +345,8 @@ def main(argv=None) -> int:
     ap.add_argument("--locate", action="store_true",
                     help="with --repo: find moved runs by file name; write at the current path")
     ap.add_argument("--operator-email", action="store_true", help="include operator emails")
+    ap.add_argument("--skip-no-files", action="store_true",
+                    help="leave out runs for which the database lists no files")
     a = ap.parse_args(argv)
     if not a.db.is_file():
         ap.error(f"no such database: {a.db}")
@@ -337,7 +356,8 @@ def main(argv=None) -> int:
         ap.error("--locate needs --repo")
     if a.json and a.name == "magis_run.yml":
         a.name = "magis_run.json"
-    r = export(a.db, a.out, a.repo, a.name, a.json, a.force, a.dry_run, a.source_name, a.locate, a.operator_email)
+    r = export(a.db, a.out, a.repo, a.name, a.json, a.force, a.dry_run, a.source_name, a.locate, a.operator_email,
+               a.skip_no_files)
     r.pop("docs", None)
     print(" ".join(f"{k}={v}" for k, v in r.items()))
     return 0

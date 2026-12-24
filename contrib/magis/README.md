@@ -41,7 +41,13 @@ Format `magis-dh-run/2` (merged from the DAQ session's version, 2026-12-24) adds
 side), `run.device` (component record and type), `procedure_type.procedure_class`,
 `intake_catalog_path`, top-level `artifact_types`, each file's `artifact_type` (and
 `metadata` when any), `traveler_entries` when a log entry applies, and counts of rows in
-tables it does not export (`unexported_<table>`). Times are UTC in the database and written as
+tables it does not export (`unexported_<table>`). Operator names lose trailing commas (Unix
+account style `Name,,,`), and `--skip-no-files` leaves out runs whose steps list no files.
+Runs stored with the same folder never overwrite each other's sidecar: the second is skipped
+(`shared_folder_skipped`), even with `--force`; and with `--locate`, a stored folder that holds
+none of a run's files does not count as its folder, so a run whose folder was split off later
+is found by its file names.
+Times are UTC in the database and written as
 ISO 8601 with `Z` (file names, by contrast, use Europe/London local time). With `--repo` the
 report also counts listed files missing from their run directory (`files_missing_in_repo`);
 the sidecars themselves do not record presence. Moving the sidecars into the data repository

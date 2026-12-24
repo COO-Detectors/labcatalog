@@ -674,6 +674,12 @@ first is not covered yet (dh_meta/*.yml here are procedure/component definitions
   request), a fixed run.location "Oxford University OPMD Lab" (user, on the DAQ side), device
   record, artifact types. All 363 sidecars on pplxdaq30 regenerated with it (sha256
   586268de..., 2026-12-24, user-approved): times ISO with Z; files_missing_in_repo=42.
+  Then (script ceec202a...: operator names lose trailing commas, `--skip-no-files`) the 363
+  are committed in magis_testdata (257519db1) and 14 speckle runs from a second database
+  (copied from pplxdaq13) in a793d3fd1 (not synced yet). run.id is only unique per
+  database (source_db differs): key MAGIS sidecars by run.uuid. Script now 80e86f4d...
+  (one sidecar per folder: shared_folder_skipped; --locate follows runs whose stored folder
+  holds none of their files): 377 sidecars in all.
 - **Illumination (user):** sometimes an LED, sometimes a laser, and the monochromator on QE.
   Evidence (2026-12-24, all 361 procedure logs + the fetched sample, one file per test type):
   QE files record the source in headers: root `illuminator/*` (QTH_AmpPreset/AmpLimit/

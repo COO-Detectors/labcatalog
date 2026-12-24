@@ -158,3 +158,48 @@ def test_locate_finds_runs_moved_inside_the_repo(tmp_path):
     assert r["found_in_several_dirs"] == 1 and r.get("moved", 0) == 0
     with pytest.raises(SystemExit):             # --locate needs --repo
         ex.main(["--db", str(dbf), "--out", str(tmp_path / "o3"), "--locate"])
+
+
+def test_operator_name_trailing_commas_and_skip_no_files(tmp_path):
+    dbf = tmp_path / "db.sqlite"
+    make_db(dbf)
+    db = sqlite3.connect(dbf)
+    db.execute("UPDATE operators SET name = 'A Person,,,'")   # Unix account (GECOS) style
+    db.commit()
+    db.close()
+    r = ex.export(dbf, None, dry_run=True)
+    assert r["docs"][RUN]["run"]["operator"]["name"] == "A Person"
+    assert r["would_write"] == 3
+    # runs whose steps list no files (the dark and misc runs here) are left out on request
+    r = ex.export(dbf, None, dry_run=True, skip_no_files=True)
+    assert r["skipped_no_files"] == 2 and list(r["docs"]) == [RUN]
+
+
+def test_runs_sharing_a_folder(tmp_path):
+    """Two runs stored with one folder: never two sidecars at one path; with --locate a run
+    whose files are all elsewhere follows them (folders split up later)."""
+    dbf = tmp_path / "db.sqlite"
+    make_db(dbf)
+    db = sqlite3.connect(dbf)
+    db.execute("INSERT INTO procedures (id, uuid, type_name, status, artifact_path) VALUES "
+               "(5, 'u-5', 'MagisSuperflat', 'TODO', ?)", (RUN,))
+    db.execute("INSERT INTO procedure_steps VALUES (30, 0, NULL, NULL, 'COMPLETE', '{}', 5, NULL)")
+    db.execute("INSERT INTO artifacts VALUES ('MAGISSuperflat-000-0_2025-09-12_18-00-00.H5', 30, "
+               "'SuperflatImage', '{}', NULL)")
+    db.commit()
+    db.close()
+    r = ex.export(dbf, tmp_path / "out", force=True)
+    assert r["shared_folder_skipped"] == 1 and r["written"] == 3
+    doc = yaml.safe_load((tmp_path / "out" / RUN / "magis_run.yml").read_text())
+    assert doc["run"]["uuid"] == "u-1"                   # the first run keeps the folder
+    repo = tmp_path / "repo"
+    (repo / RUN).mkdir(parents=True)
+    (repo / RUN / "MAGISSuperflat-001-0_2025-09-12_17-00-31.H5").write_text("")
+    split = repo / "cameras/superflat/240402597/2025-09-12_18-00-00"
+    split.mkdir(parents=True)
+    (split / "MAGISSuperflat-000-0_2025-09-12_18-00-00.H5").write_text("")
+    r = ex.export(dbf, tmp_path / "out2", repo=repo, locate=True)
+    assert r["moved"] == 1 and r.get("shared_folder_skipped", 0) == 0
+    moved = yaml.safe_load((tmp_path / "out2" / split.relative_to(repo) / "magis_run.yml")
+                           .read_text())
+    assert moved["run"]["uuid"] == "u-5" and moved["moved"]["original_artifact_path"] == RUN
