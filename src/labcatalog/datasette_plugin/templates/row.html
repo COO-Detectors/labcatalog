@@ -10,11 +10,26 @@
 c = from_uri("{{ base }}")   # api_key=... if the server needs one
 {{ links.python }}</pre>
 {% endmacro %}
+{% macro notes_section(page, what) %}
+  <h2>Notes</h2>
+  {% for n in page.notes %}
+  <div class="lc-note"><p class="counts">{{ n.created or "" }}{% if n.author %} · {{ n.author }}{% endif %}{% if n.about %} · {{ n.about }}{% endif %}{% for t in n.tags %} <span class="lc-tag">{{ t }}</span>{% endfor %}</p>
+  {% if n.body %}<div class="lc-note-body">{{ n.body }}</div>{% endif %}</div>
+  {% else %}<p class="counts">No notes on this {{ what }}.</p>
+  {% endfor %}
+  <details><summary>Add a note</summary>
+  <p class="counts">From any machine with a clone of the notes repository (labcatalog installed):
+    the key is checked against this server, the note is committed and pushed, and it shows here
+    after the catalog's next notes ingest.</p>
+  <pre class="sidecar">{{ page.note_command }}</pre></details>
+{% endmacro %}
 {% if labcatalog_file %}
-<div class="labcatalog">{{ tiled_section(labcatalog_file.tiled, labcatalog_file.tiled_url, "file") }}</div>
+<div class="labcatalog">{{ notes_section(labcatalog_file, "file") }}
+{% if labcatalog_file.tiled %}{{ tiled_section(labcatalog_file.tiled, labcatalog_file.tiled_url, "file") }}{% endif %}</div>
 {% endif %}
 {% if labcatalog_run %}{% set run = labcatalog_run %}
 <div class="labcatalog">
+  {{ notes_section(run, "run") }}
   {% if run.overrides %}
   <h2>Set by the profile</h2>
   <p class="counts">Not recorded by the instrument (or recorded wrongly): the profile's

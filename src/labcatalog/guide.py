@@ -37,6 +37,10 @@ CORE_TABLES = {
     "file_path": ("One row per path in a source; content_id is NULL until hashed. profile = "
                   "the profile that matched, fields_json = values parsed from the path."),
     "file_content": "One row per distinct content (sha256).",
+    "annotation": ("Notes people wrote about runs and files (informational: they change no "
+                   "values). target_type run | file, target_key = run_key or content_id; "
+                   "tags a JSON list; orphan 1 = no such run or file in this catalog. "
+                   "Full-text search: annotation_fts."),
     "location": "Where each content is: one row per (content, source).",
     "superseded": "Content that used to be at a path and was replaced.",
     "attribute": ("Discovered attribute registry (proposals): per profile, HDU scope and "

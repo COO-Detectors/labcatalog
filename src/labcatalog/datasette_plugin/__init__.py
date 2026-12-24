@@ -22,6 +22,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import math
+import shlex
 import urllib.parse
 from typing import Any
 from urllib.parse import quote
@@ -204,6 +205,8 @@ def extra_template_vars(template, database, table, view_name, request, datasette
                 v = json.loads(vj) if vj is not None else None
                 overrides.append({"concept": c, "why": why,
                                   "value": "(cleared)" if v is None else str(v)})
+        notes = await _notes(datasette, database, request, "run", run_key,
+                             files_table=t["files"])
         q = f"?run_key={tilde_encode(run_key)}"
         plots = (datasette.urls.path(f"/-/dashboards/{t['dashboards']['run']}?"
                                      + urllib.parse.urlencode({"run_key": run_key}))
@@ -217,15 +220,21 @@ def extra_template_vars(template, database, table, view_name, request, datasette
             "profile": prof, "columns": cols, "exposures": exposures, "total": total,
             "exposures_link": datasette.urls.table(database, t["exposures"]) + q,
             "files_link": datasette.urls.table(database, t["files"]) + q,
-            "sidecars": sidecars,
+            "sidecars": sidecars, **notes,
         }
 
     async def file_page():
         cfg = _config(datasette, database)
         prof = _profile_of(cfg, table, "files")
         (cid,) = urlsafe_components(request.url_vars["pks"])
-        return {"tiled": tiled_links(cfg["tiled_url"], prof, content_id=cid),
-                "tiled_url": cfg["tiled_url"]}
+        db = datasette.get_database(database)
+        run = (await db.execute(f"SELECT run_key FROM [{table}] WHERE content_id=?",
+                                [cid])).first()
+        out = {"tiled": tiled_links(cfg["tiled_url"], prof, content_id=cid)
+               if cfg.get("tiled_url") else None, "tiled_url": cfg.get("tiled_url")}
+        out.update(await _notes(datasette, database, request, "file", cid,
+                                run_key=run[0] if run else None))
+        return out
 
     # Datasette awaits a returned function (not values inside a dict).
     if view_name == "table" and table:
@@ -245,11 +254,42 @@ def extra_template_vars(template, database, table, view_name, request, datasette
             async def row_vars():
                 return {"labcatalog_run": await run_page()}
             return row_vars
-        if cfg and cfg.get("tiled_url") and _profile_of(cfg, table, "files"):
+        if cfg and _profile_of(cfg, table, "files"):
             async def file_vars():
                 return {"labcatalog_file": await file_page()}
             return file_vars
     return {}
+
+
+async def _notes(datasette, database: str, request, target_type: str, key: str,
+                 files_table: str | None = None, run_key: str | None = None) -> dict[str, Any]:
+    """Notes on a run (and on its files) or on a file (and on its run), and the
+    `labcatalog note` command that adds one, with this server as the key check."""
+    db = datasette.get_database(database)
+    base = f"{request.scheme}://{request.host}{datasette.urls.path('/')}".rstrip("/")
+    cmd = (f"labcatalog note {shlex.quote(key)} \"your note\" --notes NOTES_CLONE "
+           f"--catalog-url {base} --push")
+    if not await db.table_exists("annotation"):
+        return {"notes": [], "note_command": cmd}
+    cols = "note_id, target_type, target_key, kind, tags, author, created, body"
+    if target_type == "run":
+        sql = (f"SELECT {cols} FROM annotation WHERE (target_type='run' AND target_key=?)"
+               + (f" OR (target_type='file' AND target_key IN (SELECT content_id FROM "
+                  f"[{files_table}] WHERE run_key=?))" if files_table else "")
+               + " ORDER BY created")
+        args = [key, key] if files_table else [key]
+    else:
+        sql = (f"SELECT {cols} FROM annotation WHERE (target_type='file' AND target_key=?)"
+               + (" OR (target_type='run' AND target_key=?)" if run_key else "")
+               + " ORDER BY created")
+        args = [key, run_key] if run_key else [key]
+    notes = []
+    for nid, ttype, tkey, kind, tags, author, created, body in await db.execute(sql, args):
+        notes.append({"id": nid, "about": "" if ttype == target_type else
+                      ("on file " + tkey[:20] + "…" if ttype == "file" else "on its run"),
+                      "kind": kind, "tags": json.loads(tags) if tags else [],
+                      "author": author, "created": created, "body": body})
+    return {"notes": notes, "note_command": cmd}
 
 
 def _dashboards_installed() -> bool:

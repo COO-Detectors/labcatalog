@@ -13,6 +13,7 @@ from .discover import Discoverer, Registry
 from .extract import Extractor, ExtractStats
 from .extract.extractor import Progress
 from .guide import CatalogGuide
+from .notes import IngestStats, NoteIngest
 from .package import Packager, PackageResult
 from .plugins import PluginRegistry
 from .scan import Scanner, ScanStats
@@ -85,6 +86,15 @@ class LabCatalog:
         """Fill concepts from raw headers, tables and path fields (profile `concepts:`)."""
         st = Resolver(self.catalog, self.raw, self.profiles, self.plugins,
                       self.vocabulary).run(profile, source_id, force)
+        if self.catalog.db.execute("SELECT 1 FROM annotation LIMIT 1").fetchone():
+            NoteIngest(self.catalog.db).mark_orphans()     # runs and files come and go
+        CatalogGuide(self.catalog).write()
+        self.catalog.commit()
+        return st
+
+    def ingest_notes(self, notes: Path | str) -> IngestStats:
+        """Read the notes repository clone into the catalog (table annotation, replaced)."""
+        st = NoteIngest(self.catalog.db).ingest(notes)
         CatalogGuide(self.catalog).write()
         self.catalog.commit()
         return st

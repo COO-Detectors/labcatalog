@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any
 
 from .browse import DatasetteMetadata
 from .guide import CatalogGuide
+from .notes import rebuild_search
 
 if TYPE_CHECKING:
     from .app import LabCatalog
@@ -155,7 +156,11 @@ class Packager:
         objs = db.execute("SELECT type, name, tbl_name, sql FROM main.sqlite_master "
                           "WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'").fetchall()
         left_out = [n for n in drops if any(o[1] == n for o in objs)]
-        kept = [o for o in objs if o[1] not in drops and o[2] not in drops]
+        # full-text indexes (virtual tables and their shadow tables) are rebuilt in the copy
+        virtual = [o[1] for o in objs if o[3].lstrip().upper().startswith("CREATE VIRTUAL")]
+        skip = set(drops) | set(virtual)
+        kept = [o for o in objs if o[1] not in skip and o[2] not in skip
+                and not any(o[1].startswith(v + "_") for v in virtual)]
         db.execute("ATTACH DATABASE ? AS pkg", (str(dest),))
         try:
             db.execute("BEGIN")
@@ -199,6 +204,8 @@ class Packager:
         c = sqlite3.connect(path)
         try:
             view = SimpleNamespace(db=c)          # the generators only need .db
+            if c.execute("SELECT 1 FROM sqlite_master WHERE name='annotation'").fetchone():
+                rebuild_search(c)
             CatalogGuide(view).write()
             c.commit()
             DatasetteMetadata(view, self.lc.profiles, digits,

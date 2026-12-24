@@ -93,6 +93,9 @@ class DatasetteMetadata:
                 tables[name] = {"description": desc}
         if "catalog_guide" in tables:
             tables["catalog_guide"]["facets"] = ["table_name", "kind"]
+        if "annotation" in tables:
+            tables["annotation"].update(facets=["kind", "target_type", {"array": "tags"},
+                                                "orphan", "author"], sort_desc="created")
         for name in HIDDEN:
             if name in existing:
                 tables[name] = {"hidden": True}

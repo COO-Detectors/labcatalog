@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -194,6 +195,50 @@ def cmd_tiled(args) -> int:
     return 0
 
 
+def cmd_note(args) -> int:
+    from .notes import CatalogChecker, DatasetteChecker, NoteError, write_note
+    text = sys.stdin.read() if args.text == "-" else args.text
+    notes = args.notes or os.environ.get("LABCATALOG_NOTES")
+    if not notes:
+        sys.exit("labcatalog: give --notes DIR (a clone of the notes repository) or set "
+                 "LABCATALOG_NOTES")
+    try:
+        if args.catalog_url:
+            checker = DatasetteChecker(args.catalog_url, os.environ.get("LABCATALOG_TOKEN"))
+        elif args.db:
+            checker = CatalogChecker.open(args.db)
+        else:
+            checker = None
+        path = write_note(notes, args.key, text, tags=args.tag, kind=args.kind,
+                          profile=args.profile, author=args.author, checker=checker,
+                          push=args.push)
+    except NoteError as e:
+        print(f"labcatalog: {e}", file=sys.stderr)
+        return 2
+    print(f"wrote {path}" + ("; committed and pushed" if args.push else
+                             "; commit and push it (or use --push) to submit it"))
+    return 0
+
+
+def cmd_notes(args) -> int:
+    from .notes import NoteError
+    with _open(args) as lc:
+        try:
+            st = lc.ingest_notes(args.notes)
+        except NoteError as e:
+            print(f"labcatalog: {e}", file=sys.stderr)
+            return 2
+    if st.kept:
+        print(f"no notes found in {args.notes}: kept the catalog's notes as they were")
+        return 1
+    print(f"notes={st.notes} orphans={len(st.orphans)} invalid={len(st.invalid)}")
+    for nid, ttype, key in st.orphans:
+        print(f"  ORPHAN {nid}: no {ttype} {key} in this catalog")
+    for path, err in st.invalid:
+        print(f"  INVALID {err}")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="labcatalog")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -279,6 +324,30 @@ def main(argv=None) -> int:
     tl.add_argument("--public", action="store_true", help="allow anonymous read access")
     tl.add_argument("--api-key", help="API key clients must send (default: generated)")
     tl.set_defaults(func=cmd_tiled)
+
+    nt = sub.add_parser("note", help="write a note about a run or file into the notes repository")
+    nt.add_argument("key", help="run key (as in the runs table, whole) or a file's content_id")
+    nt.add_argument("text", help="the note (markdown); '-' reads it from stdin")
+    nt.add_argument("--notes", type=Path,
+                    help="clone of the notes repository (default: $LABCATALOG_NOTES)")
+    chk = nt.add_mutually_exclusive_group(required=True)
+    chk.add_argument("--catalog-url", help="check the key on this served catalog (Datasette "
+                     "URL; token in $LABCATALOG_TOKEN if it needs a login)")
+    chk.add_argument("--db", type=Path, help="check the key in this catalog or package file")
+    chk.add_argument("--no-check", action="store_true", help="write without checking the key")
+    nt.add_argument("--tag", action="append", default=[], help="a tag (repeatable)")
+    nt.add_argument("--kind", choices=("note", "tag"), default="note",
+                    help="tag: tags only, the text may be empty")
+    nt.add_argument("--profile", help="the profile the key belongs to (default: found by the check)")
+    nt.add_argument("--author", help="default: git config user.name of the notes repository")
+    nt.add_argument("--push", action="store_true", help="git commit and push the note")
+    nt.set_defaults(func=cmd_note)
+
+    ns = sub.add_parser("notes", help="ingest the notes repository into the catalog")
+    ns.add_argument("--db", required=True, type=Path, help="catalog DB")
+    ns.add_argument("--notes", required=True, type=Path, help="clone of the notes repository")
+    ns.add_argument("--profiles", type=Path, help=argparse.SUPPRESS)
+    ns.set_defaults(func=cmd_notes)
 
     args = ap.parse_args(argv)
     return args.func(args)

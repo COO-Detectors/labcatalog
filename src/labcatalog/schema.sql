@@ -23,6 +23,22 @@ CREATE TABLE IF NOT EXISTS file_path (
 CREATE INDEX IF NOT EXISTS idx_file_path_content ON file_path(content_id);
 CREATE INDEX IF NOT EXISTS idx_file_path_status  ON file_path(status);
 
+-- Notes people wrote (notes.py): ingested from the notes repository, replaced on each ingest.
+-- Informational only. Full-text index annotation_fts is created by the ingest (FTS5).
+CREATE TABLE IF NOT EXISTS annotation (
+    note_id     TEXT PRIMARY KEY,   -- path of the note in the notes repository
+    target_type TEXT NOT NULL,      -- run | file
+    target_key  TEXT NOT NULL,      -- run key, or content_id
+    profile     TEXT,
+    kind        TEXT NOT NULL,      -- note | tag
+    tags        TEXT,               -- JSON list
+    author      TEXT,
+    created     TEXT,
+    body        TEXT,
+    orphan      INTEGER NOT NULL DEFAULT 0   -- 1: the catalog has no such run / file
+);
+CREATE INDEX IF NOT EXISTS idx_annotation_target ON annotation(target_type, target_key);
+
 CREATE TABLE IF NOT EXISTS location (
     content_id  TEXT NOT NULL,
     source_id   TEXT NOT NULL,

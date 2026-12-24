@@ -79,10 +79,22 @@ time series get per-exposure aggregates. Calibrations are versioned with validit
 - **Tiled** (Bluesky) for pixel/table access by remote scripts: Datasette for browse, Tiled for data.
   Spike built (`labcatalog tiled`, below): per-amplifier reads by content_id, scale checked at 2M
   synthetic files.
-- **Annotations:** informational only (do not affect analysis). Markdown files with YAML front matter in
-  git, ingested as sidecars into a separate annotations DB with FTS5. Keyed by stable keys
-  (`target_type`, `target_key`), never row ids; orphan report after each ingest; `kind` column
-  (note/tag, later flag).
+- **Annotations (notes, built: notes.py):** informational only (do not affect analysis). One
+  markdown file per note with YAML front matter (target_type run|file, target_key = run key or
+  content_id, profile, kind note|tag, tags, author, created) in a separate small git repo (the
+  notes repo; no assumption about the git server: plain git, any hosting). Written with
+  `labcatalog note KEY TEXT --notes CLONE (--catalog-url URL | --db FILE | --no-check)
+  [--push]` on any machine: the key check uses Datasette's own JSON API (labcatalog block of
+  /-/metadata.json for table names, row URL 404 = unknown; no SQL needed; LABCATALOG_TOKEN as
+  Bearer for a server behind a login) or a catalog/package file. Unique file names
+  (`<year>/<time>-<words>-<rand>.md`) avoid merge conflicts. Ingest (`labcatalog notes --db X
+  --notes CLONE`, after a git pull, e.g. cron) replaces table `annotation` in the catalog DB
+  (decided: not a separate DB, so one file serves and packages; notes are small) + FTS5
+  `annotation_fts` (external content, Datasette search box), orphan flag (refreshed every
+  resolve), invalid files reported; an empty directory never deletes notes. Run and file pages
+  show notes and the copyable `labcatalog note` command; packages rebuild the FTS index (slim
+  snapshot skips virtual tables). A web form writing notes was considered and set aside (needs a
+  login and a writable DB on the server; Datasette stays read-only).
 
 ## First fixture: DTU PTC
 8 CCDs, one flat directory, 1,640 FITS + `metadata.yml` + `procedure_log.txt`.
@@ -586,7 +598,7 @@ Next, in order:
 2. Sidecars, rest: time-window joins (monochromator/photodiode logs) with per-exposure aggregates;
    stable keys.
 3. Background hasher.
-4. Annotations ingest; Datasette 1.0 config (`-c`) when it is stable; maybe file downloads and
+4. Datasette 1.0 config (`-c`) when it is stable; maybe file downloads and
    image previews (can use `ContentLocator`, as Tiled does). Plots and analysis stay in the
    external tool eregion.
 5. Tiled, after the spike: table HDUs (ARCHON_BIASES, SS_OXSPEC) as Tiled tables, keyset paging

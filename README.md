@@ -97,11 +97,11 @@ external analysis tool eregion.
 Built: posix and git-annex sources, content identity, header/table/sidecar extraction, discovery,
 the concept layer with generated tables and indexes, Datasette metadata and display plugin
 (with chart dashboards and which files are present in an annex checkout),
-packages for serving elsewhere, and (as a spike) Tiled access to pixel data by content ID.
+packages for serving elsewhere, notes on runs and files (in a git repository of their own), and (as a spike) Tiled access to pixel data by content ID.
 Profiles for two instruments (DTU, Oxford OPMD).
 
 Not built yet: time-window sidecar joins (monochromator and
-photodiode logs), a background hasher, annotations, file downloads and previews, Tiled table
+photodiode logs), a background hasher, file downloads and previews, Tiled table
 data. Some settings in [`sources.example.yml`](sources.example.yml) are placeholders for
 these and marked as such.
 

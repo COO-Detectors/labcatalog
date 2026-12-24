@@ -520,6 +520,66 @@ user-made key works, a wrong password is refused. Things to settle before going 
 This is a spike: it answers whether Tiled fits (it does: per-amplifier reads by content_id,
 catalog structure as the tree, millions of files, Tiled's logins), not yet a finished service.
 
+## Notes on runs and files
+
+What people find out about the data ("strong light leaks in this dark PTC", "amp 3 is broken",
+"this superflat was really a projected USAF target") goes into **notes**: informational only,
+they never change a value. Each note is a small markdown file in a git repository of its own,
+the *notes repository*: any git hosting works (a bare repository on the NAS over SSH is enough),
+and the history, authors and review are git's.
+
+```markdown
+---
+target_type: run              # run | file
+target_key: Oxford/CCD/E2V-CCD250-034/flat/1/20211127-164640   # run key, or a content_id
+profile: opmd_teststand
+kind: note                    # note | tag (tags only)
+tags: [light-leak]
+author: A. Person
+created: '2026-12-24T15:04:15Z'
+---
+Dark PTC by intent (all sources off), but light leaks are strong enough that the frames look lit.
+```
+
+**Writing one**, on any machine with a clone of the notes repository and labcatalog installed:
+
+```bash
+labcatalog note Oxford/CCD/E2V-CCD250-034/flat/1/20211127-164640 "Strong light leaks; frames look lit." --tag light-leak --notes ~/labnotes --catalog-url https://catalog.example.org --push
+```
+
+It checks the key first, so a typo does not make a note about nothing. Give one of:
+
+- `--catalog-url URL`: a served catalog, through Datasette's own JSON API (the metadata names
+  each profile's tables; a row URL answers 404 for an unknown key). Read-only, works with SQL
+  turned off. Behind a login, put a token in `LABCATALOG_TOKEN` (sent as `Authorization: Bearer`);
+- `--db FILE`: a catalog or package file on this machine;
+- `--no-check`: write anyway (the orphan report will catch a wrong key).
+
+The note goes to `<year>/<time>-<first words>-<random>.md`, so two people writing at once never
+touch the same file. `--push` commits, pulls (rebase) and pushes it; without it, commit and push
+yourself. `--notes` defaults to `$LABCATALOG_NOTES`; the author to the repository's
+`git config user.name`. A content ID (`sha256:...`) as the key makes a note about a file.
+
+Every run and file page in Datasette shows its notes (a run's page also those on its files) and,
+under "Add a note", this command with the key and the server's URL filled in.
+
+**Ingesting**, on the machine that builds the catalog (by hand or from cron):
+
+```bash
+git -C ~/labnotes pull -q && labcatalog notes --db opmd.db --notes ~/labnotes
+```
+
+```
+notes=3 orphans=0 invalid=0
+```
+
+It replaces the catalog's notes with the repository's (table `annotation`, searchable: the
+`annotation` table page has a search box, and `annotation_fts` takes SQL `MATCH`). It reports
+`ORPHAN` notes whose run or file the catalog does not have (flagged `orphan` = 1, refreshed at
+every `resolve`) and `INVALID` files it cannot read. A directory with no notes at all leaves the
+catalog's notes alone (a wrong path never wipes them). Notes appear at the next ingest, not at
+once. Packages carry them, search included.
+
 ## Keeping a catalog up to date
 
 Run the same commands again: each step only does what changed.
@@ -537,6 +597,8 @@ Run the same commands again: each step only does what changed.
 | `sidecars:` `drop:` changed | `extract`, `resolve` | sidecars re-parsed, files that read them re-resolved |
 | `browse:` changed | `resolve` (indexes, run pages), `datasette` (facets, sort) | |
 | the same data at a second source (lab -> NAS) | `scan` the new source | the same content IDs: new locations, nothing re-read |
+| notes were pushed | `git pull` the notes clone, `notes` | the catalog's notes replaced, orphans reported |
+| files were fetched or dropped (annex) | `scan`, `resolve` | presence columns updated, nothing re-resolved |
 
 ## The databases
 
@@ -599,6 +661,8 @@ everything is zero-config).
 | `labcatalog check` | `--db` | `--profile P`, `--concepts FILE`, `--out FILE` |
 | `labcatalog datasette` | `--db` | `--out FILE`, `--name NAME` (database name in Datasette; default the DB file's stem), `--title TEXT`, `--digits N`, `--tiled-url URL` (link pages to a Tiled server) |
 | `labcatalog package` | `--db`, `--out DIR` | `--raw-db FILE` (include it), `--name NAME`, `--title TEXT`, `--digits N`, `--archive`, `--force`, `--full` (keep the long tables and their views), `--no-presence` (leave out content presence), `--tiled-url URL` |
+| `labcatalog note` | key, text (`-` = stdin), one of `--catalog-url URL` / `--db FILE` / `--no-check` | `--notes DIR` (default `$LABCATALOG_NOTES`), `--tag T` (repeatable), `--kind note\|tag`, `--profile P`, `--author A`, `--push` |
+| `labcatalog notes` | `--db`, `--notes DIR` | |
 | `labcatalog tiled` | `--db` | `--raw-db FILE` (HDU names and shapes), `--sources FILE` / `--root DIR` (content readable here), `--host`, `--port`, `--public`, `--api-key KEY` |
 
 `labcatalog <command> --help` prints the same.
