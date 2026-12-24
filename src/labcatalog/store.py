@@ -63,7 +63,8 @@ class Catalog(_Store):
     # Columns added after a table shipped: (table, column, type). CREATE IF NOT EXISTS leaves
     # an older DB's table as it was, so these are added on open.
     ADDED_COLUMNS = [("resolution", "rel_path", "TEXT"), ("resolution", "run_key", "TEXT"),
-                     ("resolution", "exposure_key", "TEXT"), ("resolution", "headers", "INTEGER")]
+                     ("resolution", "exposure_key", "TEXT"), ("resolution", "headers", "INTEGER"),
+                     ("resolution", "present", "INTEGER"), ("file_path", "present", "INTEGER")]
 
     def __init__(self, path: str | Path):
         super().__init__(path)
@@ -82,7 +83,7 @@ class Catalog(_Store):
 
     def upsert_path(self, source_id: str, rel_path: str, content_id: str | None,
                     size: int | None, mtime: float | None, profile: str | None,
-                    fields: dict | None, status: str) -> None:
+                    fields: dict | None, status: str, present: bool | None = None) -> None:
         old = self.db.execute(
             "SELECT content_id, size, mtime FROM file_path WHERE source_id=? AND rel_path=?",
             (source_id, rel_path)).fetchone()
@@ -91,8 +92,8 @@ class Catalog(_Store):
             if (content_id is not None and content_id != old[0]) or (content_id is None and not unchanged):
                 self._supersede(source_id, rel_path, old[0])
         self.db.execute(
-            "INSERT INTO file_path(source_id, rel_path, content_id, size, mtime, profile, fields_json, status) "
-            "VALUES (?,?,?,?,?,?,?,?) "
+            "INSERT INTO file_path(source_id, rel_path, content_id, size, mtime, profile, fields_json, "
+            "status, present) VALUES (?,?,?,?,?,?,?,?,?) "
             # Keep a hash filled in later (extract/hasher) while (size, mtime) is unchanged.
             "ON CONFLICT(source_id, rel_path) DO UPDATE SET "
             "content_id=CASE WHEN excluded.content_id IS NOT NULL THEN excluded.content_id "
@@ -102,9 +103,10 @@ class Catalog(_Store):
             "  AND file_path.size IS excluded.size AND file_path.mtime IS excluded.mtime "
             "  THEN 'indexed' ELSE excluded.status END, "
             "size=excluded.size, mtime=excluded.mtime, profile=excluded.profile, "
-            "fields_json=excluded.fields_json",
+            "fields_json=excluded.fields_json, present=excluded.present",
             (source_id, rel_path, content_id, size, mtime, profile,
-             json.dumps(fields) if fields else None, status),
+             json.dumps(fields) if fields else None, status,
+             None if present is None else int(bool(present))),
         )
 
     def record_content(self, source_id: str, rel_path: str, content_id: str,
@@ -215,6 +217,22 @@ class Catalog(_Store):
         return {(cid, prof): (h, (rel, run, exp)) for cid, prof, h, rel, run, exp in self.db.execute(
             "SELECT content_id, profile, mapping_hash, rel_path, run_key, exposure_key "
             "FROM resolution")}
+
+    def presence(self) -> dict[str, int]:
+        """content_id -> 1 if some source's path had the content at its last scan, else 0
+        (contents no scan recorded presence for are left out)."""
+        return dict(self.db.execute("SELECT content_id, MAX(present) FROM file_path "
+                                    "WHERE content_id IS NOT NULL AND present IS NOT NULL "
+                                    "GROUP BY content_id"))
+
+    def resolved_presence(self) -> dict[tuple[str, str], int | None]:
+        """(content_id, profile) -> the presence the generated tables last saw."""
+        return {(c, p): v for c, p, v in self.db.execute(
+            "SELECT content_id, profile, present FROM resolution")}
+
+    def set_presence(self, rows: Iterable[tuple[int | None, str, str]]) -> None:
+        """rows: (present, content_id, profile)."""
+        self.db.executemany("UPDATE resolution SET present=? WHERE content_id=? AND profile=?", rows)
 
     def profiled_contents(self) -> set[tuple[str, str]]:
         """(content_id, profile) that some path in some source binds together now."""

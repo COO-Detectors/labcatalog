@@ -53,7 +53,8 @@ pip install -e '.[fits,serve]'
 ```
 
 The extras: `fits` (astropy, needed to read FITS), `serve` (Datasette and labcatalog's display
-plugin), `dev` (pytest). With [uv](https://docs.astral.sh/uv/): `uv sync --extra fits --extra serve`.
+plugin), `charts` (chart plugins for Datasette, Python 3.11+), `tiled` (the Tiled server, Python
+3.11+), `dev` (pytest). With [uv](https://docs.astral.sh/uv/): `uv sync --extra fits --extra serve`.
 
 ## Quick start
 
@@ -94,12 +95,14 @@ external analysis tool eregion.
 ## Status
 
 Built: posix and git-annex sources, content identity, header/table/sidecar extraction, discovery,
-the concept layer with generated tables and indexes, Datasette metadata and display plugin,
-packages for serving elsewhere. Profiles for two instruments (DTU, Oxford OPMD).
+the concept layer with generated tables and indexes, Datasette metadata and display plugin
+(with chart dashboards and which files are present in an annex checkout),
+packages for serving elsewhere, and (as a spike) Tiled access to pixel data by content ID.
+Profiles for two instruments (DTU, Oxford OPMD).
 
 Not built yet: time-window sidecar joins (monochromator and
-photodiode logs), a background hasher, annotations, file downloads and previews, Tiled access to
-pixel data. Some settings in [`sources.example.yml`](sources.example.yml) are placeholders for
+photodiode logs), a background hasher, annotations, file downloads and previews, Tiled table
+data. Some settings in [`sources.example.yml`](sources.example.yml) are placeholders for
 these and marked as such.
 
 ## Development

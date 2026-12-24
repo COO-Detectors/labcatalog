@@ -54,6 +54,7 @@ class ResolveStats:
     headerless: int = 0                                  # files resolved without headers
     regrouped: int = 0                                   # files whose run/exposure key changed
     removed: int = 0                                     # stale resolutions deleted
+    presence_changed: int = 0                            # files fetched or dropped since
     warnings: list[str] = field(default_factory=list)
     tables: TableStats = field(default_factory=TableStats)
 
@@ -61,7 +62,8 @@ class ResolveStats:
         return {"files": self.files, "resolved": self.resolved,
                 "skipped_done": self.skipped_done, "headerless": self.headerless,
                 "regrouped": self.regrouped,
-                "removed": self.removed, "values": self.values}
+                "removed": self.removed, "presence_changed": self.presence_changed,
+                "values": self.values}
 
 
 @dataclass
@@ -338,6 +340,25 @@ class Resolver:
             self.catalog.store_run_conditions(run_rows)
             self.catalog.add_qualifiers(quals)
             self.catalog.commit()
+        # presence (annex get/drop + rescan) changes no values, only the generated tables; after
+        # storing, so new resolution rows (present NULL) get theirs too
+        now_present, was_present = self.catalog.presence(), self.catalog.resolved_presence()
+        changed = []
+        for (cid, p), was in was_present.items():
+            if p not in self.profiles or (profile and p != profile):
+                continue
+            now = now_present.get(cid)
+            if now != was:
+                changed.append((now, cid, p))
+        if changed:
+            self.catalog.set_presence(changed)
+            for now, cid, p in changed:
+                scope.add(p)
+                touched[p].add(cid)
+                run = prev.get((cid, p), (None, (None, None, None)))[1][1]
+                if run is not None:
+                    runs[p].add(run)
+            st.presence_changed = len(changed)
         self.catalog.prune_run_conditions()   # runs (or run variants) no file resolves into
         self._store_vocabulary()
         self.catalog.build_concept_view()

@@ -38,3 +38,7 @@ class PosixBackend(Backend):
 
     def open(self, rel_path: str) -> BinaryIO:
         return open(self.root / rel_path, "rb")
+
+    def local_path(self, rel_path: str):
+        p = Path(self.root) / rel_path
+        return p if p.is_file() else None

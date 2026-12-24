@@ -43,6 +43,13 @@ class LabCatalog:
     def backend(self, source: SourceConfig) -> Backend:
         return self.plugins.backend(source)
 
+    def locator(self, sources: list[SourceConfig]):
+        """content_id -> readable file over these sources (tried in this order)."""
+        from .locate import ContentLocator
+        db = self.catalog.db
+        return ContentLocator(lambda sql, args: db.execute(sql, args).fetchall(),
+                              [self.backend(s) for s in sources])
+
     # -- pipeline ---------------------------------------------------------------------------
 
     def scan(self, source: SourceConfig) -> ScanStats:
@@ -88,24 +95,26 @@ class LabCatalog:
         return MappingCheck(self.catalog, self.profiles, self.vocabulary).run(profile)
 
     def datasette_metadata(self, out: Path | str, db_name: str | None = None,
-                           title: str = "labcatalog", float_digits: int = 6) -> Path:
+                           title: str = "labcatalog", float_digits: int = 6,
+                           tiled_url: str | None = None) -> Path:
         """Write Datasette metadata (descriptions, units, facets, sort) for this catalog DB.
         db_name: the database name Datasette serves it under (default: the DB file's stem)."""
         if db_name is None:
             db_name = Path(self.catalog.path).stem
         CatalogGuide(self.catalog).write()
         self.catalog.commit()
-        return DatasetteMetadata(self.catalog, self.profiles, float_digits).write(
+        return DatasetteMetadata(self.catalog, self.profiles, float_digits, tiled_url).write(
             out, db_name, title)
 
     def package(self, out_dir: Path | str, name: str | None = None, *, include_raw: bool = False,
                 title: str = "labcatalog", float_digits: int = 6, archive: bool = False,
-                force: bool = False, full: bool = False) -> PackageResult:
+                force: bool = False, full: bool = False,
+                tiled_url: str | None = None, presence: bool = True) -> PackageResult:
         """Write a self-contained, read-only copy of this catalog to serve elsewhere (a
         Datasette configuration directory: `datasette DIR`). See package.py."""
         return Packager(self).write(out_dir, name, include_raw=include_raw, title=title,
                                     float_digits=float_digits, archive=archive, force=force,
-                                    full=full)
+                                    full=full, tiled_url=tiled_url, presence=presence)
 
     def write_discovery(self, reg: Registry, out_dir: Path | str) -> tuple[Path, Path]:
         """Write <profile>[.<variant>].registry.yml and .draft.yml; returns both paths."""

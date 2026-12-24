@@ -145,7 +145,8 @@ def cmd_resolve(args) -> int:
 
 def cmd_datasette(args) -> int:
     with _open(args) as lc:
-        out = lc.datasette_metadata(args.out, args.name, args.title, args.digits)
+        out = lc.datasette_metadata(args.out, args.name, args.title, args.digits,
+                                    args.tiled_url)
     name = args.name or args.db.stem
     print(f"wrote {out}; serve with: datasette {args.db} -m {out}"
           + (f"  (database name {name})" if args.name else ""))
@@ -157,7 +158,8 @@ def cmd_package(args) -> int:
         try:
             res = lc.package(args.out, args.name, include_raw=args.raw_db is not None,
                              title=args.title, float_digits=args.digits, archive=args.archive,
-                             force=args.force, full=args.full)
+                             force=args.force, full=args.full, tiled_url=args.tiled_url,
+                             presence=not args.no_presence)
         except ValueError as e:
             print(f"labcatalog: {e}", file=sys.stderr)
             return 2
@@ -169,9 +171,26 @@ def cmd_package(args) -> int:
               f"{rows.get('files')} files")
     if res.manifest.get("slim"):
         print(f"  slim: left out {', '.join(res.manifest['slim']['left_out'])} (--full keeps them)")
+    if not res.manifest.get("presence", True):
+        print("  presence columns left out (--no-presence)")
     print(f"wrote {res.out_dir}; serve with: datasette {res.out_dir}")
     if res.archive:
         print(f"wrote {res.archive} ({res.archive.stat().st_size / 1e6:.1f} MB)")
+    return 0
+
+
+def cmd_tiled(args) -> int:
+    try:
+        from .tiled_tree import serve
+    except ImportError as e:
+        sys.exit(f"labcatalog: the tiled command needs the `tiled` extra ({e})")
+    srcs = _sources(args) if (args.sources or args.root) else []
+    with _open(args) as lc:
+        backends = [lc.backend(s) for s in srcs]
+    if not srcs:
+        print("no --sources/--root: serving metadata and array structure only (no pixels)")
+    serve(args.db, args.raw_db, backends, host=args.host, port=args.port,
+          public=args.public, api_key=args.api_key)
     return 0
 
 
@@ -221,6 +240,8 @@ def main(argv=None) -> int:
     ds.add_argument("--out", type=Path, default=Path("metadata.yml"), help="output file")
     ds.add_argument("--name", help="database name in Datasette (default: the DB file's stem)")
     ds.add_argument("--title", default="labcatalog", help="site title")
+    ds.add_argument("--tiled-url", help="base URL of a `labcatalog tiled` server: file and run "
+                    "pages link to it (no links without this)")
     ds.add_argument("--digits", type=int, default=6,
                     help="significant digits shown for numbers (stored values are exact)")
     ds.set_defaults(func=cmd_datasette)
@@ -235,10 +256,29 @@ def main(argv=None) -> int:
     pk.add_argument("--digits", type=int, default=6,
                     help="significant digits shown for numbers (stored values are exact)")
     pk.add_argument("--archive", action="store_true", help="also write <out>.tar.gz")
+    pk.add_argument("--tiled-url", help="base URL of a `labcatalog tiled` server: file and run "
+                    "pages link to it (no links without this)")
     pk.add_argument("--force", action="store_true", help="write into a non-empty directory")
     pk.add_argument("--full", action="store_true",
                     help="keep the long condition table and file_concepts view (default: left out)")
+    pk.add_argument("--no-presence", action="store_true",
+                    help="leave out which files had their content here (content_present, "
+                    "n_present): for a package served on its own, with no file content")
     pk.set_defaults(func=cmd_package)
+
+    tl = sub.add_parser("tiled", help="serve the catalog and file pixels with Tiled (spike)")
+    tl.add_argument("--db", required=True, type=Path, help="catalog DB")
+    tl.add_argument("--raw-db", type=Path, help="raw header DB (HDU names, headers, shapes)")
+    g = tl.add_argument_group("sources whose content can be read here, tried in order")
+    g.add_argument("--sources", type=Path, help="sources.yml")
+    g.add_argument("--root", type=Path, help="one directory as a zero-config source")
+    g.add_argument("--source", help="only this source id (with --root: the id to use)")
+    tl.add_argument("--profiles", type=Path, help=argparse.SUPPRESS)
+    tl.add_argument("--host", default="127.0.0.1")
+    tl.add_argument("--port", type=int, default=8000)
+    tl.add_argument("--public", action="store_true", help="allow anonymous read access")
+    tl.add_argument("--api-key", help="API key clients must send (default: generated)")
+    tl.set_defaults(func=cmd_tiled)
 
     args = ap.parse_args(argv)
     return args.func(args)

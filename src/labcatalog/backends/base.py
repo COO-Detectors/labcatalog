@@ -40,3 +40,8 @@ class Backend(ABC):
     @abstractmethod
     def open(self, rel_path: str) -> BinaryIO:
         """Open content for reading. Raises FileNotFoundError if not present."""
+
+    def local_path(self, rel_path: str):
+        """A local filesystem path holding the content, or None when it is not present
+        (or the backend has no local files, e.g. object storage: use open() then)."""
+        return None

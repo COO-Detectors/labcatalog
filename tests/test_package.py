@@ -111,3 +111,28 @@ def test_slim_by_default_full_on_request(tmp_path):
     assert c.execute("SELECT count(*) FROM file_concepts").fetchone()[0] == 12
     assert full.manifest["slim"] is None
     assert full.files["dtu.db"] > res.files["dtu.db"]
+
+
+def test_package_without_presence(tmp_path):
+    """--no-presence: no column says which files had content on the building machine, and
+    neither the guide, the metadata nor the dashboards mention one; the live catalog keeps it."""
+    import warnings
+    lc, _ = packaged(tmp_path)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")      # the profile's content_present facet: no warning
+        res = lc.package(tmp_path / "bare", "dtu", presence=False)
+    c = sqlite3.connect(tmp_path / "bare" / "dtu.db")
+    for t in ("dtu_v0__files", "dtu_v0__runs", "dtu_v0__exposures", "file_path", "resolution"):
+        cols = {r[1] for r in c.execute(f"PRAGMA table_info({t})")}
+        assert not cols & {"content_present", "n_present", "present"}, t
+    assert c.execute("SELECT count(*) FROM catalog_guide WHERE column_name IN "
+                     "('content_present', 'n_present')").fetchone()[0] == 0
+    text = (tmp_path / "bare" / "metadata.yml").read_text()
+    assert "content_present" not in text and "n_present" not in text
+    md = yaml.safe_load(text)
+    q = md["plugins"]["datasette-dashboards"]["dtu_v0-run"]["charts"]["files"]["query"]
+    run = c.execute("SELECT run_key FROM dtu_v0__runs").fetchone()[0]
+    assert c.execute(q.replace(":run_key", "?"), [run]).fetchall()
+    assert res.manifest["presence"] is False
+    assert "--no-presence" in (tmp_path / "bare" / "README.md").read_text()
+    assert lc.catalog.db.execute("SELECT sum(content_present) FROM dtu_v0__files").fetchone()[0]

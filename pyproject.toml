@@ -13,6 +13,9 @@ dependencies = ["pyyaml>=6"]
 fits = ["astropy>=5.3"]
 dev = ["pytest>=7"]
 serve = ["datasette>=0.65,<1"]
+charts = ["datasette>=0.65,<1", "datasette-vega>=0.7; python_version >= '3.11'",
+          "datasette-dashboards>=0.8; python_version >= '3.11'"]
+tiled = ["tiled[server,client]>=0.2.25; python_version >= '3.11'", "astropy>=5.3"]
 
 [project.scripts]
 labcatalog = "labcatalog.cli:main"

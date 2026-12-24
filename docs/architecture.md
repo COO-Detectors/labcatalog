@@ -89,7 +89,8 @@ arguments and prints.
 | `store.py` | `Catalog`, `RawHeaderStore` | the catalog DB (`schema.sql`) and raw DB (`raw_schema.sql`); SQL for both lives here |
 | `model.py` | `Card`, `Hdu`, `PathRow`, `FileRecord`, ... | plain value types passed between stages |
 | `identity.py` | (functions) | content IDs, annex key parsing |
-| `backends/` | `Backend`, `PosixBackend`, `AnnexBackend` | `enumerate`, `content_id`, `open` per storage type |
+| `backends/` | `Backend`, `PosixBackend`, `AnnexBackend` | `enumerate`, `content_id`, `open`, `local_path` per storage type |
+| `locate.py` | `ContentLocator` | content_id -> a readable local file over the configured sources (for anything serving content) |
 | `scan.py` | `Scanner`, `ScanStats` | bind a source's files to profiles; paths, content IDs, locations, pruning |
 | `extract/` | `HeaderReader`, `FitsHeaderReader`, `Extractor` | every card of every HDU, and declared tables, into the raw DB |
 | `sidecars.py` | `SidecarSpec`, `SidecarReader` | declared sidecars: core parsers, the extract pass, key-path lookup and `drop` |
@@ -97,8 +98,10 @@ arguments and prints.
 | `concepts/` | `Vocabulary`, `ConceptMapping`, `Override`, `Resolver`, `ConceptTables`, `MappingCheck` | vocabulary (`concepts.yml`), mapping sources, per-run overrides, expressions, units, `resolve`, the generated tables and indexes, `check` |
 | `guide.py` | `CatalogGuide` | the `catalog_guide` table: the catalog's own documentation for SQL, GraphQL and MCP clients |
 | `browse.py` | `DatasetteMetadata` | Datasette metadata and display-plugin settings from the catalog and profiles |
+| `charts.py` | `Dashboards` | datasette-dashboards configuration (Vega-Lite charts from SQL) per profile, written into the metadata |
 | `package.py` | `Packager` | `labcatalog package`: compacted read-only copies, metadata, counts and manifest in a Datasette configuration directory |
-| `datasette_plugin/` | (hooks, templates) | display: numbers with units, short content IDs, home page, run pages |
+| `datasette_plugin/` | (hooks, templates) | display: numbers with units, short content IDs, home page, run pages, content presence, plot links (with datasette-dashboards), Tiled links (with `--tiled-url`) |
+| `tiled_tree.py` | `CatalogTree`, `HduArray` | `labcatalog tiled` (spike, extra `tiled`): lazy Tiled containers from catalog SQL, FITS HDUs as arrays |
 | `plugins.py` | `PluginRegistry`, `Plugin` | backends, header readers, sidecar parsers and concept functions, from the core and from entry-point plugins |
 
 Stateless helpers (value parsing in `discover/values.py`, `identity.py`) are plain functions;

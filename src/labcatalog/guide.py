@@ -21,9 +21,13 @@ FIXED = {
     "exposure_key": "Exposure within the run: the profile's grouping.exposure_key fields",
     "has_headers": ("1 if the file's headers were read; 0 if its content is not here (e.g. "
                     "annex content not fetched): only path and sidecar values are filled"),
+    "content_present": ("1 if the file's content was readable at the last scan of the machine "
+                        "that built the catalog (annex: fetched there); 0 if only listed (annex "
+                        "content not fetched, `git annex get` it); empty if never scanned since"),
     "n_files": "Files in the group",
     "n_with_headers": "Files in the group whose headers were read (the others: path and "
                       "sidecar values only)",
+    "n_present": "Files in the group whose content was readable at the last scan",
     "n_exposures": "Exposures in the run",
 }
 

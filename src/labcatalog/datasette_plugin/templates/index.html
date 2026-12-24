@@ -7,7 +7,7 @@
   <h2>{{ p.profile }}</h2>
   <p class="counts"><a href="{{ p.links.runs }}">{{ "{:,}".format(p.counts.runs) }} runs</a>,
     <a href="{{ p.links.exposures }}">{{ "{:,}".format(p.counts.exposures) }} exposures</a>,
-    <a href="{{ p.links.files }}">{{ "{:,}".format(p.counts.files) }} files</a>{% if p.database|length %} in {{ p.database }}{% endif %}{% if p.run_prefix %}; run keys below <code>{{ p.run_prefix }}</code>{% endif %}</p>
+    <a href="{{ p.links.files }}">{{ "{:,}".format(p.counts.files) }} files</a>{% if p.database|length %} in {{ p.database }}{% endif %}{% if p.plots %}; <a href="{{ p.plots }}">plots over all runs</a>{% endif %}{% if p.run_prefix %}; run keys below <code>{{ p.run_prefix }}</code>{% endif %}</p>
   {% if p.latest %}
   <div class="table-wrapper"><table class="rows-and-columns">
     <thead><tr><th>run_key</th>{% for c in p.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>

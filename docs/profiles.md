@@ -370,6 +370,10 @@ browse:
       - {sidecar: procedure_log}
     exposure_columns: [image_type, exposure_time_min, exposure_time_max, back_bias_min]
   run_prefix: Oxford/CCD/E2V-CCD250-034/
+  plots:                        # chart dashboards (extra `charts`)
+    concepts: [exposure_time, detector_temp, back_bias]
+    color: image_type
+    group: test_type
 ```
 
 - `facets`: columns offered as facets. The default is `variant` plus the core text concepts.
@@ -390,9 +394,14 @@ browse:
   it. Default: the directories all the profile's runs share (worked out by `labcatalog
   datasette`; a run keeps at least its own directory name); `''` shows whole keys. A key that
   does not start with the prefix is shown whole.
+- `plots`: the dashboards `labcatalog datasette` writes for the datasette-dashboards plugin.
+  `concepts`: numeric files-table concepts to plot (default: the numeric core concepts the
+  profile maps); `color`: the column the one-run charts colour by (default `image_type`);
+  `group`: the column the all-runs charts split and filter by (default `test_type`, else
+  `variant`); `plots: false` writes none for this profile.
 
 Names that do not exist produce a warning and are skipped. Run `resolve` (indexes, run pages)
-and `labcatalog datasette` (facets, sort, home page, run prefix) after editing.
+and `labcatalog datasette` (facets, sort, home page, run prefix, plots) after editing.
 
 ## Instrument plugins
 

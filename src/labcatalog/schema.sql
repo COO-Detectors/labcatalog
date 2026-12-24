@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS file_path (
     profile     TEXT,
     fields_json TEXT,          -- values parsed from the filename
     status      TEXT NOT NULL DEFAULT 'indexed',  -- indexed | pending_hash | unmatched
+    present     INTEGER,       -- 1: content readable at the last scan (annex: fetched); 0: not
     PRIMARY KEY (source_id, rel_path)
 );
 CREATE INDEX IF NOT EXISTS idx_file_path_content ON file_path(content_id);
@@ -138,6 +139,7 @@ CREATE TABLE IF NOT EXISTS resolution (
     headers      INTEGER,          -- 1: resolved with its headers; 0: content not extracted
                                    -- (e.g. annex content not fetched): path fields and
                                    -- sidecars only, re-resolved once extracted
+    present      INTEGER,          -- 1: some source had the content at its last scan; 0: none
     PRIMARY KEY (content_id, profile)
 ) WITHOUT ROWID;
 -- index idx_resolution_run(profile, run_key): created by Catalog after column migrations

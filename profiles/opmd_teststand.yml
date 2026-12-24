@@ -207,7 +207,7 @@ overrides:
 
 browse:
   facets:
-    files: [test_type, image_type, light_source, illumination_pattern, has_headers]
+    files: [test_type, image_type, light_source, illumination_pattern, has_headers, content_present]
     exposures: [test_type, image_type, light_source, illumination_pattern]
     runs: [test_type, run_name, run_complete_min]
   indexes: [exposure_time, detector_temp, back_bias]

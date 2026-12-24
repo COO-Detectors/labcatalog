@@ -39,6 +39,7 @@ from typing import Any
 
 import yaml
 
+from .charts import Dashboards
 from .concepts.tables import table_name
 from .concepts.units import _UNITS
 from .config import ProfileSet
@@ -71,10 +72,13 @@ def datasette_unit(unit: str | None, custom: set[str]) -> str | None:
 
 class DatasetteMetadata:
     def __init__(self, catalog: Catalog, profiles: ProfileSet | None = None,
-                 float_digits: int = 6):
+                 float_digits: int = 6, tiled_url: str | None = None):
+        """tiled_url: base URL of a `labcatalog tiled` server for this catalog; file and run
+        pages then link to it (no links without it)."""
         self.db = catalog.db
         self.profiles = profiles or ProfileSet()
         self.float_digits = float_digits
+        self.tiled_url = tiled_url.rstrip("/") if tiled_url else None
         self.warnings: list[str] = []
 
     def build(self, db_name: str, title: str = "labcatalog") -> dict[str, Any]:
@@ -116,12 +120,20 @@ class DatasetteMetadata:
         }
         if custom:
             out["custom_units"] = [f"{n} = [{n}]" for n in sorted(custom)]
+        dash = Dashboards(self.db, self.profiles, self.warnings).build(db_name, profiles, concepts)
+        if dash:   # for the datasette-dashboards plugin (extra `charts`); ignored without it
+            out["plugins"] = {"datasette-dashboards": dash}
+            for p, t in out["databases"][db_name]["plugins"]["labcatalog"]["profiles"].items():
+                if f"{p}-run" in dash:
+                    t["dashboards"] = {"run": f"{p}-run", "runs": f"{p}-runs"}
         return out
 
     def _plugin(self, profiles: list[str], existing: set[str]) -> dict[str, Any]:
         """Settings of labcatalog's Datasette plugin: per profile with all three generated
         tables, their names and the columns its home-page and run-page lists show."""
         out: dict[str, Any] = {"float_digits": self.float_digits, "profiles": {}}
+        if self.tiled_url:
+            out["tiled_url"] = self.tiled_url
         for p in profiles:
             t = {k: table_name(p, k) for k in ("runs", "exposures", "files")}
             if not set(t.values()) <= existing:
@@ -200,7 +212,8 @@ class DatasetteMetadata:
         agg = kind != "files"
         for col in cols:
             if col in FIXED:
-                if not agg or col in ("exposure_key", "n_files", "n_with_headers", "n_exposures"):
+                if not agg or col in ("exposure_key", "n_files", "n_with_headers", "n_present",
+                                      "n_exposures"):
                     descs[col] = FIXED[col]
                 continue
             base, how = col, None
@@ -253,9 +266,10 @@ class DatasetteMetadata:
                 "SELECT name, type, core FROM concept") if t == "str" and is_core}
             facets = (["variant"] if "variant" in cols else []) + [
                 c for c in cols if c in core and c not in NO_DEFAULT_FACET[kind]] + (
-                ["has_headers"] if "has_headers" in cols else [])
+                ["has_headers"] if "has_headers" in cols else []) + (
+                ["content_present"] if "content_present" in cols else [])
         else:
-            missing = [f for f in facets if f not in cols]
+            missing = [f for f in facets if f not in cols and f != "content_present"]
             if missing:
                 self.warnings.append(f"profile {profile}: browse.facets.{kind}: no column(s) "
                                      f"{missing} in {table_name(profile, kind)}")

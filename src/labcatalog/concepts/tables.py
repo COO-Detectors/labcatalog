@@ -35,10 +35,11 @@ from datetime import datetime, timezone
 
 from ..store import Catalog
 
-FIXED = ("content_id", "variant", "rel_path", "run_key", "exposure_key", "has_headers")
+FIXED = ("content_id", "variant", "rel_path", "run_key", "exposure_key", "has_headers",
+         "content_present")
 SQLTYPE = {"float": "REAL", "int": "INTEGER", "bool": "INTEGER", "str": "TEXT", "datetime": "TEXT"}
 KINDS = ("files", "exposures", "runs")
-LAYOUT = 4              # bump when the generated DDL changes: every table is rebuilt once
+LAYOUT = 5              # bump when the generated DDL changes: every table is rebuilt once
 MAX_QUALIFIERS = 1000   # SQLite's default limit is 2000 columns
 SORT_INDEX = {"files": "timestamp", "exposures": "timestamp_min", "runs": "timestamp_min"}
 BATCH = 500
@@ -228,7 +229,8 @@ class ConceptTables:
         runs = q(table_name(p, "runs"))
         self.db.execute(f"CREATE TABLE {q(name)} ({_doc(name, p, kind)}content_id TEXT PRIMARY KEY, variant TEXT, "
                         f"rel_path TEXT, run_key TEXT REFERENCES {runs}(run_key), exposure_key TEXT, "
-                        "has_headers INTEGER" + (", " + cols if cols else "") + ")")
+                        "has_headers INTEGER, content_present INTEGER"
+                        + (", " + cols if cols else "") + ")")
         self.db.execute(f"CREATE INDEX {q(name + '_run')} ON {q(name)}(run_key, exposure_key)")
 
     def _fill_files(self, name, p, kind, concept, spec, ids) -> None:
@@ -249,7 +251,7 @@ class ConceptTables:
             args_f, args_r, args = args_f + ids, args_r + [p] + ids, args + ids
         self.db.execute(
             f"INSERT INTO {q(name)} SELECT r.content_id, r.variant, r.rel_path, r.run_key, "
-            f"r.exposure_key, COALESCE(r.headers, 1){sel}\nFROM resolution r "
+            f"r.exposure_key, COALESCE(r.headers, 1), r.present{sel}\nFROM resolution r "
             f"LEFT JOIN (SELECT content_id{piv} FROM condition WHERE {fwhere} AND qualifier='' "
             "AND hdu_index=-1 GROUP BY content_id) a ON a.content_id=r.content_id "
             f"LEFT JOIN (SELECT run_key, variant{piv} FROM run_condition WHERE {rwhere} "
@@ -285,11 +287,11 @@ class ConceptTables:
             runs = q(table_name(p, "runs"))
             head = (f"run_key TEXT NOT NULL REFERENCES {runs}(run_key), "
                     "exposure_key TEXT NOT NULL, variant TEXT, n_files INTEGER, "
-                    "n_with_headers INTEGER")
+                    "n_with_headers INTEGER, n_present INTEGER")
             pk = ", PRIMARY KEY (run_key, exposure_key)"
         else:
             head = ("run_key TEXT PRIMARY KEY, variant TEXT, n_files INTEGER, "
-                    "n_with_headers INTEGER, n_exposures INTEGER")
+                    "n_with_headers INTEGER, n_present INTEGER, n_exposures INTEGER")
             pk = ""
         self.db.execute(f"CREATE TABLE {q(name)} ({_doc(name, p, kind)}{head}{cols}{pk})")
 
@@ -300,10 +302,11 @@ class ConceptTables:
         if runs is not None:
             where, args = f" WHERE run_key IN ({','.join('?' * len(runs))})", list(runs)
         if kind == "exposures":
-            head = "run_key, exposure_key, MIN(variant), COUNT(*), SUM(has_headers)"
+            head = ("run_key, exposure_key, MIN(variant), COUNT(*), SUM(has_headers), "
+                    "SUM(content_present)")
             group = "run_key, exposure_key"
         else:
-            head = ("run_key, MIN(variant), COUNT(*), SUM(has_headers), "
+            head = ("run_key, MIN(variant), COUNT(*), SUM(has_headers), SUM(content_present), "
                     "COUNT(DISTINCT exposure_key)")
             group = "run_key"
         self.db.execute(f"INSERT INTO {q(name)} SELECT {head}{sel} FROM {q(files)}{where} "
@@ -335,7 +338,7 @@ def _columns(qualifiers: list[str]) -> list[list[str]]:
 def _aggregates(plain: list[tuple[str, str]], st: TableStats, p: str) -> list[list[str]]:
     """[column, SQL type, aggregate expression] per aggregate column of the files columns."""
     out, used = [], {"run_key", "exposure_key", "variant", "n_files", "n_with_headers",
-                     "n_exposures"}
+                     "n_present", "n_exposures"}
     for c, t in plain:
         if t == "str":
             cols = [(c, "TEXT", f"CASE WHEN COUNT(DISTINCT {q(c)})=1 THEN MIN({q(c)}) END"),

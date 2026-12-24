@@ -237,9 +237,9 @@ for browsing, one set per profile:
 
 | table | one row per | columns |
 |---|---|---|
-| `<profile>__runs` | test run | `n_files`, `n_with_headers`, `n_exposures`, then per concept `<c>_min`/`<c>_max` (numbers, times) or `<c>` and `<c>_n` (text: the value when all files agree, else empty, and the number of distinct values) |
+| `<profile>__runs` | test run | `n_files`, `n_with_headers`, `n_present`, `n_exposures`, then per concept `<c>_min`/`<c>_max` (numbers, times) or `<c>` and `<c>_n` (text: the value when all files agree, else empty, and the number of distinct values) |
 | `<profile>__exposures` | exposure | as runs, with `n_files` |
-| `<profile>__files` | file | `rel_path`, `run_key`, `exposure_key`, `has_headers`, a column per concept |
+| `<profile>__files` | file | `rel_path`, `run_key`, `exposure_key`, `has_headers`, `content_present`, a column per concept |
 | `<profile>__<concept>` | file | for per-line or per-amplifier concepts: a column per line or amplifier (e.g. `dtu_v0__bias_voltage`: XVN1, HVLC10, ...) |
 
 **Files whose content is not here.** A file whose headers were not extracted (in a git-annex
@@ -249,6 +249,13 @@ filename fields and its sidecars (e.g. the run's notes). Its header concepts sta
 `resolve` fills the rest. So a partial checkout still lists every run. This needs the file's
 content ID without its content: git-annex SHA256/SHA256E keys give it; other key types (e.g.
 DTU's MD5E) and unhashed posix files do not, and those files stay out of the tables until read.
+
+**Which files are here.** `content_present` is 1 when the last `scan` found the file's content
+(git-annex: fetched in that checkout), 0 when the file is only listed; runs and exposures count
+them in `n_present`. In Datasette the column reads "✓ present" or "not fetched" and the path of
+an unfetched file is greyed. It describes the machine that built the catalog, so after `git annex
+get` or `drop` run `scan` and `resolve` again: only the tables change, nothing is re-resolved
+(`presence_changed=` in the report). A package served elsewhere shows the presence at its build.
 
 The report lists concepts with no value or an unusable value in some files
 (`back_bias: no value in 8 files`), and warnings about the profile. Mistakes in a profile (an
@@ -323,6 +330,25 @@ settings for labcatalog's display plugin, which comes with the `serve` extra. In
 Scripts and AI tools can query the same server as JSON, SQL, GraphQL or MCP: see
 [api.md](api.md).
 
+**Charts.** With the `charts` extra (`pip install 'labcatalog[serve,charts]'`, Python 3.11+:
+the datasette-vega and datasette-dashboards plugins) two more things appear:
+
+- every table and query page gets "Show charting options" (bar, line and scatter charts of the
+  rows on the page);
+- two dashboards per profile, written into the metadata by `labcatalog datasette`:
+  `/-/dashboards/<profile>-run` plots each file's values across one run (a run's page links to
+  it as "plots of this run"), and `/-/dashboards/<profile>-runs` shows, over all runs, a
+  histogram of each value over all files, each run's range over time and the files per run,
+  split and filterable by test type (the home page links it). The plotted values default to the
+  numeric core concepts; profile `browse.plots` picks others.
+
+```bash
+datasette dtu.db -m metadata.yml     # with labcatalog[serve,charts] installed
+```
+
+Without the plugins installed the dashboards are ignored and no links to them are shown. They
+summarise metadata for browsing; analysis plots (PTC, QE, ...) belong in an analysis tool.
+
 Datasette is read-only. Serve the catalog DB (`dtu.db`); the raw DB can be served too
 (`datasette dtu.db dtu_raw.db -m metadata.yml`) to look at the cards themselves.
 
@@ -361,6 +387,10 @@ wrote dtu_pkg.tar.gz (2.3 MB)
   which stay with the live catalog. On OPMD (110k files) that is
   303 MB (66 MB as tar.gz) instead of 786 MB. `--full` keeps them (a `VACUUM INTO` copy of
   everything).
+- `--no-presence` leaves out which files had their content on the building machine
+  (`content_present`, `n_present`, and the facet and chart split on them). Use it for a package
+  served on its own, where no file content is reachable and "not fetched" on every row would
+  only mislead. `has_headers` stays: it says which files have header values.
 - `metadata.yml` is generated for the package's database name (`--name`; default the DB file's
   stem), so renaming the file does not lose descriptions, facets and run pages.
 - `inspect-data.json` holds row counts and file hashes: Datasette serves the files immutable and
@@ -386,6 +416,109 @@ To update a package when new data arrives, update the live catalog where the dat
 (`extract --scan`, `resolve`: incremental) and package it again with `--force`; restart Datasette
 on the serving machine. A package cannot be updated on its own: it has no raw headers or
 `condition` table, so keep the live catalog and raw DB as the master copy.
+
+### Pixels for scripts: Tiled (spike)
+
+Datasette serves metadata. For pixel data, `labcatalog tiled` serves the catalog through
+[Tiled](https://blueskyproject.io/tiled/), so a remote script can find files by their concepts
+and read one amplifier, or a slice of it, without a checkout. It needs the `tiled` extra
+(Python 3.11+) and runs where the files are readable: give it the sources whose content it may
+read, in the order to try them.
+
+```bash
+labcatalog tiled --db opmd.db --raw-db opmd_raw.db --sources sources.yml --host 0.0.0.0 --port 8000
+```
+
+Clients need the API key it prints (`--api-key` to set one; alphanumeric), or none with
+`--public` (anonymous read access). From Python:
+
+```python
+from tiled.client import from_uri
+from tiled.queries import Eq, Comparison
+c = from_uri("http://lab-server:8000", api_key="...")
+run = c["opmd_teststand/flat/1/20200316-175238"]   # runs nested by directory
+run.metadata["run_notes"]                            # the <profile>__runs row
+f = run["E2V-CCD250-034_flat_bias_000_20200316175256.fits"]
+f.metadata["exposure_time"], list(f)                 # the <profile>__files row; HDU names
+amp = f["Segment03"][0:100, :]                       # numpy, read on the server with astropy
+c["by_content"]["sha256:11d1..."]                    # any file by content_id
+hits = c["opmd_teststand"].search(Eq("test_type", "speckle")).search(
+    Comparison("ge", "timestamp_min", "2024-03-01"))  # runs; keys are run keys with ~ for /
+bias = run.search(Eq("image_type", "bias"))           # files of a run
+```
+
+- The tree: `/<profile>/<directories>/<run>/<file name>/<HDU>`, below the directories all the
+  profile's runs share, and `/by_content/<content_id>/<HDU>`. HDUs are named by EXTNAME
+  (`PRIMARY` for the primary; repeated names get `-<index>`, e.g. `ARCHON_BIASES-2`).
+- Image HDUs (plain or tile-compressed) are arrays; their shape and dtype come from the stored
+  header cards, so they are known even when the file's content is not present. Reading pixels
+  needs the content: otherwise the client gets a 404 naming where the file is listed (e.g. for
+  `git annex get`). Tables and header-only HDUs carry their header as metadata (table data is
+  not served yet).
+- Search: `Eq`, `Comparison`, `In` on a profile filter its runs by `<profile>__runs` columns, on
+  a run its files by `<profile>__files` columns.
+- Every node is computed from the catalog with SQL on request, so a resolve on the live catalog
+  shows up without restarting. Measured on a synthetic catalog of 2M files in 20,000 runs:
+  navigating, listing a run, file metadata and searches take 10-40 ms each (in-process client);
+  an exact count of all of `by_content` takes 0.3 s and paging a million entries deep 0.5 s.
+
+**Links from Datasette.** Give `labcatalog datasette` (or `package`) the Tiled server's address
+and the pages link to it: each path in a files table gets a small "Tiled" link, and file and run
+pages get a "Pixels (Tiled)" section with links and a Python snippet. Without `--tiled-url` no
+links are shown.
+
+```bash
+labcatalog datasette --db opmd.db --profiles profiles --out metadata.yml --tiled-url https://tiled.example.org
+```
+
+The links carry no API key: the Tiled server checks access itself. A browser that opens any
+Tiled API URL once with `?api_key=...` gets a cookie, and later links work.
+
+**A public install.** `labcatalog tiled` knows two modes: one shared API key, or `--public`
+(anonymous). For an install on the internet, where anonymous reads would cost too much
+bandwidth, run Tiled from its own config file with real logins instead. labcatalog provides
+the tree (`labcatalog.tiled_tree:from_config`); Tiled provides authentication (OIDC such as a
+campus single sign-on, SAML, LDAP or PAM), per-user API keys, sessions and access policies:
+
+```yaml
+# tiled.yml; serve with: tiled serve config tiled.yml --host 0.0.0.0 --port 8000
+authentication:
+  allow_anonymous_access: false
+  secret_keys: ["${TILED_SECRET_KEY}"]       # openssl rand -hex 32
+  providers:
+    - provider: campus                       # name shown at login
+      authenticator: tiled.authenticators:OIDCAuthenticator
+      args:
+        audience: tiled
+        client_id: ${OIDC_CLIENT_ID}
+        client_secret: ${OIDC_CLIENT_SECRET}
+        well_known_uri: https://login.example.edu/.well-known/openid-configuration
+database:                                    # users, sessions and API keys
+  uri: sqlite:////var/lib/tiled/auth.db
+  init_if_not_exists: true
+trees:
+  - path: /
+    tree: labcatalog.tiled_tree:from_config
+    args: {db: /data/opmd.db, raw_db: /data/opmd_raw.db, sources: /data/sources.yml}
+```
+
+Users log in once (`from_uri(url)` asks; a browser goes through the provider's login page)
+and can make their own API keys for scripts (`POST /api/v1/auth/apikey`, or the client's
+`context.create_api_key()`), which can be revoked. Checked here with Tiled's password provider
+(`DictionaryAuthenticator`): anonymous requests get 401, a logged-in user reads pixels, a
+user-made key works, a wrong password is refused. Things to settle before going public:
+
+- **Who may log in.** Any account the provider accepts gets in, unless an access policy
+  (Tiled's `access_control`) limits it, e.g. to a list of users or groups.
+- **Data volume.** A login stops anonymous scraping but not a heavy user. Tiled has no per-user
+  rate limit: put it behind a reverse proxy (nginx, Caddy) that limits request rates and
+  bandwidth, terminates HTTPS, and serves Datasette on the same host.
+- **What Datasette shows.** Datasette has no login: anyone reaching it sees the metadata (run
+  notes included), but pixels stay behind Tiled. Put Datasette behind the same proxy login if
+  the metadata should not be public either.
+
+This is a spike: it answers whether Tiled fits (it does: per-amplifier reads by content_id,
+catalog structure as the tree, millions of files, Tiled's logins), not yet a finished service.
 
 ## Keeping a catalog up to date
 
@@ -464,7 +597,8 @@ everything is zero-config).
 | `labcatalog discover` | `--db`, `--raw-db` | `--profile P` (`_unprofiled` for unmatched files), `--out DIR` |
 | `labcatalog resolve` | `--db`, `--raw-db` | `--profile P`, `--concepts FILE`, `--force` |
 | `labcatalog check` | `--db` | `--profile P`, `--concepts FILE`, `--out FILE` |
-| `labcatalog datasette` | `--db` | `--out FILE`, `--name NAME` (database name in Datasette; default the DB file's stem), `--title TEXT`, `--digits N` |
-| `labcatalog package` | `--db`, `--out DIR` | `--raw-db FILE` (include it), `--name NAME`, `--title TEXT`, `--digits N`, `--archive`, `--force`, `--full` (keep the long tables and their views) |
+| `labcatalog datasette` | `--db` | `--out FILE`, `--name NAME` (database name in Datasette; default the DB file's stem), `--title TEXT`, `--digits N`, `--tiled-url URL` (link pages to a Tiled server) |
+| `labcatalog package` | `--db`, `--out DIR` | `--raw-db FILE` (include it), `--name NAME`, `--title TEXT`, `--digits N`, `--archive`, `--force`, `--full` (keep the long tables and their views), `--no-presence` (leave out content presence), `--tiled-url URL` |
+| `labcatalog tiled` | `--db` | `--raw-db FILE` (HDU names and shapes), `--sources FILE` / `--root DIR` (content readable here), `--host`, `--port`, `--public`, `--api-key KEY` |
 
 `labcatalog <command> --help` prints the same.

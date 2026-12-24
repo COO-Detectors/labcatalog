@@ -62,9 +62,9 @@ def app():
     return pytest.importorskip("datasette.app").Datasette
 
 
-def serve(lc):
+def serve(lc, tiled_url=None):
     """GET pages of the catalog (cat.db, so database "cat") served with generated metadata."""
-    md = DatasetteMetadata(lc.catalog, lc.profiles).build("cat")
+    md = DatasetteMetadata(lc.catalog, lc.profiles, tiled_url=tiled_url).build("cat")
     ds = app()([str(lc.catalog.path)], metadata=md)
 
     def get(path):
@@ -126,3 +126,48 @@ def test_run_keys_shown_without_the_shared_prefix(tmp_path):
     lc.profiles = profiles_with(tmp_path, "browse:\n", "browse:\n  run_prefix: ''\n")
     md = DatasetteMetadata(lc.catalog, lc.profiles).build("cat")
     assert "run_prefix" not in md["databases"]["cat"]["plugins"]["labcatalog"]["profiles"]["dtu_v0"]
+
+
+def test_tiled_links_only_with_a_tiled_url(tmp_path):
+    from datasette.utils import tilde_encode
+    from labcatalog.datasette_plugin import tiled_links
+    links = tiled_links("https://t.example", "dtu_v0", run_key="a/b/run 1")
+    assert links["files"] == "https://t.example/api/v1/search/dtu_v0/a~b~run%201"
+    assert tiled_links("https://t.example", "p", content_id="sha256:ab")["hdus"] \
+        == "https://t.example/api/v1/search/by_content/sha256:ab"
+    lc, *_ = catalog(tmp_path)
+    cid = lc.catalog.db.execute("SELECT content_id FROM dtu_v0__files LIMIT 1").fetchone()[0]
+    run_page, file_page = f"/cat/dtu_v0__runs/{tilde_encode(RUN)}", \
+        f"/cat/dtu_v0__files/{tilde_encode(cid)}"
+    get = serve(lc)                                    # no --tiled-url: no links at all
+    for page in ("/cat/dtu_v0__files", run_page, file_page):
+        assert "Tiled" not in get(page) and "api/v1" not in get(page)
+    get = serve(lc, "https://tiled.example/")
+    files = get("/cat/dtu_v0__files")
+    assert f'href="https://tiled.example/api/v1/search/by_content/{cid}"' in files
+    run = get(run_page)
+    assert "Pixels (Tiled)" in run
+    assert f'https://tiled.example/api/v1/search/dtu_v0/{RUN.replace("/", "~")}' in run
+    page = get(file_page)
+    assert "Pixels (Tiled)" in page and f'c[&#34;by_content&#34;][&#34;{cid}&#34;]' in page
+    assert "?api_key=" not in files + run + page and "&api_key=" not in files + run + page
+
+
+def test_presence_shown_in_files_tables_and_plot_links(tmp_path):
+    """Files whose content the scan did not find are marked (column + greyed path); run pages
+    link their plots when datasette-dashboards is installed."""
+    import importlib.util
+    from datasette.utils import tilde_encode
+    lc, *_ = catalog(tmp_path)
+    db = lc.catalog.db
+    cid = db.execute("SELECT content_id FROM dtu_v0__files ORDER BY 1 LIMIT 1").fetchone()[0]
+    db.execute("UPDATE file_path SET present=0 WHERE content_id=?", (cid,))
+    db.commit()
+    assert lc.resolve().presence_changed == 1
+    get = serve(lc)
+    files = get("/cat/dtu_v0__files?_size=max")
+    assert files.count(">not fetched</span>") == 1 and "present</span>" in files
+    assert files.count('class="lc-absent" title="content not fetched on the machine') == 1
+    run = get(f"/cat/dtu_v0__runs/{tilde_encode(RUN)}")
+    have = importlib.util.find_spec("datasette_dashboards") is not None
+    assert ("plots of this run" in run) == have

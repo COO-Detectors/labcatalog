@@ -220,7 +220,7 @@ sidecars:
 # Datasette facets (`labcatalog datasette`): variant = test type here, so facet on the concepts.
 browse:
   facets:
-    files: [test_type, image_type, light_source, slot, led]
+    files: [test_type, image_type, light_source, slot, led, content_present]
     exposures: [test_type, image_type]
     runs: [test_type, led]
   # range-searched conditions; on exposures/runs each means its _min and _max columns

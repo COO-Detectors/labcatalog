@@ -77,8 +77,8 @@ time series get per-exposure aggregates. Calibrations are versioned with validit
   ingest in WAL mode, frozen campaigns served immutable. Keep the schema as the stable interface so
   Postgres + custom UI stays possible.
 - **Tiled** (Bluesky) for pixel/table access by remote scripts: Datasette for browse, Tiled for data.
-  Needs a FITS adapter resolving content_id -> readable path; per-amplifier slicing. Verify Tiled
-  scale at millions of nodes before committing.
+  Spike built (`labcatalog tiled`, below): per-amplifier reads by content_id, scale checked at 2M
+  synthetic files.
 - **Annotations:** informational only (do not affect analysis). Markdown files with YAML front matter in
   git, ingested as sidecars into a separate annotations DB with FTS5. Keyed by stable keys
   (`target_type`, `target_key`), never row ids; orphan report after each ingest; `kind` column
@@ -282,6 +282,22 @@ awaitables; render_cell is not called on PK link cells, and a plugin value repla
 unit rendering. Plots and analysis (PTC, QE, ...) are not part of labcatalog: they are done in the
 external analysis tool eregion, which reads the catalog. Downloads and image previews (a
 content_id -> readable path resolver) are not built.
+Presence and charts: scan stores `file_path.present` (annex: content fetched); resolve
+compares it with `resolution.present` and, when a file was fetched or dropped, only updates the
+generated tables (`presence_changed`, no re-resolve): `content_present` in `<p>__files`,
+`n_present` in runs/exposures (LAYOUT 5). Datasette shows "✓ present" / "not fetched" and greys
+unfetched paths. charts.py (`Dashboards`) writes datasette-dashboards config into the metadata
+(extra `charts`: datasette-vega 0.7 + datasette-dashboards 0.8, both Datasette 0.65; Python
+3.11+; datasette-plot needs 1.0a): per profile `<p>-run` (numeric core concepts per file vs
+timestamp for one run_key, colour image_type; files by image type and presence) and `<p>-runs`
+(SQL-binned histogram per concept over all files, each run's [min, max] over time, files per
+run; split/filter by test_type, optional clause `[[ AND "test_type" = :test_type ]]`). Profile
+`browse.plots` {concepts, color, group} or false. Run pages link "plots of this run" and the
+home page "plots over all runs" only when datasette_dashboards is importable. Checked on OPMD. `labcatalog package
+--no-presence` drops the presence columns from the copy (file_path/resolution `present`,
+content_present, n_present; before guide and metadata, so neither mentions them; the profile's
+content_present facet is skipped silently, the run dashboard's files chart loses its presence
+split): for standalone packages with no file content. Checked on an OPMD package.
 Packages (package.py, `labcatalog package --db X --out DIR [--name N] [--raw-db R] [--archive]
 [--full]`): a self-contained read-only copy to serve without the checkout, profiles or raw DB.
 DIR is a Datasette configuration directory (`datasette DIR`): `<name>.db`, optional
@@ -297,6 +313,38 @@ indexes built after the rows); `--full` = VACUUM INTO of everything. condition +
 only ~12 MB). OPMD master: slim 303 MB (66 MB tar.gz) in 2 s vs 786 MB full; real DTU slim 13.5 MB
 (2.3 MB tar.gz), full 38 MB. Served from the unpacked package with home and run pages intact. A package
 is a snapshot: update the live catalog and package again (it cannot be updated by itself).
+Tiled spike (extra `tiled`, Python 3.11+, Tiled 0.2.25; `labcatalog tiled --db X [--raw-db R]
+[--sources S | --root D] [--public | --api-key K]`): `locate.py` `ContentLocator` maps content_id
+-> a local file over the given sources in order (file_path rows + `Backend.local_path`: posix
+file, annex object if present); takes a `(sql, args) -> rows` function so a server uses its own
+thread-safe connection (`LabCatalog.locator` passes the catalog's). `tiled_tree.py`: lazy
+Mapping containers computed with SQL on request (Tiled's MapAdapter lists every key at init):
+`/<profile>/<dirs>/<run>/<file name>/<HDU>` (runs nested below the profile's common directory
+prefix) and `/by_content/<content_id>`; run / file metadata = generated-table rows; HDUs from
+the raw DB named by EXTNAME (`PRIMARY`; repeats `-<index>`). Image HDUs are arrays: shape/dtype
+from stored cards (extract stores compressed HDUs with the image header, NAXIS/BITPIX, not ZNAXIS;
+BZERO 2^15/2^31 -> uint16/32), pixels read with astropy `section` (only the slice), chunks of
+<= 16 MB of rows; tables and header-only HDUs = containers with header metadata (table data not
+served). Missing content -> HTTP 404 naming where the file is listed. Search Eq/Comparison/In
+on runs (profile node) or files (run node) by generated-table columns; the Tiled client
+addresses search results by path from the profile, so profile nodes also take flat run keys
+(`/` as `~`). Only the default sort ("_"). Profiles' run keys cached, reloaded when
+`PRAGMA data_version` changes (a resolve elsewhere). Checked on real OPMD (16 Segment amps,
+uint16) and DTU (compressed amps uint32 via BZERO) against astropy, over HTTP with an API key
+(401 without). 2M synthetic files / 20k runs (in-process client): navigation, run listing, file
+metadata, searches 10-40 ms; by_content exact count 0.3 s, offset 1M 0.5 s (lower-bound count
+used when the node opens). Profile nodes also take whole run keys with `~` (links from
+Datasette). `labcatalog datasette|package --tiled-url URL` (plugin block `tiled_url`; nothing
+without it): files-table paths get a "Tiled" link (render_cell gets `row`), file and run pages a
+"Pixels (Tiled)" section (by_content / whole-run-key URLs + Python snippet); links never carry a
+key (a browser visiting any Tiled API URL with ?api_key= once gets a tiled_api_key cookie; the
+API root does not set it). Public install (user: anonymous browse is not wanted, data volume):
+Tiled config file with `tree: labcatalog.tiled_tree:from_config` (args db, raw_db, sources |
+root, source) and Tiled's own authentication (OIDC/SAML/LDAP/PAM, per-user API keys, access
+policies); checked with DictionaryAuthenticator (anonymous 401, login reads pixels, user API
+key, bad password 401). Open for deployment: who may log in (access policy), rate/bandwidth
+limits (Tiled has none: reverse proxy), Datasette has no login (metadata incl. notes is public
+unless proxied). Not done: table data, keyset paging, downloads.
 Sidecars (sidecars.py): a profile declares `sidecars: [{name, rel_path, parser, scope}]`; scope
 `run` = rel_path in the run directory (run_key), `file` = rel_path a template over the file's
 fields + `{stem}`/`{name}`; time-window joins not built. `extract` (after headers) reads each one
@@ -539,7 +587,8 @@ Next, in order:
    stable keys.
 3. Background hasher.
 4. Annotations ingest; Datasette 1.0 config (`-c`) when it is stable; maybe file downloads and
-   image previews (needs a content_id -> readable path resolver, shared with Tiled). Plots and
-   analysis stay in the external tool eregion.
-5. Tiled FITS adapter spike.
+   image previews (can use `ContentLocator`, as Tiled does). Plots and analysis stay in the
+   external tool eregion.
+5. Tiled, after the spike: table HDUs (ARCHON_BIASES, SS_OXSPEC) as Tiled tables, keyset paging
+   for by_content; deployment for public access (provider, access policy, proxy limits).
 opmd_teststand is the second instrument: keep both fixtures passing as the concept layer is built.

@@ -27,8 +27,8 @@ def test_tables_after_resolve(tmp_path):
     db = lc.catalog.db
     cols = [r[1] for r in db.execute("PRAGMA table_info(dtu_v0__files)")]
     # vocabulary concepts first (vocabulary order), then the profile's own
-    assert cols[:9] == ["content_id", "variant", "rel_path", "run_key", "exposure_key",
-                        "has_headers", "device", "image_type", "test_type"]
+    assert cols[:10] == ["content_id", "variant", "rel_path", "run_key", "exposure_key",
+                         "has_headers", "content_present", "device", "image_type", "test_type"]
     own = cols[cols.index("dark_only_time"):]
     assert own[:2] == ["dark_only_time", "led"] and own[-1] == "slot" and "plan_n_pairs" in own
     assert one(db, "SELECT count(*), count(DISTINCT run_key) FROM dtu_v0__files") == (12, 1)
@@ -240,3 +240,36 @@ def test_files_without_headers(tmp_path):
     assert (st.resolved, st.skipped_done, st.headerless) == (8, 4, 0)
     assert one(db, "SELECT sum(has_headers), count(detector_temp) FROM dtu_v0__files") == (12, 12)
     assert one(db, "SELECT n_with_headers FROM dtu_v0__runs") == (12,)
+
+
+def test_presence_follows_the_scan_without_re_resolving(tmp_path):
+    """content_present / n_present show whether the scan found the content (annex: fetched).
+    A changed presence (git annex get/drop, then a scan) updates the tables, re-resolving
+    nothing."""
+    from test_extract_discover import lab, posix
+    root = tmp_path / "dtu"
+    make_tree(root, slots=(1, 2), levels=(0.0, 1.514))
+    lc, src = lab(tmp_path), posix(root)
+    lc.scan(src)
+    lc.extract(src)
+    db = lc.catalog.db
+    assert one(db, "SELECT count(*), sum(present) FROM file_path WHERE profile IS NOT NULL") \
+        == (12, 12)
+    st = lc.resolve()
+    assert (st.resolved, st.presence_changed) == (12, 12)     # new rows get theirs
+    assert one(db, "SELECT sum(content_present) FROM dtu_v0__files") == (12,)
+    assert one(db, "SELECT n_files, n_present FROM dtu_v0__runs") == (12, 12)
+    # as a scan would record after `git annex drop` of 5 files
+    dropped = [r[0] for r in db.execute("SELECT content_id FROM dtu_v0__files ORDER BY 1 LIMIT 5")]
+    db.executemany("UPDATE file_path SET present=0 WHERE content_id=?", [(c,) for c in dropped])
+    db.commit()
+    st = lc.resolve()
+    assert (st.resolved, st.presence_changed) == (0, 5)
+    assert one(db, "SELECT sum(content_present) FROM dtu_v0__files") == (7,)
+    assert one(db, "SELECT n_present FROM dtu_v0__runs") == (7,)
+    assert one(db, "SELECT sum(n_present) FROM dtu_v0__exposures") == (7,)
+    assert lc.resolve().presence_changed == 0                 # nothing new: nothing to do
+    lc.scan(src)                                              # a real scan finds them again
+    st = lc.resolve()
+    assert (st.resolved, st.presence_changed) == (0, 5)
+    assert one(db, "SELECT n_present FROM dtu_v0__runs") == (12,)

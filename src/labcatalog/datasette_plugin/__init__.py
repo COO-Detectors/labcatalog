@@ -9,16 +9,22 @@ exports keep the stored values.
   full key on hover; links, filters and exports use the whole key;
 - home page: per profile, counts and the latest runs;
 - run pages (`<profile>__runs` rows): the run's exposures and the sidecar excerpts the profile
-  picks (`browse.run_page`, copied into `run_sidecar` by resolve).
+  picks (`browse.run_page`, copied into `run_sidecar` by resolve);
+- Tiled links, only when the block has `tiled_url` (`labcatalog datasette --tiled-url`): file
+  paths in files tables, file pages and run pages link to the run or file on that server. The
+  links carry no API key: the Tiled server does its own authentication.
 
 Everything is driven by the `plugins: {labcatalog: ...}` block that `labcatalog datasette`
 writes per database; databases without it are left alone.
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import math
+import urllib.parse
 from typing import Any
+from urllib.parse import quote
 
 import markupsafe
 from datasette import hookimpl
@@ -60,17 +66,59 @@ def _tables_of(cfg: dict, table: str | None) -> dict | None:
     return None
 
 
+def tiled_links(base: str, profile: str, run_key: str | None = None,
+                content_id: str | None = None) -> dict[str, str]:
+    """URLs on a `labcatalog tiled` server: a file by content_id (its HDUs, each linking to
+    its pixels), a run by its whole key ("/" written "~")."""
+    api = f"{base}/api/v1"
+    if content_id:
+        cid = quote(content_id, safe=":")
+        return {"hdus": f"{api}/search/by_content/{cid}",
+                "metadata": f"{api}/metadata/by_content/{cid}",
+                "python": f'c["by_content"]["{content_id}"]'}
+    key = quote(run_key.replace("/", "~"), safe="~")
+    return {"files": f"{api}/search/{quote(profile)}/{key}",
+            "metadata": f"{api}/metadata/{quote(profile)}/{key}",
+            "python": f'c["{profile}"]["{run_key.replace("/", "~")}"]'}
+
+
+def _profile_of(cfg: dict, table: str | None, kind: str) -> str | None:
+    return next((p for p, t in (cfg.get("profiles") or {}).items() if t.get(kind) == table), None)
+
+
 def _run_link(datasette, database: str, t: dict, key: str) -> markupsafe.Markup:
     return markupsafe.Markup('<a href="{}" title="{}">{}</a>').format(
         datasette.urls.row(database, t["runs"], tilde_encode(key)), key,
         short_key(key, t.get("run_prefix")))
 
 
+PRESENT = {   # content_present cells: whether the scan found the content (annex: fetched)
+    1: markupsafe.Markup('<span class="lc-here" title="1: content present at the last scan">'
+                         '&#10003; present</span>'),
+    0: markupsafe.Markup('<span class="lc-absent" title="0: listed, content not fetched at the '
+                         'last scan">not fetched</span>'),
+}
+
+
 @hookimpl
-def render_cell(value, column, table, database, datasette):
+def render_cell(row, value, column, table, database, datasette):
     cfg = _config(datasette, database)
     if cfg is None:
         return None
+    if column == "content_present" and value in (0, 1) and _profile_of(cfg, table, "files"):
+        return PRESENT[value]
+    if column == "rel_path" and isinstance(value, str) and _profile_of(cfg, table, "files"):
+        out = markupsafe.Markup("{}").format(value)
+        if _row_value(row, "content_present") == 0:
+            out = markupsafe.Markup('<span class="lc-absent" title="content not fetched on the '
+                                    'machine that built the catalog">{}</span>').format(value)
+        cid = _row_value(row, "content_id")
+        if cfg.get("tiled_url") and isinstance(cid, str):
+            url = tiled_links(cfg["tiled_url"], _profile_of(cfg, table, "files"),
+                              content_id=cid)["hdus"]
+            out += markupsafe.Markup(' <a class="lc-tiled" href="{}" title="this file\'s HDUs '
+                                     'and pixels on the Tiled server">Tiled</a>').format(url)
+        return out
     if column == "run_key":     # files and exposures tables (the runs table's key is its link)
         t = _tables_of(cfg, table)
         key = value.get("value") if isinstance(value, dict) else value
@@ -109,6 +157,8 @@ def extra_template_vars(template, database, table, view_name, request, datasette
                 digits = int(cfg.get("float_digits", 6))
                 out.append({
                     "profile": prof, "database": db_name, "counts": counts,
+                    "plots": (datasette.urls.path(f"/-/dashboards/{t['dashboards']['runs']}")
+                              if t.get("dashboards") and _dashboards_installed() else None),
                     "links": {k: datasette.urls.table(db_name, t[k])
                               for k in ("runs", "exposures", "files")},
                     "columns": cols[1:],
@@ -155,7 +205,13 @@ def extra_template_vars(template, database, table, view_name, request, datasette
                 overrides.append({"concept": c, "why": why,
                                   "value": "(cleared)" if v is None else str(v)})
         q = f"?run_key={tilde_encode(run_key)}"
+        plots = (datasette.urls.path(f"/-/dashboards/{t['dashboards']['run']}?"
+                                     + urllib.parse.urlencode({"run_key": run_key}))
+                 if t.get("dashboards") and _dashboards_installed() else None)
+        tiled = (tiled_links(cfg["tiled_url"], prof, run_key=run_key)
+                 if cfg.get("tiled_url") else None)
         return {
+            "tiled": tiled, "tiled_url": cfg.get("tiled_url"), "plots": plots,
             "run_key": run_key, "run_prefix": t.get("run_prefix"),
             "overrides": overrides,
             "profile": prof, "columns": cols, "exposures": exposures, "total": total,
@@ -163,6 +219,13 @@ def extra_template_vars(template, database, table, view_name, request, datasette
             "files_link": datasette.urls.table(database, t["files"]) + q,
             "sidecars": sidecars,
         }
+
+    async def file_page():
+        cfg = _config(datasette, database)
+        prof = _profile_of(cfg, table, "files")
+        (cid,) = urlsafe_components(request.url_vars["pks"])
+        return {"tiled": tiled_links(cfg["tiled_url"], prof, content_id=cid),
+                "tiled_url": cfg["tiled_url"]}
 
     # Datasette awaits a returned function (not values inside a dict).
     if view_name == "table" and table:
@@ -182,7 +245,25 @@ def extra_template_vars(template, database, table, view_name, request, datasette
             async def row_vars():
                 return {"labcatalog_run": await run_page()}
             return row_vars
+        if cfg and cfg.get("tiled_url") and _profile_of(cfg, table, "files"):
+            async def file_vars():
+                return {"labcatalog_file": await file_page()}
+            return file_vars
     return {}
+
+
+def _dashboards_installed() -> bool:
+    """Whether the datasette-dashboards plugin (extra `charts`) can serve the generated
+    dashboards; their links are left out otherwise."""
+    return importlib.util.find_spec("datasette_dashboards") is not None
+
+
+def _row_value(row, column: str) -> Any:
+    """A column of the row Datasette passes to render_cell (sqlite3.Row or mapping)."""
+    try:
+        return row[column]
+    except (KeyError, IndexError, TypeError):
+        return None
 
 
 def _short_pk(cell: dict, prefix: str) -> Any:

@@ -37,10 +37,11 @@ def test_metadata_from_a_resolved_catalog(tmp_path):
     assert files["units"]["exposure_time"] == "s" and files["units"]["detector_temp"] == "K"
     assert "defined by profile dtu_v0" in files["columns"]["led"]
     assert files["sort_desc"] == "timestamp"
-    assert files["facets"] == ["test_type", "image_type", "light_source", "slot", "led"]
+    assert files["facets"] == ["test_type", "image_type", "light_source", "slot", "led",
+                              "content_present"]
     runs = tables["dtu_v0__runs"]
     assert runs["units"]["back_bias_min"] == "V" and "led_n" not in runs["units"]
-    assert set(runs["columns"]) == {"n_files", "n_with_headers", "n_exposures"}  # convention in text
+    assert set(runs["columns"]) == {"n_files", "n_with_headers", "n_present", "n_exposures"}  # convention in text
     assert "<c>_min" in runs["description"] and runs["sort_desc"] == "timestamp_min"
     piv = tables["dtu_v0__bias_voltage"]
     assert piv["units"] == {"XVN1": "V", "XVP2": "V"}
@@ -60,7 +61,7 @@ def test_default_facets_and_bad_browse_entries(tmp_path):
     tables = gen.build("cat")["databases"]["cat"]["tables"]
     # no browse entry for files/exposures: generic defaults (variant + core text concepts)
     assert tables["dtu_v0__files"]["facets"] == ["variant", "device", "image_type", "test_type",
-                                                 "has_headers"]
+                                                 "has_headers", "content_present"]
     assert tables["dtu_v0__exposures"]["facets"] == ["variant", "image_type", "test_type"]
     assert tables["dtu_v0__runs"]["facets"] == ["test_type"]
     assert "sort_desc" not in tables["dtu_v0__files"]
@@ -88,3 +89,48 @@ def test_cli_writes_metadata(tmp_path, capsys):
     assert f"datasette {db} -m {out}" in capsys.readouterr().out
     md = yaml.safe_load(out.read_text())
     assert "dtu_v0__runs" in md["databases"]["catalog"]["tables"]
+
+
+def test_dashboards_generated_from_the_catalog(tmp_path):
+    """datasette-dashboards config per profile: one run (numeric core concepts per file, run
+    key filter defaulting to the latest run) and all runs (SQL-binned histograms, run ranges,
+    files per run, split by test type); profile `browse.plots` picks concepts or turns it off."""
+    import sqlite3
+    from test_extract_discover import lab, posix, make_tree
+    root = tmp_path / "dtu"
+    make_tree(root, slots=(1, 2), levels=(0.0, 1.514))
+    lc, src = lab(tmp_path), posix(root)
+    lc.scan(src)
+    lc.extract(src)
+    lc.resolve()
+    md = DatasetteMetadata(lc.catalog, lc.profiles).build("cat")
+    dash = md["plugins"]["datasette-dashboards"]
+    assert set(dash) == {"dtu_v0-run", "dtu_v0-runs"}
+    run, runs = dash["dtu_v0-run"], dash["dtu_v0-runs"]
+    latest = lc.catalog.db.execute("SELECT run_key FROM dtu_v0__runs").fetchone()[0]
+    assert run["filters"]["run_key"]["default"] == latest
+    assert {"exposure_time", "detector_temp", "files"} <= set(run["charts"])
+    assert "test_type" in runs["filters"]
+    assert {"exposure_time_hist", "exposure_time_runs", "n_files"} <= set(runs["charts"])
+    t = md["databases"]["cat"]["plugins"]["labcatalog"]["profiles"]["dtu_v0"]
+    assert t["dashboards"] == {"run": "dtu_v0-run", "runs": "dtu_v0-runs"}
+    # every chart query runs against the catalog, filters filled or left out
+    db = lc.catalog.db
+    for d in (run, runs):
+        for c in d["charts"].values():
+            sql = c["query"]
+            for opt, val in (('[[ AND "test_type" = :test_type ]]', ""), (":run_key", "?")):
+                sql = sql.replace(opt, val)
+            rows = db.execute(sql, [latest] if "?" in sql else []).fetchall()
+            assert rows, c["title"]
+    hist = db.execute(runs["charts"]["exposure_time_hist"]["query"].replace(
+        '[[ AND "test_type" = :test_type ]]', "")).fetchall()
+    assert sum(r[2] for r in hist) == db.execute(
+        "SELECT count(exposure_time) FROM dtu_v0__files").fetchone()[0]
+    lc.profiles["dtu_v0"].config.setdefault("browse", {})["plots"] = {"concepts": ["detector_temp", "nope"]}
+    gen = DatasetteMetadata(lc.catalog, lc.profiles)
+    dash = gen.build("cat")["plugins"]["datasette-dashboards"]
+    assert set(dash["dtu_v0-run"]["charts"]) == {"detector_temp", "files"}
+    assert any("nope" in w for w in gen.warnings)
+    lc.profiles["dtu_v0"].config["browse"]["plots"] = False
+    assert "plugins" not in DatasetteMetadata(lc.catalog, lc.profiles).build("cat")

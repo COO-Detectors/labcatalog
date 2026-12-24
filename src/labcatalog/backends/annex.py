@@ -204,6 +204,14 @@ class AnnexBackend(Backend):
             return None
         return hash_file(p)
 
+    def local_path(self, rel_path: str):
+        p = self._disk(rel_path)
+        ptr = self._pointer(p)
+        if ptr:
+            obj = ptr[1]
+            return obj if obj is not None and obj.exists() else None
+        return p if p.is_file() else None
+
     def open(self, rel_path: str) -> BinaryIO:
         p = self._disk(rel_path)
         ptr = self._pointer(p)

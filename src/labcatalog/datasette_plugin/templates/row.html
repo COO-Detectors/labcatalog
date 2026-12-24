@@ -2,6 +2,17 @@
 {# labcatalog: a run row also shows its exposures and the run's sidecar excerpts. #}
 {% block content %}
 {{ super() }}
+{% macro tiled_section(links, base, what) %}
+  <h2>Pixels (Tiled)</h2>
+  <p class="counts">This {{ what }} on the Tiled server: <a href="{{ links.hdus or links.files }}">{% if links.hdus %}HDUs and pixels{% else %}files{% endif %}</a>,
+    <a href="{{ links.metadata }}">metadata</a> (JSON). Tiled asks for its own login or API key.</p>
+  <pre class="sidecar">from tiled.client import from_uri
+c = from_uri("{{ base }}")   # api_key=... if the server needs one
+{{ links.python }}</pre>
+{% endmacro %}
+{% if labcatalog_file %}
+<div class="labcatalog">{{ tiled_section(labcatalog_file.tiled, labcatalog_file.tiled_url, "file") }}</div>
+{% endif %}
 {% if labcatalog_run %}{% set run = labcatalog_run %}
 <div class="labcatalog">
   {% if run.overrides %}
@@ -13,7 +24,8 @@
   <h2>Exposures</h2>
   <p class="counts">{{ "{:,}".format(run.total) }} exposure{% if run.total != 1 %}s{% endif %}
     {%- if run.total > run.exposures|length %}, first {{ run.exposures|length }} shown{% endif %}:
-    <a href="{{ run.exposures_link }}">all exposures</a>, <a href="{{ run.files_link }}">all files</a> of this run</p>
+    <a href="{{ run.exposures_link }}">all exposures</a>, <a href="{{ run.files_link }}">all files</a> of this run
+    {%- if run.plots %}, <a href="{{ run.plots }}">plots of this run</a>{% endif %}</p>
   {% if run.exposures %}
   <div class="table-wrapper"><table class="rows-and-columns">
     <thead><tr>{% for c in run.columns %}<th class="col-{{ c|to_css_class }}">{{ c }}</th>{% endfor %}</tr></thead>
@@ -24,6 +36,7 @@
     </tbody>
   </table></div>
   {% endif %}
+  {% if run.tiled %}{{ tiled_section(run.tiled, run.tiled_url, "run") }}{% endif %}
   {% for s in run.sidecars %}
     <h2>{{ s.title }}</h2>
     {% if s.kind == "mapping" %}

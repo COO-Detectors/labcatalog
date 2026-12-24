@@ -55,7 +55,7 @@ class Scanner:
             else:
                 st.matched += 1
             self.catalog.upsert_path(backend.id, entry.rel_path, cid, entry.size, entry.mtime,
-                                     prof, fields, status)
+                                     prof, fields, status, entry.content_present)
             if cid:
                 self.catalog.record_content(backend.id, entry.rel_path, cid, entry.size, prof)
         if st.files:
