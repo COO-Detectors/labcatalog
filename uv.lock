@@ -1526,7 +1526,8 @@ name = "h5py"
 version = "3.16.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/db/33/acd0ce6863b6c0d7735007df01815403f5589a21ff8c2e1ee2587a38f548/h5py-3.16.0.tar.gz", hash = "sha256:a0dbaad796840ccaa67a4c144a0d0c8080073c34c76d5a6941d6818678ef2738", size = 446526, upload-time = "2026-03-06T13:49:08.07Z" }
@@ -1965,6 +1966,9 @@ fits = [
     { name = "astropy", version = "6.1.7", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "astropy", version = "8.0.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
+hdf5 = [
+    { name = "h5py" },
+]
 serve = [
     { name = "datasette" },
 ]
@@ -1982,11 +1986,12 @@ requires-dist = [
     { name = "datasette", marker = "extra == 'serve'", specifier = ">=0.65,<1" },
     { name = "datasette-dashboards", marker = "python_full_version >= '3.11' and extra == 'charts'", specifier = ">=0.8" },
     { name = "datasette-vega", marker = "python_full_version >= '3.11' and extra == 'charts'", specifier = ">=0.7" },
+    { name = "h5py", marker = "extra == 'hdf5'", specifier = ">=3.8" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=7" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "tiled", extras = ["server", "client"], marker = "python_full_version >= '3.11' and extra == 'tiled'", specifier = ">=0.2.25" },
 ]
-provides-extras = ["fits", "dev", "serve", "charts", "tiled"]
+provides-extras = ["fits", "hdf5", "dev", "serve", "charts", "tiled"]
 
 [[package]]
 name = "lazy-importer"

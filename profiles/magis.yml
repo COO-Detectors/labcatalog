@@ -1,0 +1,176 @@
+# MAGIS-100 science cameras (Teledyne/LUCID TRI204S-M, 4504x4504 CMOS, Mono12), acquired with
+# OPMD_dh (aravis). HDF5 files read by the core HDF5 reader: root attributes = primary keywords,
+# one dataset per frame (arrays/Image_NNNN, with per-frame attributes), tables/Radiometry
+# (power-meter time series). This form of the data has no sidecars: everything comes from
+# paths, filenames and HDF5 attributes. (A second form, with YAML sidecars written from the
+# OPMD_dh database, is not covered yet.)
+#
+# Layout, relative to the repo top:
+#   cameras/<testdir>/<camera serial>/[<subdirs>/]<run>/<procedure>-<step>-<sub>_<time>.H5
+#   <run> is the procedure start, YYYY-MM-DD_HH-MM-SS in UTC; a few runs sit in named
+#   subdirectories (POE_test/direct_power, old/testing/<run>, _first_attempts/<run>, ...).
+#   One file = one step of the procedure (e.g. 10 frames at one exposure time).
+#   <time> in the filename is local time at the lab (Europe/London): when the file was written,
+#   after its last frame. Checked on microplastics/231800583/2025-04-14_08-59-37: the run
+#   directory, procedure_log.txt and the frames' system_timestamp (UTC ns) agree on that.
+# The procedure name does not always match <testdir>: microplastics runs use MAGISMTF, etalon and
+# misc runs use MAGISDark.
+# lenses/OTF/... (lens OTF measurements, other filename grammars) is not matched yet.
+profile: magis
+
+match:
+  rel_path_regex: '^cameras/.*\.H5$'
+
+path:
+  - name: camera
+    regex: '^cameras/(?P<testdir>[^/]+)/(?P<serial>\d+)/(?:(?P<subdir>.+)/)?(?P<run>[^/]+)/[^/]+$'
+
+filename:
+  - name: step
+    regex: '^(?P<procedure>[A-Za-z_]+?)-(?P<step>\d+)-(?P<sub>\d+)_(?P<ts>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})\.H5$'
+
+field_types:
+  step: int
+  sub: int
+
+derive:
+  test_type:
+    from: testdir
+    map: {PTC_Continuous: ptc_continuous, PTC_Flash: ptc_flash, QE: qe, MTF: mtf}
+
+grouping:
+  test_run: {rule: one_directory}
+  exposure_key: [step, sub, ts]              # one camera per run: each file is its own exposure
+
+concepts:
+  device: {keyword: Camera/serial_number, fallback: {field: serial}}
+  test_type: {field: test_type}
+  test_run: {field: run}
+  # Bias runs take minimum-exposure frames; every other test integrates (lit or dark).
+  image_type:
+    cases:
+      - {when: "field.test_type == 'bias'", value: bias}
+      - {value: exposure}
+  # Illumination (user): sometimes an LED, sometimes a laser, and the monochromator on QE runs.
+  # Evidence (2026-12-24, all 361 procedure_log.txt + one file per test type):
+  # - QE files record the source in their headers: root `illuminator/*` (QTH lamp preset,
+  #   limit, hours; monochromator wavelength, grating, filter) and per frame
+  #   `illuminator/QTH_Amps`, `QTH_Watts`, `monoch_shutter`. No other test type has light
+  #   attributes. All 13 completed QE logs set a wavelength per step and end "turning off lamp".
+  # - Every completed run of MAGISSuperflat, MAGIS_PTC_Continuous, MAGIS_PTC_Flash and MAGISMTF
+  #   (microplastics included) ends "turning off LED" (223 logs); no bias, dark, etalon or misc
+  #   log does, so it is not a cleanup every procedure runs. Runs whose log stops before the end
+  #   (aborted) are taken to be lit like their procedure.
+  # - The laser is recorded nowhere. Etalon and misc runs use MAGISDark, which controls no light
+  #   source, so what lit them stays undecided (a per-run override can say, with a reason).
+  # The LED's colour/wavelength is not recorded. The power meter's wavelength is its own setting
+  # (700 nm on a bias), not evidence of the light.
+  light_source:
+    cases:
+      - {when: "field.test_type in ('bias', 'dark')", value: none}
+      - {when: "coalesce(concept.monochromator_shutter, True) == False", value: none}
+      - {when: "coalesce(concept.monochromator_shutter, False) and coalesce(concept.lamp_current, 0) > 0", value: monochromator}
+      - {when: "field.procedure in ('MAGISSuperflat', 'MAGIS_PTC_Continuous', 'MAGIS_PTC_Flash', 'MAGISMTF')", value: led}
+      - {when: "field.procedure == 'MAGISQE'", value: monochromator}   # frames whose headers are not read yet
+      - {undecided: true}
+  illumination_pattern:
+    cases:
+      - {when: "concept.light_source == 'none'", value: null}
+      - {when: "field.procedure in ('MAGISSuperflat', 'MAGIS_PTC_Continuous', 'MAGIS_PTC_Flash')", value: flat}
+      - {undecided: true}       # QE, MTF (a target: which pattern is not recorded), etalon, misc
+  wavelength:
+    cases:
+      - {when: "concept.light_source == 'none'", value: null}
+      - {when: "concept.light_source == 'monochromator'", value: {keyword: illuminator/monoch_wavelen, unit: nm}}
+      - {undecided: true}       # LED wavelength not recorded
+  # Monochromator and QTH lamp: QE runs only (empty by rule elsewhere)
+  monochromator_setting:
+    type: float
+    unit: nm
+    description: "Monochromator wavelength setting (illuminator/monoch_wavelen)"
+    cases:
+      - {when: "field.procedure == 'MAGISQE'", value: {keyword: illuminator/monoch_wavelen, unit: nm}}
+      - {value: null}          # no lamp or monochromator outside QE runs
+  monochromator_grating:
+    type: int
+    description: "Monochromator grating number"
+    cases:
+      - {when: "field.procedure == 'MAGISQE'", value: {keyword: illuminator/monoch_grating}}
+      - {value: null}          # no lamp or monochromator outside QE runs
+  monochromator_filter:
+    type: int
+    description: "Monochromator order-sorting filter number"
+    cases:
+      - {when: "field.procedure == 'MAGISQE'", value: {keyword: illuminator/monoch_filter}}
+      - {value: null}          # no lamp or monochromator outside QE runs
+  monochromator_shutter:
+    type: bool
+    description: "Monochromator shutter open during the (first) frame"
+    cases:
+      - {when: "field.procedure == 'MAGISQE'", value: {keyword: illuminator/monoch_shutter, scope: '^arrays/Image_\d+$'}}
+      - {value: null}          # no lamp or monochromator outside QE runs
+  lamp_current:
+    type: float
+    unit: A
+    description: "QTH lamp current during the (first) frame"
+    cases:
+      - {when: "field.procedure == 'MAGISQE'", value: {keyword: illuminator/QTH_Amps, scope: '^arrays/Image_\d+$', unit: A}}
+      - {value: null}          # no lamp or monochromator outside QE runs
+  lamp_power:
+    type: float
+    unit: W
+    description: "QTH lamp power during the (first) frame"
+    cases:
+      - {when: "field.procedure == 'MAGISQE'", value: {keyword: illuminator/QTH_Watts, scope: '^arrays/Image_\d+$', unit: W}}
+      - {value: null}          # no lamp or monochromator outside QE runs
+  lamp_current_preset:
+    type: float
+    unit: A
+    description: "QTH lamp current preset"
+    cases:
+      - {when: "field.procedure == 'MAGISQE'", value: {keyword: illuminator/QTH_AmpPreset, unit: A}}
+      - {value: null}          # no lamp or monochromator outside QE runs
+  lamp_hours:
+    type: float
+    unit: h
+    description: "QTH lamp hours counter"
+    cases:
+      - {when: "field.procedure == 'MAGISQE'", value: {keyword: illuminator/QTH_LampHours, unit: h}}
+      - {value: null}          # no lamp or monochromator outside QE runs
+  procedure: {field: procedure, type: str, description: "OPMD_dh procedure that took the file (MAGISBias, MAGISDark, MAGISMTF, MAGIS_PTC_Continuous, ...)"}
+  step: {field: step, type: int, description: "Step number within the procedure (one file per step)"}
+  # The first frame's system clock (Unix ns, UTC); the filename's local time for files whose
+  # headers are not extracted (whole seconds, written after the last frame).
+  timestamp:
+    keyword: system_timestamp
+    scope: '^arrays/Image_\d+$'
+    epoch: ns
+    fallback: {field: ts, format: '%Y-%m-%d_%H-%M-%S', tz: Europe/London}
+  exposure_time: {keyword: Camera/exposure_time_us, unit: us}
+  detector_temp: {keyword: Camera/sensor_temperature, unit: degC}
+  # Camera settings
+  camera_gain: {keyword: Camera/gain, type: float, description: "Camera gain setting as recorded (Camera/gain; units not recorded)"}
+  black_level: {keyword: Camera/black_level, type: float, description: "Camera black level setting (Camera/black_level)"}
+  pixel_format: {keyword: Camera/pixel_format, type: str, description: "Camera pixel format (Mono12, ...)"}
+  acq_mode: {keyword: Camera/acq_mode, type: str, description: "Camera acquisition mode (SingleFrame, ...)"}
+  trigger_mode: {keyword: Camera/trigger_mode, type: str, description: "Camera trigger mode"}
+  frame_rate: {keyword: Camera/framerate, type: float, unit: Hz, description: "Camera frame rate setting"}
+  camera_model: {keyword: Camera/model_name, type: str, description: "Camera model (Camera/model_name)"}
+  firmware_version: {keyword: Camera/firmware_version, type: str, description: "Camera firmware version"}
+  # Thermal control: a TEC loop on a PT100 and a chiller. Neither setpoint is the sensor's.
+  tec_setpoint: {keyword: Temp_controller/setpoint, type: float, unit: degC, description: "TEC controller setpoint (Temp_controller/setpoint; controls the PT100, not the sensor)"}
+  pt100_temperature: {keyword: Temp_controller/pt100_temperature, type: float, unit: degC, description: "PT100 temperature read by the TEC controller"}
+  chiller_setpoint: {keyword: Chiller/setpoint, type: float, unit: degC, description: "Chiller setpoint"}
+  chiller_temperature: {keyword: Chiller/pump_temperature, type: float, unit: degC, description: "Chiller pump temperature"}
+  # Newport power meter. Its wavelength is the meter's responsivity setting, which need not be
+  # the light's (200 nm on the 2025-04-14 microplastics run).
+  photodiode_power: {keyword: Power_meter/power, type: float, unit: W, description: "Optical power on the power meter (Power_meter/power; one reading per file, a time series is in tables/Radiometry)"}
+  powermeter_wavelength: {keyword: Power_meter/powermeter_wavelen, type: float, unit: nm, description: "Wavelength the power meter's responsivity is set for (not necessarily the illumination wavelength)"}
+  powermeter_responsivity: {keyword: Power_meter/responsivity, type: float, unit: A/W, description: "Power meter responsivity at its wavelength setting"}
+  motion_stage_position: {keyword: Motion_stage/position_counter, type: float, unit: mm, description: "Motion stage position counter"}
+
+browse:
+  facets:
+    files: [test_type, image_type, light_source, procedure, content_present]
+    runs: [test_type, device]
+  indexes: [exposure_time, detector_temp]

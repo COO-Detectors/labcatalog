@@ -92,7 +92,7 @@ arguments and prints.
 | `backends/` | `Backend`, `PosixBackend`, `AnnexBackend` | `enumerate`, `content_id`, `open`, `local_path` per storage type |
 | `locate.py` | `ContentLocator` | content_id -> a readable local file over the configured sources (for anything serving content) |
 | `scan.py` | `Scanner`, `ScanStats` | bind a source's files to profiles; paths, content IDs, locations, pruning |
-| `extract/` | `HeaderReader`, `FitsHeaderReader`, `Extractor` | every card of every HDU, and declared tables, into the raw DB |
+| `extract/` | `HeaderReader`, `FitsHeaderReader`, `Hdf5HeaderReader`, `Extractor` | every card of every HDU, and declared tables, into the raw DB. HDF5: the root group's attributes are HDU 0 (`PRIMARY`), then every dataset and every group with attributes, named by path, with `_shape`/`_ndim`/`_dtype` pseudo-cards for datasets |
 | `sidecars.py` | `SidecarSpec`, `SidecarReader` | declared sidecars: core parsers, the extract pass, key-path lookup and `drop` |
 | `discover/` | `Discoverer`, `KeywordStats`, `ScopeStats`, `Registry`, `ProfileDraft` | streaming inventory per profile, variant and HDU scope; registry and draft profile |
 | `concepts/` | `Vocabulary`, `ConceptMapping`, `Override`, `Resolver`, `ConceptTables`, `MappingCheck` | vocabulary (`concepts.yml`), mapping sources, per-run overrides, expressions, units, `resolve`, the generated tables and indexes, `check` |

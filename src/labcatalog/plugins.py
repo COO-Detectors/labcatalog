@@ -52,12 +52,14 @@ class PluginRegistry:
     def default(cls, load_entry_points: bool = True) -> PluginRegistry:
         """Core backends and readers, plus every installed plugin."""
         from .extract.fits import FitsHeaderReader
+        from .extract.hdf5 import Hdf5HeaderReader
         from .sidecars import CORE_PARSERS
 
         reg = cls()
         for b in BUILTIN.values():
             reg.add_backend(b)
         reg.add_reader(FitsHeaderReader())
+        reg.add_reader(Hdf5HeaderReader())
         for name, fn in CORE_PARSERS.items():
             reg.add_parser(name, fn)
         if load_entry_points:

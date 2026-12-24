@@ -163,8 +163,12 @@ class Discoverer:
             reports[name] = st
 
         field_names = sorted({k for f in files for k in f.fields})
+        # the reader versions this profile's files were actually read with
+        used = (self.raw.extractors(f.content_id for f in files if f.content_id)
+                if self.raw is not None else set())
         return Registry(
-            profile=profile, generated=generated, extractor=self.extractor, files=len(files),
+            profile=profile, generated=generated,
+            extractor="+".join(sorted(used)) or self.extractor, files=len(files),
             runs=len({f.run for f in files}), filename_fields=field_names,
             sample_files=len(sample_files) if len(sample_files) < len(files) else None,
             scopes={name: st.report(field_names, len(files))

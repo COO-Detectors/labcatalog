@@ -1,4 +1,4 @@
-"""Header reader interface: one implementation per file format (FITS in the core)."""
+"""Header reader interface: one implementation per file format (FITS and HDF5 in the core)."""
 from __future__ import annotations
 
 from abc import ABC, abstractmethod

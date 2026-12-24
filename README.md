@@ -1,7 +1,7 @@
 # labcatalog
 
 A metadata catalog for **lab detector test data**: CCD/CMOS/IR characterization runs (PTC, QE,
-dark, linearity, ...) stored as FITS files. It answers questions like "which flats of device X
+dark, linearity, ...) stored as FITS or HDF5 files. It answers questions like "which flats of device X
 were taken at -70 V back bias and 160 K?" without opening the files, and gives a browsable web
 view of runs, exposures and files.
 
@@ -52,7 +52,7 @@ Python 3.10 or newer.
 pip install -e '.[fits,serve]'
 ```
 
-The extras: `fits` (astropy, needed to read FITS), `serve` (Datasette and labcatalog's display
+The extras: `fits` (astropy, needed to read FITS), `hdf5` (h5py, needed to read HDF5), `serve` (Datasette and labcatalog's display
 plugin), `charts` (chart plugins for Datasette, Python 3.11+), `tiled` (the Tiled server, Python
 3.11+), `dev` (pytest). With [uv](https://docs.astral.sh/uv/): `uv sync --extra fits --extra serve`.
 
@@ -88,17 +88,20 @@ read again.
 - [`profiles/dtu_v0.yml`](profiles/dtu_v0.yml): a complete, commented real profile.
 - [`profiles/opmd_teststand.yml`](profiles/opmd_teststand.yml): a second instrument (Oxford
   OPMD), with per-output voltage patterns and JSON run notes.
+- [`profiles/magis.yml`](profiles/magis.yml): MAGIS-100 science cameras, HDF5 files with no
+  sidecars (paths, filenames and HDF5 attributes only).
 
 Plots and analysis (PTC curves, QE, ...) are not part of labcatalog: they are done in the
 external analysis tool eregion.
 
 ## Status
 
-Built: posix and git-annex sources, content identity, header/table/sidecar extraction, discovery,
+Built: posix and git-annex sources, content identity, header/table/sidecar extraction (FITS and
+HDF5 headers), discovery,
 the concept layer with generated tables and indexes, Datasette metadata and display plugin
 (with chart dashboards and which files are present in an annex checkout),
 packages for serving elsewhere, notes on runs and files (in a git repository of their own), and (as a spike) Tiled access to pixel data by content ID.
-Profiles for two instruments (DTU, Oxford OPMD).
+Profiles for three instruments (DTU, Oxford OPMD, MAGIS-100 cameras).
 
 Not built yet: time-window sidecar joins (monochromator and
 photodiode logs), a background hasher, image previews, Tiled table

@@ -162,7 +162,8 @@ Tsweep, consistency), tdi (IPhisweep) 2,832, bintest 2,320, vcho 1,840, manual 3
 
 ## Status
 Built: config formats, posix + annex backends, identity, schema, `labcatalog scan` (filename parsing,
-completeness check per run (directory) by a profile-declared field (`grouping.complete_by`), overlap report), header extraction into a raw-header DB (`extract`), and
+completeness check per run (directory) by a profile-declared field (`grouping.complete_by`), overlap report), header extraction into a raw-header DB (`extract`; readers: FITS, and HDF5 = root attributes as HDU 0 `PRIMARY`, then
+every dataset and attribute-carrying group named by path, `_shape`/`_ndim`/`_dtype` pseudo-cards, extra `hdf5`), and
 discovery (`discover`: registry in the `attribute` table + `<profile>.registry.yml`/`.draft.yml`).
 Drafts are profile syntax and never guess meanings (decided: guessing which keyword is which
 concept does not scale over instruments and would put instrument knowledge in core): `concepts:`
@@ -191,7 +192,8 @@ reports values neither the vocabulary nor the profile lists (all resolved files)
 readout kind: bias, exposure (integration, lit or dark), ppump; light_source, illumination_pattern
 and color have lists too. Both profiles `map:` their strings onto these and keep the raw word as
 `daq_image_type`; opmd declares `spectrum`. A `cases:` entry with value null, or no entry
-matching, stores an explicit empty value (both value columns NULL; `Empty`, a Missing subclass):
+matching, stores an explicit empty value (both value columns NULL; `Empty`, a Missing subclass; an entry
+`{undecided: true}` gives no value instead, counted missing):
 not counted missing, no fallback tried, `check` shows "N empty by rule"; an override's null does
 the same. dtu_v0 illumination: bias none, lit time > 0 led (pattern flat, color from LED card or
 test_metadata.LED), lit time 0 none. Real DTU: check finds no problems.
@@ -588,6 +590,61 @@ Annex forms seen here (all handled by backends/annex.py, tested in test_extract_
   Windows mapping of `:`). Rel paths keep git's spelling; the disk spelling is only used to open.
 - Windows git-annex `find` cannot see the WSL symlinks; use `whereis` on explicit paths, or fetch in WSL.
 Zero-config scan of the whole repo takes ~1.5 min on Windows.
+
+## Third fixture: MAGIS-100 science cameras (profiles/magis.yml, HDF5)
+~/dettest_data/magis_testdata: datalad/git-annex, **MD5E** keys (content_id needs the bytes, so
+unfetched files stay out of the generated tables, as for DTU), acquired with OPMD_dh (aravis) on
+pplxdaq30 (Oxford). Two forms exist (user): with YAML sidecars written from the OPMD_dh database,
+and without (paths, filenames, HDF5 attributes only). **This checkout is the second form**; the
+first is not covered yet (dh_meta/*.yml here are procedure/component definitions, not per-run).
+- 4,903 files: 4,176 camera `.H5` under `cameras/<testdir>/<serial>/[<subdirs>/]<run>/`
+  (bias, dark, superflat, PTC_Continuous, PTC_Flash, QE, MTF, microplastics, etalon, misc; 7
+  cameras), 311 lens OTF `.H5` under `lenses/OTF/<lens>/<run>/` (other filename grammars, not
+  matched yet), 361+ `procedure_log.txt` (one per run; annexed), `dh_meta/` YAML.
+- Filenames `<procedure>-<step>-<sub>_<YYYY-MM-DD_HH-MM-SS>.H5`: one file = one procedure step
+  (e.g. 10 frames at one exposure time); sub always 0. Procedure != testdir for microplastics
+  (MAGISMTF), etalon and misc (MAGISDark). Run directories may sit in named subdirectories
+  (POE_test/direct_power, old/testing, _first_attempts, noTarget).
+- **Times:** the run directory is the procedure start in **UTC**; the filename and
+  procedure_log.txt are **local (Europe/London)**, the filename being when the file was written
+  (after its last frame); frames' `system_timestamp` = Unix ns UTC. Checked on one run
+  (microplastics/231800583/2025-04-14_08-59-37). Hence the generic mapping options `epoch:`,
+  `format:` and `tz:` (all times stored as naive UTC).
+- HDF5 layout (2 files present, 147 MB each, 4504x4504 uint16 gzip): root attributes
+  `Camera/*` (exposure_time_us, gain, black_level, sensor_temperature degC, serial_number, model
+  TRI204S-M, pixel_format Mono12, framerate, acq/trigger mode), `Chiller/*`, `Temp_controller/*`
+  (TEC setpoint + PT100: not the sensor), `Power_meter/*` (power W, wavelength = the meter's
+  responsivity setting, 200 nm here, responsivity), `Motion_stage/*`, `_File/*`; units as sibling
+  `<name>_unit` attributes (a DAQ convention: profiles state units, the reader keeps them as
+  cards). `arrays/Image_NNNN` = one dataset per frame with per-frame attributes (Camera/power,
+  pressure, sensor temperature, TEC current/voltage, system_timestamp); `experiment metadata`
+  group (procedure_uuid, power meter detector model/cal date); `tables/Radiometry/Power (W)`
+  (power-meter time series). Root `system_timestamp` = the last frame's.
+- procedure_log.txt lists each step's parameters (`{'gain': 0, 'exposure_time': 10000,
+  'nframes': 10}`, exposure in us), the procedure UUID, and "turning off LED": a plugin parser
+  could give unfetched files their exposure time (not built).
+- **Illumination (user):** sometimes an LED, sometimes a laser, and the monochromator on QE.
+  Evidence (2026-12-24, all 361 procedure logs + the fetched sample, one file per test type):
+  QE files record the source in headers: root `illuminator/*` (QTH_AmpPreset/AmpLimit/
+  LampHours, monoch_wavelen nm, monoch_grating, monoch_filter) and per frame `QTH_Amps`,
+  `QTH_Watts`, `monoch_shutter`; no other test type has light attributes. Every completed run of
+  MAGISSuperflat / MAGIS_PTC_Continuous / MAGIS_PTC_Flash / MAGISMTF (microplastics included)
+  ends "turning off LED" (223 logs) and no bias/dark/etalon/misc log does, so it is not a
+  generic cleanup; all 13 completed QE logs set a wavelength per step and end "turning off
+  lamp". The laser appears nowhere: etalon and misc use MAGISDark, which controls no source.
+  Rules (profile): bias/dark none; QE shutter closed none; shutter open + lamp current >0
+  monochromator (wavelength = monoch_wavelen); LED procedures led (aborted runs whose log stops
+  early taken as their procedure); MAGISQE without headers monochromator; etalon/misc
+  `{undecided: true}` (a `cases:` entry: no value, counted missing, unlike no entry matching =
+  empty by rule). illumination_pattern flat for superflat/PTC only (MTF target pattern, QE,
+  etalon, misc undecided); LED wavelength/colour not recorded (undecided). Lamp and
+  monochromator concepts are QE-only (empty by rule elsewhere; a profile concept with `type`
+  may now give `unit` on a `cases:` mapping). Power-meter wavelength is the meter's setting (700
+  nm on a bias): not light evidence.
+- Real resolve (12 files, all test types): `check` reports only the undecided values (etalon/
+  misc light source, pattern of MTF/QE/etalon/misc, LED wavelength).
+- Fetch list (local only, in .git/info/exclude): fixtures/fetch_magis.txt, smallest step file of
+  each test type (1.9 GB) + every procedure_log.txt.
 
 User docs: README.md (overview, quick start), docs/usage.md (workflow, keeping up to date,
 troubleshooting, command reference), docs/profiles.md (every profile section),

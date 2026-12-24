@@ -207,7 +207,7 @@ Sources:
 
 | source | value |
 |---|---|
-| `keyword: NAME` | a header card of the primary HDU; with `scope: REGEX`, of the HDUs whose EXTNAME matches (for a qualified concept, one value per HDU, qualified by EXTNAME) |
+| `keyword: NAME` | a header card of the primary HDU; with `scope: REGEX`, of the HDUs whose EXTNAME matches (for a qualified concept, one value per HDU, qualified by EXTNAME). In HDF5 files the primary HDU is the root group's attributes and EXTNAME is the group or dataset path (`arrays/Image_0000`) |
 | `field: NAME` | a path/filename field |
 | `expr: "..."` | arithmetic: numbers, `+ - * /`, parentheses, `min max abs round`; names are primary-header keywords, `field.NAME`, `concept.NAME`, and `kw("MJD-0BS")` for keywords that are not valid names. Also conditions (see [Conditions](#conditions)), which give a bool |
 | `cases: [...]` | an ordered list of `{when: CONDITION, value: V}`: the first entry whose condition holds gives the value. `V` is a literal in the concept's unit, `null`, or another mapping (with its own `unit:`, `fallback:`...). An entry without `when` (last only) is the default. See [Conditions](#conditions) |
@@ -234,6 +234,14 @@ Options:
   their meanings (`values: {spectrum: "a spectrum of the light source"}`). Documentation and
   `check` only: editing it re-resolves nothing.
 - `occurrence: first|last`: which copy of a duplicated card to use.
+- `epoch: s|ms|us|ns` (datetime concepts): the source is Unix time in that unit; it becomes a
+  UTC time (`{keyword: system_timestamp, scope: '^arrays/Image_\d+$', epoch: ns}` in magis).
+- `format` (datetime concepts): a `strptime` format for text times that are not ISO 8601
+  (`'%Y-%m-%d_%H-%M-%S'`). ISO 8601 and compact `YYYYMMDDhhmmss` need no format.
+- `tz` (datetime concepts): the time zone a text time without an offset is in
+  (`Europe/London`); it is stored as UTC, like every other time. Without `tz` such times are
+  stored as written (FITS `DATE-OBS` is UTC by convention). On Windows `tz` needs the `tzdata`
+  package.
 - `fallback`: another mapping, tried when this one gives no value (e.g. a card missing from some
   frames, filled from the run plan).
 - `type`, `unit`, `description`, `qualified`: give these to define a concept of the profile's own
@@ -273,6 +281,17 @@ wavelength:
   cases:
     - when: "concept.light_source == 'monochromator'"
       value: {keyword: MONOWL, unit: nm, fallback: {field: wl_tag, unit: nm}}
+```
+
+If no entry matches, the concept is stored as empty by rule (counted as decided, not missing).
+When a rule can only decide some files, end it with `{undecided: true}` (with or without
+`when`): those files get no value and stay counted as missing, as when nothing records it:
+
+```yaml
+light_source:                           # magis: only bias and dark runs are known to be unlit
+  cases:
+    - {when: "field.test_type in ('bias', 'dark')", value: none}
+    - {undecided: true}
 ```
 
 Concepts used through `concept.X` (in conditions and in case mappings) are computed first;

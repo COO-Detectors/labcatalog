@@ -21,7 +21,9 @@ source key; the others are options.
   cases: [...]             an ordered list of {when: CONDITION, value: V}; the first entry whose
                            condition holds gives the value (V = a literal in the concept's unit,
                            or another mapping); an entry without `when` (last only) is the
-                           default. A condition that cannot be decided (it needs a missing name,
+                           default; {when: C, undecided: true} gives no value (still missing,
+                           unlike no entry matching, which is empty by rule). A condition that
+                           cannot be decided (it needs a missing name,
                            see expr.py) stops the list: no value, rather than a later case's
 
 Options: unit (the source's unit, converted to the concept's), map ({raw value: value}),
@@ -36,7 +38,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from ..model import Hdu, TableData
@@ -48,7 +50,9 @@ from .vocabulary import Concept, known_values
 SOURCE_KEYS = ("keyword", "field", "expr", "pattern", "table", "plugin", "sidecar", "present",
                "cases")
 OPTION_KEYS = {"unit", "map", "occurrence", "scope", "column", "rows", "path", "fallback",
-               "type", "description", "qualified", "core", "values"}
+               "type", "description", "qualified", "core", "values", "epoch", "format", "tz"}
+UNDECIDED = object()  # a `cases:` entry with `undecided: true`
+EPOCH_SCALE = {"s": 1, "ms": 1e3, "us": 1e6, "ns": 1e9}  # Unix time units for `epoch:`
 FILE_LEVEL = -1  # hdu_index of a value that belongs to the whole file
 
 
@@ -125,6 +129,25 @@ def _typed(c: Concept, v: Any) -> Any:
         raise BadValue(f"{c.name}: {v!r}: {e}") from None
 
 
+def _from_epoch(v: Any, unit: str) -> str:
+    """Unix time (seconds since 1970-01-01 UTC, in `unit`) as a naive UTC ISO 8601 string,
+    the form FITS DATE-OBS values take, so timestamps from both sort together."""
+    try:
+        t = float(v) / EPOCH_SCALE[unit]
+        return datetime.fromtimestamp(t, timezone.utc).replace(tzinfo=None).isoformat()
+    except (TypeError, ValueError, OverflowError, OSError) as e:
+        raise BadValue(f"{v!r} is not Unix time in {unit}: {e}") from None
+
+
+def _to_utc(iso: str, tz) -> str:
+    """A naive ISO time read as local time in `tz`, as naive UTC (an aware time is converted
+    from its own offset)."""
+    t = datetime.fromisoformat(iso)
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=tz)
+    return t.astimezone(timezone.utc).replace(tzinfo=None).isoformat()
+
+
 class ConceptMapping:
     """A compiled mapping for one concept."""
 
@@ -147,6 +170,23 @@ class ConceptMapping:
         except ValueError as e:
             raise MappingError(f"{concept.name}: {e}") from None
         self.vmap = m.get("map")
+        self.epoch = m.get("epoch")
+        if self.epoch is not None:
+            if concept.type != "datetime":
+                raise MappingError(f"{concept.name}: `epoch` applies to datetime concepts only")
+            if self.epoch not in EPOCH_SCALE:
+                raise MappingError(f"{concept.name}: `epoch` must be one of "
+                                   f"{', '.join(EPOCH_SCALE)} (got {self.epoch!r})")
+        self.dt_format, self.tz = m.get("format"), None
+        if (self.dt_format is not None or m.get("tz") is not None) and concept.type != "datetime":
+            raise MappingError(f"{concept.name}: `format` and `tz` apply to datetime concepts only")
+        if m.get("tz") is not None:
+            from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+            try:
+                self.tz = ZoneInfo(str(m["tz"]))
+            except (ZoneInfoNotFoundError, ValueError) as e:
+                raise MappingError(f"{concept.name}: unknown time zone {m['tz']!r} ({e}); on "
+                                   "Windows install the tzdata package") from None
         try:
             self.known_values = dict(known_values(concept.name, concept.type, m.get("values")))
         except ValueError as e:
@@ -184,7 +224,9 @@ class ConceptMapping:
                 raise MappingError(f"{concept.name}: a present source needs an unqualified "
                                    "bool concept")
         elif self.kind == "cases":
-            if "unit" in m:
+            # `unit` with `type` defines a profile concept's unit (literals are in it); on a
+            # vocabulary concept it would wrongly suggest the literals get converted
+            if "unit" in m and "type" not in m:
                 raise MappingError(f"{concept.name}: give `unit` inside a case's mapping; "
                                    "literal case values are in the concept's unit")
             self.cases = self._compile_cases(concept, self.arg, functions)
@@ -207,15 +249,20 @@ class ConceptMapping:
 
     @staticmethod
     def _compile_cases(concept: Concept, spec: Any, functions: Mapping[str, Any]) -> list:
-        """[(condition or None, literal, mapping or None)], checked at load."""
+        """[(condition or None, literal, mapping or None)], checked at load. An entry
+        `{when: C, undecided: true}` gives no value (counted missing, never empty by rule): what
+        a rule cannot decide yet, e.g. a light source the files do not record; its literal is
+        the UNDECIDED sentinel."""
         if not isinstance(spec, list) or not spec:
             raise MappingError(f"{concept.name}: `cases` must be a non-empty list")
         out = []
         for i, e in enumerate(spec):
             at = f"{concept.name}: cases[{i}]"
-            if not isinstance(e, Mapping) or "value" not in e or set(e) - {"when", "value"}:
-                raise MappingError(f"{at}: an entry is {{when: CONDITION, value: V}} "
-                                   "(when optional on the last)")
+            if (not isinstance(e, Mapping) or len({"value", "undecided"} & set(e)) != 1
+                    or set(e) - {"when", "value", "undecided"}
+                    or ("undecided" in e and e["undecided"] is not True)):
+                raise MappingError(f"{at}: an entry is {{when: CONDITION, value: V}} or "
+                                   "{when: CONDITION, undecided: true} (when optional on the last)")
             cond = None
             if "when" in e:
                 try:
@@ -224,6 +271,9 @@ class ConceptMapping:
                     raise MappingError(f"{at}: {err}") from None
             elif i != len(spec) - 1:
                 raise MappingError(f"{at}: only the last entry may leave out `when`")
+            if "undecided" in e:
+                out.append((cond, UNDECIDED, None))
+                continue
             v, sub = e["value"], None
             if isinstance(v, Mapping):
                 defining = sorted({"type", "description", "qualified", "core"} & set(v))
@@ -340,7 +390,17 @@ class ConceptMapping:
             if self.vmap is not None and v in self.vmap:
                 v = self.vmap[v]
             try:
+                if self.epoch is not None and v is not None and not isinstance(v, str):
+                    v = _from_epoch(v, self.epoch)
+                elif self.dt_format is not None and isinstance(v, str):
+                    try:
+                        v = datetime.strptime(v.strip(), self.dt_format).isoformat()
+                    except ValueError as e:
+                        raise BadValue(f"{self.concept.name}: {v!r}: {e}") from None
+                local = isinstance(v, str)  # `tz` reads text times; Unix time is UTC already
                 v = _typed(self.concept, v)
+                if self.tz is not None and local:
+                    v = _to_utc(v, self.tz)
             except Missing:
                 continue
             except BadValue as e:
@@ -420,6 +480,8 @@ class ConceptMapping:
                     if not r:
                         continue
                 if sub is None:
+                    if literal is UNDECIDED:
+                        raise Missing("cases")   # undecided: true
                     if literal is None:
                         raise Empty("cases")     # value: null
                     return [("", FILE_LEVEL, literal)]

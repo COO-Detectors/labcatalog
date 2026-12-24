@@ -490,6 +490,17 @@ class RawHeaderStore(_Store):
         keep = set(extractors) if extractors is not None else None
         return {cid for cid, ex in self.db.execute(q) if keep is None or ex in keep}
 
+    def extractors(self, content_ids: Iterable[str]) -> set[str]:
+        """Reader versions these files were extracted with (without error)."""
+        ids = list(content_ids)
+        out: set[str] = set()
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            out |= {r[0] for r in self.db.execute(
+                f"SELECT DISTINCT extractor FROM extraction WHERE error IS NULL AND content_id IN "
+                f"({','.join('?' * len(chunk))})", chunk)}
+        return out
+
     def store(self, content_id: str, hdus: list[Hdu] | None, extractor: str,
               error: str | None = None) -> None:
         self.db.execute("DELETE FROM hdu WHERE content_id=?", (content_id,))
