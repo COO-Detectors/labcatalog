@@ -70,7 +70,7 @@ concepts:
     values:
       flat: "Uniform illumination (flat field)"
       spot: "One or more projected spots"
-      mtf: "A projected resolution target (MTF test pattern)"
+      mtf_usaf: "A projected USAF 1951 resolution target (MTF test pattern)"
       speckle: "A laser speckle pattern"
 
   bandwidth:

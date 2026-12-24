@@ -162,7 +162,7 @@ others as the instrument allows. The vocabulary
 | `detector_temp` | K | measured |
 | `detector_temp_setpoint` | K | |
 | `light_source` | text | what emits: none, monochromator, led, laser, fe55, ... |
-| `illumination_pattern` | text | what the optics put on the detector: flat, spot, mtf, speckle, ...; empty when dark |
+| `illumination_pattern` | text | what the optics put on the detector: flat, spot, mtf_usaf, speckle, ...; empty when dark |
 | `wavelength` | nm | centre of narrowband light when reasonably known (monochromator setting, laser line, LED nominal peak) |
 | `bandwidth` | nm | FWHM of narrowband light, when known |
 | `color` | text | loose colour label (red, green, blue, white, ...) when the wavelength is not known; may be set alongside it |
@@ -335,10 +335,11 @@ looking at the frames or the lab book. A profile sets them per run, with the rea
 ```yaml
 overrides:
   - runs: [Oxford/CCD/E2V-CCD250-034/sflat_550/1/20201118-163730]
-    set: {test_type: mtf}
+    set: {illumination_pattern: mtf_usaf}
     why: >-
-      Not a superflat: an MTF test pattern (USAF target) projected through the projection
-      system. Seen in the frames (2026-12-24); metadata.json notes "gate width USAF".
+      Run as a superflat, but the detector saw an MTF test pattern (USAF target) projected
+      through the projection system. Seen in the frames (2026-12-24); metadata.json notes
+      "gate width USAF".
 ```
 
 - `runs`: run keys (the `run_key` column: repo-relative run directories); `*` and `?` are glob

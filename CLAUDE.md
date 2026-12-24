@@ -188,8 +188,8 @@ entry last only; `unit` not allowed on the cases mapping itself. `concept.X` in 
 case mappings orders resolution. opmd_teststand: light_source (bias none, fe55, speckle laser,
 lambda monochromator, LED from LED_ENABLE / metadata.json led / led_channel, lamp = LIGHT and
 LAMPCUR > 0, else none), illumination_pattern (spot/speckle by test type, else flat when lit;
-override mtf for the USAF run), wavelength (MONOWL, filename, run plan for the lamp; CV-LS
-nominal 625/530/460 by led_channel), color (green before 2020, CV-LS by channel; 1-based R,G,B,W
+override mtf_usaf for the USAF run), wavelength (MONOWL, filename, run plan for the lamp; CV-LS
+nominal 625/530/460 by led_channel), color (green when no led_channel: the fixed LED until 2024, CV-LS by channel; 1-based R,G,B,W
 inferred). On master: the 42 extracted frames all decided; ~50k header-less frames decided from
 paths and run plans, ~60k wait for headers.
 Concept layer (`resolve`, package `concepts/`): vocabulary `concepts/concepts.yml` (core concepts
@@ -334,7 +334,8 @@ test type, sidecars, timing notes) and `archon_base` <- `opmd_teststand` (first 
 core concepts, OD/RD/OG voltages as `pattern:` sources (48 qualifiers), back bias setpoint +
 measured, raw light flags (MONOWL, LIGHT, LED_ENABLE, LAMPCUR) as profile concepts, metadata.json
 `name`/`notes` as run_name/run_notes, `run_complete` = metadata.json present (master: 23 of 458
-runs without one), override test_type `mtf` for sflat_550/1/20201118-163730 (the USAF
+runs without one), override illumination_pattern `mtf_usaf` for sflat_550/1/20201118-163730 (test_type stays
+superflat, decided by the user; the USAF
 projection); illumination concepts via `cases:`, below). On the 42 local frames,
 `check` finds only era gaps (no LIGHT/LAMPCUR in 2018 lambda, no MONOWL or LED_ENABLE before 2020).
 Profile `browse.home.run_columns` picks the home page's latest-runs columns (opmd: notes). Scan reports `UNPARSED` files that match a profile but none of its
@@ -438,6 +439,8 @@ runs (2018-2024, one per test type) extracted zero-config; what they show:
   - Speckle runs (not fetched yet) are lit by a **laser**.
   - Many CCD250-034 outputs are broken (rough campaign): some amp HDUs hold data that makes no
     sense, so per-amp values from this device need care.
+- LED runs before 2024 (no `led_channel` in metadata.json; it first appears 2024-02) used the
+  fixed green LED, not the CV-LS (user, 2026-12-24): 28 runs 2020-03..2021-11 among them.
 - LED source: SCHOTT ColdVision CV-LS RGBW, four channels: red 625 nm, green 530 nm, blue 460 nm,
   white (6300 K). Vendor sheets order them R, G, B, W; `led_channel: 3` + notes "color blue" fits
   1-based R,G,B,W order (inferred, unconfirmed). Directory names say 460/525/550, not 530.
@@ -447,10 +450,10 @@ runs (2018-2024, one per test type) extracted zero-config; what they show:
   (text: `none`, `monochromator` (QTH lamp through the monochromator), `led`, `laser` (OPMD
   speckle), `fe55` (name the radioactive source so its X-ray lines are known); profiles may add
   values; which LED (pre-2020 fixed green vs CV-LS channel) is a profile field) and
-  `illumination_pattern` = the structure on the detector (text: `flat`, `spot`, `mtf` (USAF target),
+  `illumination_pattern` = the structure on the detector (text: `flat`, `spot`, `mtf_usaf` (USAF target; other MTF patterns get their own values),
   `speckle`, ...; empty when dark), set by the optical path (flat field, spot projector, pattern
   projector). E.g. the 2020 spot run = monochromator + spot; the 2020 "sflat_550" = projector
-  pattern mtf. Spectrum (revised by the user 2026-12-24): `wavelength` (nm) = the centre of
+  pattern mtf_usaf. Spectrum (revised by the user 2026-12-24): `wavelength` (nm) = the centre of
   any narrowband source **when it is reasonably known**: the monochromator setting, a laser line,
   an LED's nominal peak (e.g. CV-LS 625/530/460 nm); `bandwidth` (nm, FWHM) likewise when known
   (OPMD records none). `color` (text: `red`, `green`, `blue`, `white`, `far_red`, ...) = a loose
@@ -509,8 +512,7 @@ docs/architecture.md (code layout, data model, plugins). Keep them in step with 
 example outputs are real runs.
 
 Next, in order:
-1. Concept layer, rest: 2020 OPMD LED colour (no channel recorded; check flags it: overrides
-   from people's checks). OPMD run metadata.json: of the 196 that were on the main annex only,
+1. Concept layer, rest: OPMD run metadata.json: of the 196 that were on the main annex only,
    169 fetched (2026-12-24) and 27 are lost for good (flat 2018/2019 18, fe55 2018 3, lambda 2018 2,
    trap 2019 2, speckle 2024 2): those runs keep run_complete = 1 (the file is listed) but get no
    notes or run plan. After the fetch: 409 of 458 runs have notes (was 240); frames with no light

@@ -168,17 +168,17 @@ concepts:
             field: wl_tag
             unit: nm
             fallback: {sidecar: run_metadata, path: wavelength, unit: nm}
-      # no channel recorded (the fixed green LED; 2020 CV-LS runs): not reasonably known
+      # no channel recorded (the fixed green LED): not reasonably known
       - when: "concept.light_source == 'led' and coalesce(concept.plan_led_channel, 0) == 0"
         value: null
       - when: "concept.light_source == 'led'"
         value: {sidecar: run_metadata, path: led_channel, map: {1: 625, 2: 530, 3: 460, 4: null}, unit: nm}
-  # The pre-CV-LS LED (before 2020) was a fixed green one; CV-LS channels by the order above.
-  # 2020 LED runs record no channel: their colour stays undecided (check reports it) until an
-  # override records what someone saw (flat/1/20200316-175238 looked green).
+  # LED runs that record no channel (everything before the 2024 runs, where led_channel first
+  # appears) used the fixed green LED, not the CV-LS (the user, 2026-12-24;
+  # flat/1/20200316-175238 looked green). CV-LS channels by the order above.
   color:
     cases:
-      - when: "concept.light_source == 'led' and field.ts < 20200101000000"
+      - when: "concept.light_source == 'led' and coalesce(concept.plan_led_channel, 0) == 0"
         value: green
       - when: "concept.light_source == 'led'"
         value: {sidecar: run_metadata, path: led_channel, map: {1: red, 2: green, 3: blue, 4: white}}
@@ -194,10 +194,11 @@ sidecars:
 # allowed), concept values, and why (shown on the run page next to the value).
 overrides:
   - runs: [Oxford/CCD/E2V-CCD250-034/sflat_550/1/20201118-163730]
-    set: {test_type: mtf, illumination_pattern: mtf}
+    set: {illumination_pattern: mtf_usaf}
     why: >-
-      Not a superflat: an MTF test pattern (USAF target) projected through the projection
-      system. Seen in the frames (2026-12-24); metadata.json notes "gate width USAF".
+      Run as a superflat, but the detector saw an MTF test pattern (USAF target) projected
+      through the projection system. Seen in the frames (2026-12-24); metadata.json notes
+      "gate width USAF".
 
 browse:
   facets:
