@@ -1,8 +1,8 @@
 # Oxford OPMD test stand (Archon controller, Oxford OPMD_acq acquisition software): one device so
-# far, E2V-CCD250-034. First version: paths, core concepts, voltages, light-source flags and the
-# run notes. Not yet: the illumination model (light_source, illumination_pattern, wavelength) and
-# per-run overrides; see CLAUDE.md "Second fixture" for why the header flags alone cannot say how
-# a frame was lit.
+# far, E2V-CCD250-034. Paths, core concepts, voltages, light-source flags, the illumination model
+# (light_source, illumination_pattern, wavelength, color), photodiode energy, run notes and per-run
+# overrides; see CLAUDE.md "Second fixture" for why the header flags alone cannot say how a frame
+# was lit.
 #
 # Layout, relative to the repo top:
 #   Oxford/CCD/<device>/<testdir>/<n>/<run>/<file>       e.g. flat/1/20200316-175238/
@@ -110,6 +110,18 @@ concepts:
     type: float
     unit: A
     description: "QTH lamp current setting (LAMPCUR); 0 = lamp off"
+  # J_EN: light energy on the photodiode during the exposure, in joules (inferred: it scales with
+  # EXPTIME, and is probably the photodiode charge divided by DIODE_R, the responsivity in A/W).
+  # Only in runs with DIODE_* cards (seen 2018-2020, 2024). 3.402823e+38 (float32 max) is a
+  # no-reading marker: dropped. Biases and darks read near 0, sometimes negative (an offset; the
+  # 2024 bias reads -3.7e-6 J, larger than that run's lit frames).
+  photodiode_energy:
+    keyword: J_EN
+    scope: SS_OXTESTCOND
+    map: {3.402823e+38: null}
+    type: float
+    unit: J
+    description: "Light energy on the monitor photodiode during the exposure (J_EN); can be slightly negative on dark frames"
   # The run plan's light-source entries (metadata.json). Before 2020 an LED run is recorded only
   # here (`led`); 2024 runs give the CV-LS channel instead.
   plan_led: {sidecar: run_metadata, path: led, type: bool, description: "metadata.json led (the run plan says the LED was used)"}

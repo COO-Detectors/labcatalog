@@ -354,7 +354,7 @@ How it differs from DTU (each difference is profile material):
   STDEV), tile-compressed in 22 files and plain in 5; then **header-only image extensions** holding
   conditions: `CCD_COND` (measured V_/I_ per amp: V_OD1..16, V_OG*, V_RD*, I_*), `SS_OXTESTCOND`
   (setpoints `V_OD{n}ST`, `V_GD{n}SET`, `V_BSSST`, clock rails VIPH/VPRH/..., photodiode DIODE_R + cal,
-  LAMPCUR, PUMPPRES), `SS_OXTIMING` (LIGHT, LED_ENABLE, PDELAY, ...), `TEST_COND` (pressures, heaters).
+  LAMPCUR, PUMPPRES, `J_EN`), `SS_OXTIMING` (LIGHT, LED_ENABLE, PDELAY, ...), `TEST_COND` (pressures, heaters).
   `spectrum` frames: no amps, an `SS_OXSPEC` table (wls, amplitude).
 - Voltages are **per-amp header cards** (setpoint and measured in different HDUs), where DTU has table
   rows: the `bias_voltage` concept needs keyword-pattern mappings with the amp/name as qualifier.
@@ -442,6 +442,18 @@ runs (2018-2024, one per test type) extracted zero-config; what they show:
   fe55 for fe55 test frames; else none. Draft: the image check shows header flags alone cannot
   tell the projector from the lamp, nor the 2024 LED from the lamp (LIGHT=1 for both), so the rule
   also needs metadata.json (notes, led_channel) and era.
+- **Photodiode** (SS_OXTESTCOND, runs with `DIODE_*` cards only: seen 2018 dark/superflat/lambda,
+  2020 flat PTC, 2024 superflat; not 2019 trap, 2020 spot/USAF, 2021): `DIODE_SN` (1745, 1613 in
+  2024), `DIODE_A` 0.835 (area, cm2), `DIODE_T`, `DIODE_CALD`/`CALT` (2024), `DIODE_R` = responsivity
+  (A/W) at the set wavelength (Si curve: 0.228 at 450, 0.495 at 720, 0.446 at 990 nm; constant within
+  a run, biases included). `J_EN` = light energy on the photodiode during the exposure (J; user;
+  scales with EXPTIME, probably charge / DIODE_R): mapped as opmd `photodiode_energy`. 3.402823e+38
+  (float32 max) = no reading (dropped via `map`); biases/darks near 0 or negative (2024 bias
+  -3.7e-6 J, larger than that run's lit frames). No photodiode current card in frames or
+  metadata.json; spectrum frames' SS_OXSPEC header has `PD_AMPS` (+ PD_TEMP/AREA/SERN/CALDATE).
+  Spectrum frames: no amps, SS_OXSPEC table of 2048 rows (wls 173-1118 nm, amplitude); the one
+  opened (flat/2/20211105-142754, MONOWL 449.98) peaks at 447.5 nm, ~8.5 nm FWHM, with
+  single-sample drops to 6151 beside the peak (artefacts).
 - Pocket-pumped frames (OPMD IMGTYPE=PPUMP: lit, then pumped) are their own image type; the user
   suggests image type deserves shared vocabulary values (e.g. bias, flat = integration, ppump),
   not only each instrument's strings.
