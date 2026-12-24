@@ -343,7 +343,7 @@ settings for labcatalog's display plugin, which comes with the `serve` extra. In
 Scripts and AI tools can query the same server as JSON, SQL, GraphQL or MCP: see
 [api.md](api.md).
 
-**Charts.** With the `charts` extra (`pip install 'labcatalog[serve,charts]'`, Python 3.11+:
+**Charts.** With the `charts` extra (`pip install 'labcatalog[serve,charts]'`, for
 the datasette-vega and datasette-dashboards plugins) two more things appear:
 
 - every table and query page gets "Show charting options" (bar, line and scatter charts of the
@@ -451,7 +451,7 @@ on the serving machine. A package cannot be updated on its own: it has no raw he
 Datasette serves metadata. For pixel data, `labcatalog tiled` serves the catalog through
 [Tiled](https://blueskyproject.io/tiled/), so a remote script can find files by their concepts
 and read one amplifier, or a slice of it, without a checkout. It needs the `tiled` extra
-(Python 3.11+) and runs where the files are readable: give it the sources whose content it may
+and runs where the files are readable: give it the sources whose content it may
 read, in the order to try them.
 
 ```bash

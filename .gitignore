@@ -1,6 +1,7 @@
 __pycache__/
 *.py[cod]
 *.egg-info/
+src/labcatalog/_version.py
 .pytest_cache/
 .venv/
 build/

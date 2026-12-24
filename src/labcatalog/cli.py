@@ -256,6 +256,8 @@ def cmd_notes(args) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="labcatalog")
+    from . import __version__
+    ap.add_argument("--version", action="version", version=f"labcatalog {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     sc = sub.add_parser("scan", help="enumerate a source and bind files to profiles")

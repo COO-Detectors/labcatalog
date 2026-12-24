@@ -1,0 +1,52 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    name: pytest (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    # Windows has not been seen passing in CI yet: report it without failing the run.
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.12", "3.13", "3.14"]
+        experimental: [false]
+        include:
+          - os: windows-latest
+            python: "3.13"
+            experimental: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # setuptools-scm reads the version from tags
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      # All extras, so the Tiled, chart and HDF5 tests run too.
+      - name: Install
+        run: uv sync --locked --python ${{ matrix.python }} --extra fits --extra hdf5 --extra dev --extra serve --extra tiled --extra charts
+
+      # tests/test_notes.py commits to a scratch git repository
+      - name: Git identity for test commits
+        run: |
+          git config --global user.name "labcatalog CI"
+          git config --global user.email "ci@example.invalid"
+
+      - name: Test
+        run: uv run --no-sync pytest -q -ra

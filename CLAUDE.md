@@ -440,6 +440,12 @@ only parses and prints; config/storage/stages are classes (`SourceConfig`, `Prof
 backends, readers and named functions come from `PluginRegistry` (entry points `labcatalog.plugins`).
 Stateless value helpers (discover/values.py, identity.py) stay plain functions.
 Tests: `pytest` (synthetic DTU-shaped FITS; the POSIX symlink test skips on Windows without privilege).
+CI: GitHub Actions (.github/workflows/tests.yml; repo github.com/COO-Detectors/labcatalog,
+remote `github`): `uv sync --locked`, Ubuntu Python 3.12/3.13/3.14 + Windows 3.13
+(continue-on-error until seen passing). Python >= 3.12 required (decided by the user,
+2026-12-24). Version from git tags via setuptools-scm (`_version.py` generated, gitignored;
+fallback 0.0.0); first tag v0.1.0a1 (alpha). Re-run `uv lock` after
+changing dependencies, or `--locked` fails in CI.
 
 Learned from real DTU data (D:/testdata/DTU_dettest2, a datalad/git-annex repo):
 - Annex keys are **MD5E**, so content_id needs hashing (`on_other_backend: compute`). On Windows

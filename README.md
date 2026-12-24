@@ -9,7 +9,7 @@ It is built for labs with several test stands that write different headers, file
 sidecar files. Nothing instrument-specific lives in the code: each instrument is described by a
 **profile** (a YAML file) and, where YAML is not enough, by an **instrument plugin**.
 
-Status: early (version 0.0.1). Works end to end on DTU (Archon) data; a second instrument (Oxford
+Status: early (version from git tags; `labcatalog --version`). Works end to end on DTU (Archon) data; a second instrument (Oxford
 OPMD) is next. See [Status](#status).
 
 ## How it works
@@ -46,15 +46,15 @@ new instrument's files contain before writing anything.
 
 ## Install
 
-Python 3.10 or newer.
+Python 3.12 or newer.
 
 ```bash
 pip install -e '.[fits,serve]'
 ```
 
 The extras: `fits` (astropy, needed to read FITS), `hdf5` (h5py, needed to read HDF5), `serve` (Datasette and labcatalog's display
-plugin), `charts` (chart plugins for Datasette, Python 3.11+), `tiled` (the Tiled server, Python
-3.11+), `dev` (pytest). With [uv](https://docs.astral.sh/uv/): `uv sync --extra fits --extra serve`.
+plugin), `charts` (chart plugins for Datasette), `tiled` (the Tiled server), `dev`
+(pytest). With [uv](https://docs.astral.sh/uv/): `uv sync --extra fits --extra serve`.
 
 ## Quick start
 
@@ -114,5 +114,14 @@ these and marked as such.
 uv run --extra fits --extra dev --extra serve pytest -q
 ```
 
-Tests build small synthetic DTU-shaped FITS trees; no real data is needed.
+Tests build small synthetic DTU-shaped FITS trees; no real data is needed. GitHub Actions
+(`.github/workflows/tests.yml`) runs them on every push to main and on pull requests:
+Ubuntu with Python 3.12, 3.13 and 3.14 (all extras), and Windows with 3.13 (reported, not yet
+required to pass).
+
+The version comes from git tags via setuptools-scm (`labcatalog --version`): a release is a
+tag such as `v0.1.0` (pre-releases `v0.1.0a1`, PEP 440); between tags the version reads
+like `0.1.1.dev3+g1a2b3c4`. It is
+written to `src/labcatalog/_version.py` at install time (not tracked) and recorded in package
+manifests.
 [CLAUDE.md](CLAUDE.md) holds the design rules and detailed notes for coding sessions.

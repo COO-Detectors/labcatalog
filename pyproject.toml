@@ -1,12 +1,12 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=68", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "labcatalog"
-version = "0.0.1"
+dynamic = ["version"]
 description = "Metadata catalog for lab detector test data (FITS first), storage-agnostic and profile-driven"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = ["pyyaml>=6"]
 
 [project.optional-dependencies]
@@ -14,9 +14,8 @@ fits = ["astropy>=5.3"]
 hdf5 = ["h5py>=3.8"]
 dev = ["pytest>=7"]
 serve = ["datasette>=0.65,<1"]
-charts = ["datasette>=0.65,<1", "datasette-vega>=0.7; python_version >= '3.11'",
-          "datasette-dashboards>=0.8; python_version >= '3.11'"]
-tiled = ["tiled[server,client]>=0.2.25; python_version >= '3.11'", "astropy>=5.3"]
+charts = ["datasette>=0.65,<1", "datasette-vega>=0.7", "datasette-dashboards>=0.8"]
+tiled = ["tiled[server,client]>=0.2.25", "astropy>=5.3"]
 
 [project.scripts]
 labcatalog = "labcatalog.cli:main"
@@ -29,6 +28,12 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 labcatalog = ["*.sql", "concepts/*.yml", "datasette_plugin/templates/*.html"]
+
+[tool.setuptools_scm]
+# Version from git tags (vX.Y.Z); between tags e.g. 0.1.dev12+g1a2b3c4. Without git metadata
+# (e.g. a source tree copied without .git) the fallback is used.
+version_file = "src/labcatalog/_version.py"
+fallback_version = "0.0.0"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
