@@ -80,7 +80,10 @@ def make_tree(root: Path, slots=(1, 2, 3), levels=(0.5, 1.0, 1.5, 2.0)) -> Path:
                 (root / f"DTU_DT-SCI_{s}_flat_{lv:.3f}_{rep}_{TS}.fits").write_bytes(
                     fits_bytes(dtu_primary(s, "flat", lv, rep, seq), seed=seq))
             seq += 1
-    (root / "metadata.yml").write_text("a: 1\n")
+    # the run plan, shaped like a real DTU PTC metadata.yml (test_metadata keys as recorded)
+    (root / "metadata.yml").write_text(
+        "test_metadata:\n  LED: GREEN\n  backbias_volts: -30\n  min_etime: 0.0\n"
+        f"  max_etime: {max(levels)}\n  n_biases: 2\n  n_pairs: {len(levels)}\n")
     return root
 
 

@@ -25,6 +25,9 @@ test_metadata:
   LED: FAR_RED
   backbias_volts: -70.0
   n_biases: 10
+  min_etime: 0.0
+  max_etime: 1.514
+  n_pairs: 2
 """
 
 
@@ -321,3 +324,41 @@ def test_failed_parse_is_kept_for_the_report(tmp_path):
     sc = lc.extract(src).sidecars
     assert (sc.errors, sc.linked, sc.pruned) == (1, 1, 0)
     assert len(lc.raw.sidecar_errors()) == 1
+
+
+PTC_PLAN = """\
+test_metadata:
+  LED: GREEN
+  backbias_volts: -30.0
+  min_etime: 0.0
+  max_etime: 3.0
+  n_biases: 5
+  n_pairs: 100
+  n_images: 7
+"""
+
+
+def test_dtu_run_plan_concepts_per_test_type(tmp_path):
+    # the synthetic run is a PTC: its plan keys fill the plan_ concepts; keys the profile unmaps
+    # for PTC (n_images here) stay unmapped, not missing
+    root = tree(tmp_path, PTC_PLAN, log=False)
+    lc, src = lab(tmp_path), posix(root)
+    lc.scan(src)
+    lc.extract(src)
+    st = lc.resolve()
+    assert not any(c.startswith("plan_") for c in st.missing)
+    row = lc.catalog.db.execute(
+        "SELECT plan_n_biases_min, plan_n_pairs_min, plan_min_exposure_min, plan_max_exposure_max, "
+        "plan_n_images_min FROM dtu_v0__runs").fetchone()
+    assert row == (5, 100, 0.0, 3.0, None)
+    units = dict(lc.catalog.db.execute("SELECT name, unit FROM concept WHERE name LIKE 'plan_%'"))
+    assert units["plan_max_exposure"] == "s" and units["plan_tdi_time"] == "us"
+
+
+def test_dtu_back_bias_from_header_filename_then_run_plan():
+    spec = ProfileSet.load(PROFILES)["dtu_v0"].config["concepts"]["back_bias"]
+    m = mapping("back_bias", spec)
+    plan = {"run_metadata": {"test_metadata": {"backbias_volts": -70.0}}}
+    assert m.values(FileView({"vbb": -30.0}, [], sidecars=plan)) == [("", -1, -30.0)]  # sweep point
+    assert m.values(FileView({}, [], sidecars=plan)) == [("", -1, -70.0)]             # run plan
+    assert m.values(FileView({}, [], sidecars={"run_metadata": {}})) == []

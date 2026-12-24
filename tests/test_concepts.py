@@ -198,11 +198,13 @@ def test_changed_mapping_re_resolves_only_its_variant(tmp_path):
     lc, src = resolved(tmp_path, ProfileSet.load(pdir))
     lc.resolve()
     y = pdir / "dtu_v0.yml"
-    d = y.read_text().replace("    vcho:\n", "    vcho:\n      concepts: {led: null}\n")
+    d = y.read_text().replace("concepts: {plan_n_images: null, plan_n_pairs: null,",
+                              "concepts: {led: null, plan_n_images: null, plan_n_pairs: null,")
     y.write_text(d)
     lc.profiles = ProfileSet.load(pdir)
     assert lc.resolve().skipped_done == 12  # only the vcho variant changed; no vcho files here
-    y.write_text(d.replace("    ptc:\n", "    ptc:\n      concepts: {led: null}\n"))
+    y.write_text(d.replace("concepts: {plan_n_images: null, plan_etime: null,",
+                        "concepts: {led: null, plan_n_images: null, plan_etime: null,"))
     lc.profiles = ProfileSet.load(pdir)
     st = lc.resolve()
     assert st.resolved == 12

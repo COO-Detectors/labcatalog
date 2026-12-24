@@ -311,8 +311,13 @@ present and `drop: all` suffices; the file hash covers the presence. Per-run `ov
 clears, unqualified concepts only, `why` required; later entries win): applied before dependent
 `concept.X` exprs, recorded with the reason in catalog table `run_override` (run pages show it);
 the file hash covers only the entries matching its run, so editing one re-resolves only its runs;
-run keys matching nothing warn (not with a source-filtered resolve). dtu_v0: back_bias falls back to metadata.yml test_metadata.backbias_volts
-(fills the 8 superflat flats). Real DTU checkout: 12 runs' metadata.yml (~170 KB parsed each:
+run keys matching nothing warn (not with a source-filtered resolve). dtu_v0: back_bias falls back to the filename `vbb` (VBB sweeps), then metadata.yml
+test_metadata.backbias_volts (fills the 8 superflat flats). Run plan: `plan_*` concepts read
+test_metadata as recorded (n_biases, n_images, n_pairs, min/max_etime, etime, etime_illum,
+tdi_time_us, llel/ser_bin); each variant unmaps (`concepts: {X: null}`) the keys its test type
+does not record (surveyed over the whole checkout). Sweep lists (VBB_arr, IPhi_arr, VRDarr/OGarr,
+Temp_arr, etime_arr) are not concepts: each frame's point is in its filename (on the 4 resolved
+VBBsweep runs the 16 filename vbb values equal VBB_arr) and the plan is on the run page. Real DTU checkout: 12 runs' metadata.yml (~170 KB parsed each:
 the Archon config dominates) + procedure logs. Old DTU metadata.yml (VBBsweep 2026-06/07):
 archon_config is a list of [key, value] pairs (newer: one KEY=value string), test_metadata has the
 sweep (`VBB_arr`, `etime`, `n_images`, `llel_bin`, `ser_bin`).
@@ -511,7 +516,7 @@ Next, in order:
    notes or run plan. After the fetch: 409 of 458 runs have notes (was 240); frames with no light
    source decided 60,743 -> 15,381 (led 31k -> 77k, from run plans `led: True`); the rest need headers.
 2. Sidecars, rest: time-window joins (monochromator/photodiode logs) with per-exposure aggregates;
-   more DTU run-plan concepts (e.g. the VBB sweep); stable keys.
+   stable keys.
 3. Background hasher.
 4. Annotations ingest; Datasette 1.0 config (`-c`) when it is stable; maybe file downloads and
    image previews (needs a content_id -> readable path resolver, shared with Tiled). Plots and

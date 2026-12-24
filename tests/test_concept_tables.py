@@ -29,7 +29,8 @@ def test_tables_after_resolve(tmp_path):
     # vocabulary concepts first (vocabulary order), then the profile's own
     assert cols[:9] == ["content_id", "variant", "rel_path", "run_key", "exposure_key",
                         "has_headers", "device", "image_type", "test_type"]
-    assert cols[-3:] == ["dark_only_time", "led", "slot"]
+    own = cols[cols.index("dark_only_time"):]
+    assert own[:2] == ["dark_only_time", "led"] and own[-1] == "slot" and "plan_n_pairs" in own
     assert one(db, "SELECT count(*), count(DISTINCT run_key) FROM dtu_v0__files") == (12, 1)
     assert one(db, "SELECT typeof(slot), typeof(exposure_time), typeof(timestamp) "
                    "FROM dtu_v0__files LIMIT 1") == ("integer", "real", "text")

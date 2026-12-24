@@ -127,7 +127,7 @@ def test_extends_and_variants():
     assert p.effective(ptc)["grouping"]["independent_variable"] == "level"
     assert p.effective(ptc)["grouping"]["complete_by"] == "slot"      # defaults kept under a case
     assert p.effective(sfl)["grouping"]["exposure_key"] == ["imtype", "rep", "ts"]
-    assert p.effective(dark) is p.config                               # no case: the defaults
+    assert p.effective(dark)["grouping"] == p.config["grouping"]      # case without grouping
     assert p.variant(None) is None
 
 

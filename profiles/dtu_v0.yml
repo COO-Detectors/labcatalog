@@ -75,17 +75,39 @@ grouping:                                   # defaults for every test type
 variants:
   by: test_type
   cases:
+    # concepts: null = run-plan keys this test type's metadata.yml does not record (the
+    # concepts section below maps them all; each variant keeps only its own).
     ptc:
       # per CCD: N_BIASES biases and N_PAIRS levels x 2 reps, levels in shuffled order
       grouping: {exposure_key: [imtype, level, rep, ts], independent_variable: level}
+      concepts: {plan_n_images: null, plan_etime: null, plan_etime_illum: null,
+                 plan_llel_bin: null, plan_ser_bin: null, plan_tdi_time: null}
     superflat:
       # per CCD: n_biases biases then n_images flats at one level, in time order
       grouping: {exposure_key: [imtype, rep, ts]}
+      concepts: {plan_n_pairs: null, plan_min_exposure: null, plan_max_exposure: null,
+                 plan_llel_bin: null, plan_ser_bin: null, plan_tdi_time: null}
+    flat:                                    # VBBsweep
+      concepts: {plan_n_pairs: null, plan_min_exposure: null, plan_max_exposure: null,
+                 plan_etime_illum: null, plan_tdi_time: null}
+    dark:                                    # plain, VBBsweep, Tsweep, consistency: keys vary
+      concepts: {plan_n_pairs: null, plan_min_exposure: null, plan_max_exposure: null,
+                 plan_tdi_time: null}
+    bintest:
+      concepts: {plan_n_pairs: null, plan_min_exposure: null, plan_max_exposure: null,
+                 plan_etime: null, plan_etime_illum: null, plan_llel_bin: null,
+                 plan_ser_bin: null, plan_tdi_time: null}
     # From filenames only (headers not inspected yet):
     tdi:
       grouping: {independent_variable: viphi}
+      concepts: {plan_n_pairs: null, plan_min_exposure: null, plan_max_exposure: null,
+                 plan_etime: null, plan_etime_illum: null, plan_llel_bin: null,
+                 plan_ser_bin: null}
     vcho:
       grouping: {independent_variable: [vrd, vog]}
+      concepts: {plan_n_images: null, plan_n_pairs: null, plan_min_exposure: null,
+                 plan_max_exposure: null, plan_etime: null, plan_etime_illum: null,
+                 plan_llel_bin: null, plan_ser_bin: null, plan_tdi_time: null}
 
 # Concepts (vocabulary: src/labcatalog/concepts/concepts.yml). Archon timing core: integration time
 # is split into whole seconds + milliseconds; integrate_illum_* = with the light on (= the filename
@@ -107,12 +129,17 @@ concepts:
   # T_DET_1 in degC (presumed: -108.15 and -113.15 are 165.00 K and 160.00 K exactly). Which of
   # T_DET_1/T_DET_2 is the detector sensor is not confirmed.
   detector_temp: {keyword: T_DET_1, unit: degC}
-  # backbias_volts is missing from superflat flat frames (present on their biases); the run's
-  # VBB is in metadata.yml test_metadata (same value where both exist: superflat 0, bintest -60).
+  # backbias_volts is missing from superflat flat frames (present on their biases). VBB sweeps
+  # name each frame's point in the filename (_VBB-30); other runs have one VBB in metadata.yml
+  # test_metadata (same value where both exist: superflat 0, bintest -60). The filename and run
+  # plan also fill frames without extracted headers.
   back_bias:
     keyword: backbias_volts
     unit: V
-    fallback: {sidecar: run_metadata, path: test_metadata.backbias_volts, unit: V}
+    fallback:
+      field: vbb
+      unit: V
+      fallback: {sidecar: run_metadata, path: test_metadata.backbias_volts, unit: V}
   bias_voltage: {table: ARCHON_BIASES, column: Vmeas, unit: V}
   bias_voltage_setpoint: {table: ARCHON_BIASES, column: Vset, unit: V}
   # DTU concepts beyond the vocabulary
@@ -122,6 +149,30 @@ concepts:
     unit: s
     description: "Dark padding before the lit integration (Archon integrate_s/_ms)"
   led: {keyword: LED, type: str, description: "LED used for illumination"}
+  # The run plan (metadata.yml test_metadata), one value per run; keys differ by test type and
+  # are mapped as recorded; `variants:` unmaps what a test type does not record. Sweep lists
+  # (VBB_arr, IPhi_arr, VRDarr/OGarr, Temp_arr, etime_arr) are not concepts: each frame's point
+  # is in its filename (vbb, viphi, vrd/vog, temp_tag) and the whole plan is on the run page.
+  plan_n_biases: {sidecar: run_metadata, path: test_metadata.n_biases, type: int,
+                  description: "Run plan: biases per slot (test_metadata.n_biases)"}
+  plan_n_images: {sidecar: run_metadata, path: test_metadata.n_images, type: int,
+                  description: "Run plan: images per slot (per sweep point in sweeps; test_metadata.n_images)"}
+  plan_n_pairs: {sidecar: run_metadata, path: test_metadata.n_pairs, type: int,
+                 description: "Run plan (PTC): flat pairs, i.e. illumination levels (test_metadata.n_pairs)"}
+  plan_min_exposure: {sidecar: run_metadata, path: test_metadata.min_etime, type: float, unit: s,
+                      description: "Run plan (PTC): shortest lit time (test_metadata.min_etime)"}
+  plan_max_exposure: {sidecar: run_metadata, path: test_metadata.max_etime, type: float, unit: s,
+                      description: "Run plan (PTC): longest lit time (test_metadata.max_etime)"}
+  plan_etime: {sidecar: run_metadata, path: test_metadata.etime, type: float, unit: s,
+               description: "Run plan: test_metadata.etime as recorded; the exposure time in sweeps, the dark padding in superflats (0), 20 s in darks"}
+  plan_etime_illum: {sidecar: run_metadata, path: test_metadata.etime_illum, type: float, unit: s,
+                     description: "Run plan: test_metadata.etime_illum as recorded (superflat lit time; darks: 3 s)"}
+  plan_tdi_time: {sidecar: run_metadata, path: test_metadata.tdi_time_us, type: float, unit: us,
+                  description: "Run plan (TDI): TDI line time (test_metadata.tdi_time_us)"}
+  plan_llel_bin: {sidecar: run_metadata, path: test_metadata.llel_bin, type: int,
+                  description: "Run plan: parallel binning (test_metadata.llel_bin)"}
+  plan_ser_bin: {sidecar: run_metadata, path: test_metadata.ser_bin, type: int,
+                 description: "Run plan: serial binning (test_metadata.ser_bin)"}
   slot: {field: slot, type: int, description: "Focal plane slot of the detector"}
   # Illumination: one LED source (LED card: GREEN, FAR_RED, ...); no wavelengths recorded.
   # exposure_time is the lit time (integrate_illum_*). ILLUM=1 on every flat, including the
