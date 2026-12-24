@@ -349,6 +349,22 @@ datasette dtu.db -m metadata.yml     # with labcatalog[serve,charts] installed
 Without the plugins installed the dashboards are ignored and no links to them are shown. They
 summarise metadata for browsing; analysis plots (PTC, QE, ...) belong in an analysis tool.
 
+**Downloads.** labcatalog does not serve files; a separate data server does, with the files at
+their repository-relative paths (e.g. a web server over the NAS checkout). Give its base URL and
+every file path gets a "download" link, a file's page a Download section (each of its paths) and
+a run's page a link to its directory:
+
+```bash
+labcatalog datasette --db opmd.db --profiles profiles --out metadata.yml --data-url https://data.example.org/opmd_teststand
+```
+
+`--data-url` is repeatable: `PROFILE=URL` sets the URL for one profile (catalogs whose profiles
+live in different repositories), a bare URL is the default for the rest. `labcatalog package`
+takes it too. Without it, no download links. The links are plain URLs: logins and bandwidth
+limits are the data server's business. For a git-annex checkout the data server must hold the
+content (fetched) and follow the annex symlinks; `content_present` describes the machine that
+built the catalog, not the data server.
+
 Datasette is read-only. Serve the catalog DB (`dtu.db`); the raw DB can be served too
 (`datasette dtu.db dtu_raw.db -m metadata.yml`) to look at the cards themselves.
 
@@ -659,8 +675,8 @@ everything is zero-config).
 | `labcatalog discover` | `--db`, `--raw-db` | `--profile P` (`_unprofiled` for unmatched files), `--out DIR` |
 | `labcatalog resolve` | `--db`, `--raw-db` | `--profile P`, `--concepts FILE`, `--force` |
 | `labcatalog check` | `--db` | `--profile P`, `--concepts FILE`, `--out FILE` |
-| `labcatalog datasette` | `--db` | `--out FILE`, `--name NAME` (database name in Datasette; default the DB file's stem), `--title TEXT`, `--digits N`, `--tiled-url URL` (link pages to a Tiled server) |
-| `labcatalog package` | `--db`, `--out DIR` | `--raw-db FILE` (include it), `--name NAME`, `--title TEXT`, `--digits N`, `--archive`, `--force`, `--full` (keep the long tables and their views), `--no-presence` (leave out content presence), `--tiled-url URL` |
+| `labcatalog datasette` | `--db` | `--out FILE`, `--name NAME` (database name in Datasette; default the DB file's stem), `--title TEXT`, `--digits N`, `--tiled-url URL` (link pages to a Tiled server), `--data-url [PROFILE=]URL` (download links; repeatable) |
+| `labcatalog package` | `--db`, `--out DIR` | `--raw-db FILE` (include it), `--name NAME`, `--title TEXT`, `--digits N`, `--archive`, `--force`, `--full` (keep the long tables and their views), `--no-presence` (leave out content presence), `--tiled-url URL`, `--data-url [PROFILE=]URL` |
 | `labcatalog note` | key, text (`-` = stdin), one of `--catalog-url URL` / `--db FILE` / `--no-check` | `--notes DIR` (default `$LABCATALOG_NOTES`), `--tag T` (repeatable), `--kind note\|tag`, `--profile P`, `--author A`, `--push` |
 | `labcatalog notes` | `--db`, `--notes DIR` | |
 | `labcatalog tiled` | `--db` | `--raw-db FILE` (HDU names and shapes), `--sources FILE` / `--root DIR` (content readable here), `--host`, `--port`, `--public`, `--api-key KEY` |

@@ -113,6 +113,10 @@ def render_cell(row, value, column, table, database, datasette):
         if _row_value(row, "content_present") == 0:
             out = markupsafe.Markup('<span class="lc-absent" title="content not fetched on the '
                                     'machine that built the catalog">{}</span>').format(value)
+        url = data_url(cfg, _profile_of(cfg, table, "files"), value)
+        if url:
+            out += markupsafe.Markup(' <a class="lc-tiled" href="{}" title="download this file '
+                                     'from the data server">download</a>').format(url)
         cid = _row_value(row, "content_id")
         if cfg.get("tiled_url") and isinstance(cid, str):
             url = tiled_links(cfg["tiled_url"], _profile_of(cfg, table, "files"),
@@ -207,6 +211,7 @@ def extra_template_vars(template, database, table, view_name, request, datasette
                                   "value": "(cleared)" if v is None else str(v)})
         notes = await _notes(datasette, database, request, "run", run_key,
                              files_table=t["files"])
+        run_dir = data_url(cfg, prof, run_key, directory=True)
         q = f"?run_key={tilde_encode(run_key)}"
         plots = (datasette.urls.path(f"/-/dashboards/{t['dashboards']['run']}?"
                                      + urllib.parse.urlencode({"run_key": run_key}))
@@ -215,6 +220,7 @@ def extra_template_vars(template, database, table, view_name, request, datasette
                  if cfg.get("tiled_url") else None)
         return {
             "tiled": tiled, "tiled_url": cfg.get("tiled_url"), "plots": plots,
+            "run_dir": run_dir,
             "run_key": run_key, "run_prefix": t.get("run_prefix"),
             "overrides": overrides,
             "profile": prof, "columns": cols, "exposures": exposures, "total": total,
@@ -232,6 +238,12 @@ def extra_template_vars(template, database, table, view_name, request, datasette
                                 [cid])).first()
         out = {"tiled": tiled_links(cfg["tiled_url"], prof, content_id=cid)
                if cfg.get("tiled_url") else None, "tiled_url": cfg.get("tiled_url")}
+        if cfg.get("data_urls"):
+            paths = [r[0] for r in await db.execute(
+                "SELECT DISTINCT rel_path FROM file_path WHERE content_id=? ORDER BY rel_path",
+                [cid])] if await db.table_exists("file_path") else []
+            out["downloads"] = [{"path": p, "url": data_url(cfg, prof, p)} for p in paths
+                                if data_url(cfg, prof, p)]
         out.update(await _notes(datasette, database, request, "file", cid,
                                 run_key=run[0] if run else None))
         return out
@@ -259,6 +271,17 @@ def extra_template_vars(template, database, table, view_name, request, datasette
                 return {"labcatalog_file": await file_page()}
             return file_vars
     return {}
+
+
+def data_url(cfg: dict, profile: str | None, rel_path: str | None,
+              directory: bool = False) -> str | None:
+    """The data server's URL of a repository-relative path (`--data-url`: one base URL, or
+    one per profile), or None when no data server is configured for the profile."""
+    urls = cfg.get("data_urls") or {}
+    base = urls.get(profile or "") or urls.get("*")
+    if not base or not rel_path:
+        return None
+    return f"{base}/{quote(rel_path.strip('/'), safe='/')}" + ("/" if directory else "")
 
 
 async def _notes(datasette, database: str, request, target_type: str, key: str,

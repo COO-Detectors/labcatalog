@@ -136,3 +136,11 @@ def test_package_without_presence(tmp_path):
     assert res.manifest["presence"] is False
     assert "--no-presence" in (tmp_path / "bare" / "README.md").read_text()
     assert lc.catalog.db.execute("SELECT sum(content_present) FROM dtu_v0__files").fetchone()[0]
+
+
+def test_package_with_a_data_url(tmp_path):
+    lc, res = packaged(tmp_path, data_urls={"*": "https://data.example/dtu"})
+    md = yaml.safe_load((tmp_path / "pkg" / "metadata.yml").read_text())
+    assert md["databases"]["dtu"]["plugins"]["labcatalog"]["data_urls"] == \
+        {"*": "https://data.example/dtu"}
+    assert res.manifest["data_urls"] == {"*": "https://data.example/dtu"}

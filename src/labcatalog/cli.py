@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -144,10 +145,23 @@ def cmd_resolve(args) -> int:
     return 0
 
 
+def _data_urls(values: list[str]) -> dict[str, str]:
+    """--data-url URL (every profile) or PROFILE=URL, repeatable."""
+    out = {}
+    for v in values or []:
+        m = re.match(r"^([\w.-]+)=(.+)$", v)
+        prof, url = (m.group(1), m.group(2)) if m else ("*", v)
+        if not re.match(r"^[a-z][a-z0-9+.-]*://", url, re.I):
+            sys.exit(f"labcatalog: --data-url {v!r}: give a URL (https://...), optionally "
+                     "as PROFILE=URL")
+        out[prof] = url
+    return out
+
+
 def cmd_datasette(args) -> int:
     with _open(args) as lc:
         out = lc.datasette_metadata(args.out, args.name, args.title, args.digits,
-                                    args.tiled_url)
+                                    args.tiled_url, _data_urls(args.data_url))
     name = args.name or args.db.stem
     print(f"wrote {out}; serve with: datasette {args.db} -m {out}"
           + (f"  (database name {name})" if args.name else ""))
@@ -160,6 +174,7 @@ def cmd_package(args) -> int:
             res = lc.package(args.out, args.name, include_raw=args.raw_db is not None,
                              title=args.title, float_digits=args.digits, archive=args.archive,
                              force=args.force, full=args.full, tiled_url=args.tiled_url,
+                             data_urls=_data_urls(args.data_url),
                              presence=not args.no_presence)
         except ValueError as e:
             print(f"labcatalog: {e}", file=sys.stderr)
@@ -287,6 +302,9 @@ def main(argv=None) -> int:
     ds.add_argument("--title", default="labcatalog", help="site title")
     ds.add_argument("--tiled-url", help="base URL of a `labcatalog tiled` server: file and run "
                     "pages link to it (no links without this)")
+    ds.add_argument("--data-url", action="append", default=[], metavar="[PROFILE=]URL",
+                    help="base URL serving the files at their repository-relative paths: file "
+                    "paths become download links (repeatable; PROFILE=URL for one profile)")
     ds.add_argument("--digits", type=int, default=6,
                     help="significant digits shown for numbers (stored values are exact)")
     ds.set_defaults(func=cmd_datasette)
@@ -303,6 +321,9 @@ def main(argv=None) -> int:
     pk.add_argument("--archive", action="store_true", help="also write <out>.tar.gz")
     pk.add_argument("--tiled-url", help="base URL of a `labcatalog tiled` server: file and run "
                     "pages link to it (no links without this)")
+    pk.add_argument("--data-url", action="append", default=[], metavar="[PROFILE=]URL",
+                    help="base URL serving the files at their repository-relative paths: file "
+                    "paths become download links (repeatable; PROFILE=URL for one profile)")
     pk.add_argument("--force", action="store_true", help="write into a non-empty directory")
     pk.add_argument("--full", action="store_true",
                     help="keep the long condition table and file_concepts view (default: left out)")

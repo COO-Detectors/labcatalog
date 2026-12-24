@@ -95,6 +95,11 @@ time series get per-exposure aggregates. Calibrations are versioned with validit
   show notes and the copyable `labcatalog note` command; packages rebuild the FTS index (slim
   snapshot skips virtual tables). A web form writing notes was considered and set aside (needs a
   login and a writable DB on the server; Datasette stays read-only).
+- **Downloads (built):** labcatalog serves no files; a separate data server serves them at their
+  repository-relative paths. `labcatalog datasette|package --data-url [PROFILE=]URL`
+  (repeatable; bare URL = default for all profiles; plugin block `data_urls`): files-table paths
+  get a "download" link, file pages a Download section (every file_path rel_path of the
+  content), run pages a link to the run directory. No links without the option.
 
 ## First fixture: DTU PTC
 8 CCDs, one flat directory, 1,640 FITS + `metadata.yml` + `procedure_log.txt`.
@@ -292,8 +297,8 @@ profile `browse.run_page.sidecars` ([{sidecar, path?}], run scope only): resolve
 Datasette 0.65 quirks: extra_template_vars must return an (async) function, not a dict of
 awaitables; render_cell is not called on PK link cells, and a plugin value replaces Datasette's own
 unit rendering. Plots and analysis (PTC, QE, ...) are not part of labcatalog: they are done in the
-external analysis tool eregion, which reads the catalog. Downloads and image previews (a
-content_id -> readable path resolver) are not built.
+external analysis tool eregion, which reads the catalog. Downloads link to a separate data
+server (`--data-url`, below); image previews are not built.
 Presence and charts: scan stores `file_path.present` (annex: content fetched); resolve
 compares it with `resolution.present` and, when a file was fetched or dropped, only updates the
 generated tables (`presence_changed`, no re-resolve): `content_present` in `<p>__files`,
@@ -598,8 +603,8 @@ Next, in order:
 2. Sidecars, rest: time-window joins (monochromator/photodiode logs) with per-exposure aggregates;
    stable keys.
 3. Background hasher.
-4. Datasette 1.0 config (`-c`) when it is stable; maybe file downloads and
-   image previews (can use `ContentLocator`, as Tiled does). Plots and analysis stay in the
+4. Datasette 1.0 config (`-c`) when it is stable; maybe image previews (can use
+   `ContentLocator`, as Tiled does). Plots and analysis stay in the
    external tool eregion.
 5. Tiled, after the spike: table HDUs (ARCHON_BIASES, SS_OXSPEC) as Tiled tables, keyset paging
    for by_content; deployment for public access (provider, access policy, proxy limits).

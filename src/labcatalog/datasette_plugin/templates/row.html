@@ -24,7 +24,10 @@ c = from_uri("{{ base }}")   # api_key=... if the server needs one
   <pre class="sidecar">{{ page.note_command }}</pre></details>
 {% endmacro %}
 {% if labcatalog_file %}
-<div class="labcatalog">{{ notes_section(labcatalog_file, "file") }}
+<div class="labcatalog">{% if labcatalog_file.downloads %}
+  <h2>Download</h2>
+  <p class="counts">From the data server:{% for d in labcatalog_file.downloads %} <a href="{{ d.url }}">{{ d.path }}</a>{% if not loop.last %},{% endif %}{% endfor %}</p>
+{% endif %}{{ notes_section(labcatalog_file, "file") }}
 {% if labcatalog_file.tiled %}{{ tiled_section(labcatalog_file.tiled, labcatalog_file.tiled_url, "file") }}{% endif %}</div>
 {% endif %}
 {% if labcatalog_run %}{% set run = labcatalog_run %}
@@ -40,7 +43,8 @@ c = from_uri("{{ base }}")   # api_key=... if the server needs one
   <p class="counts">{{ "{:,}".format(run.total) }} exposure{% if run.total != 1 %}s{% endif %}
     {%- if run.total > run.exposures|length %}, first {{ run.exposures|length }} shown{% endif %}:
     <a href="{{ run.exposures_link }}">all exposures</a>, <a href="{{ run.files_link }}">all files</a> of this run
-    {%- if run.plots %}, <a href="{{ run.plots }}">plots of this run</a>{% endif %}</p>
+    {%- if run.plots %}, <a href="{{ run.plots }}">plots of this run</a>{% endif %}
+    {%- if run.run_dir %}, <a href="{{ run.run_dir }}">the run's directory on the data server</a>{% endif %}</p>
   {% if run.exposures %}
   <div class="table-wrapper"><table class="rows-and-columns">
     <thead><tr>{% for c in run.columns %}<th class="col-{{ c|to_css_class }}">{{ c }}</th>{% endfor %}</tr></thead>

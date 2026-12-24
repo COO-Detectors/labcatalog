@@ -27,6 +27,7 @@ import json
 import re
 import sqlite3
 import tarfile
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
@@ -82,9 +83,11 @@ class Packager:
     def write(self, out_dir: Path | str, name: str | None = None, *, include_raw: bool = False,
               title: str = "labcatalog", float_digits: int = 6, archive: bool = False,
               force: bool = False, full: bool = False,
-              tiled_url: str | None = None, presence: bool = True) -> PackageResult:
+              tiled_url: str | None = None, presence: bool = True,
+              data_urls: Mapping[str, str] | None = None) -> PackageResult:
         out = Path(out_dir)
         self.tiled_url = tiled_url
+        self.data_urls = dict(data_urls or {})
         name = name or Path(self.lc.catalog.path).stem
         if not name.replace("_", "").replace("-", "").isalnum():
             raise ValueError(f"package name {name!r}: use letters, digits, '_' or '-'")
@@ -115,6 +118,7 @@ class Packager:
         res.manifest = self._manifest(name, cat, inspect)
         res.manifest["slim"] = {"left_out": left_out} if left_out else None
         res.manifest["tiled_url"] = tiled_url
+        res.manifest["data_urls"] = self.data_urls or None
         res.manifest["presence"] = presence
         (out / "manifest.json").write_text(json.dumps(res.manifest, indent=2) + "\n")
         (out / "README.md").write_text(self._readme(name, include_raw, res.manifest))
@@ -209,7 +213,8 @@ class Packager:
             CatalogGuide(view).write()
             c.commit()
             DatasetteMetadata(view, self.lc.profiles, digits,
-                              getattr(self, "tiled_url", None)).write(meta, name, title)
+                              getattr(self, "tiled_url", None),
+                              getattr(self, "data_urls", None)).write(meta, name, title)
             c.execute("ANALYZE")
             c.commit()
             c.execute("PRAGMA journal_mode=DELETE")

@@ -72,13 +72,17 @@ def datasette_unit(unit: str | None, custom: set[str]) -> str | None:
 
 class DatasetteMetadata:
     def __init__(self, catalog: Catalog, profiles: ProfileSet | None = None,
-                 float_digits: int = 6, tiled_url: str | None = None):
+                 float_digits: int = 6, tiled_url: str | None = None,
+                 data_urls: Mapping[str, str] | None = None):
         """tiled_url: base URL of a `labcatalog tiled` server for this catalog; file and run
         pages then link to it (no links without it)."""
         self.db = catalog.db
         self.profiles = profiles or ProfileSet()
         self.float_digits = float_digits
         self.tiled_url = tiled_url.rstrip("/") if tiled_url else None
+        # data_urls: profile (or "*" for all) -> base URL serving the files at their
+        # repository-relative paths; file paths then link to downloads
+        self.data_urls = {k: v.rstrip("/") for k, v in (data_urls or {}).items()}
         self.warnings: list[str] = []
 
     def build(self, db_name: str, title: str = "labcatalog") -> dict[str, Any]:
@@ -137,6 +141,11 @@ class DatasetteMetadata:
         out: dict[str, Any] = {"float_digits": self.float_digits, "profiles": {}}
         if self.tiled_url:
             out["tiled_url"] = self.tiled_url
+        if self.data_urls:
+            unknown = set(self.data_urls) - set(profiles) - {"*"}
+            if unknown:
+                self.warnings.append(f"--data-url for unknown profile(s): {sorted(unknown)}")
+            out["data_urls"] = dict(self.data_urls)
         for p in profiles:
             t = {k: table_name(p, k) for k in ("runs", "exposures", "files")}
             if not set(t.values()) <= existing:

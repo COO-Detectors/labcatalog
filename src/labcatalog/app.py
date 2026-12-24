@@ -2,6 +2,7 @@
 and both databases, and runs the pipeline stages (scan -> extract -> discover; extract -> resolve)."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 
 from .backends.base import Backend
@@ -106,25 +107,28 @@ class LabCatalog:
 
     def datasette_metadata(self, out: Path | str, db_name: str | None = None,
                            title: str = "labcatalog", float_digits: int = 6,
-                           tiled_url: str | None = None) -> Path:
+                           tiled_url: str | None = None,
+                           data_urls: Mapping[str, str] | None = None) -> Path:
         """Write Datasette metadata (descriptions, units, facets, sort) for this catalog DB.
         db_name: the database name Datasette serves it under (default: the DB file's stem)."""
         if db_name is None:
             db_name = Path(self.catalog.path).stem
         CatalogGuide(self.catalog).write()
         self.catalog.commit()
-        return DatasetteMetadata(self.catalog, self.profiles, float_digits, tiled_url).write(
-            out, db_name, title)
+        return DatasetteMetadata(self.catalog, self.profiles, float_digits, tiled_url,
+                                 data_urls).write(out, db_name, title)
 
     def package(self, out_dir: Path | str, name: str | None = None, *, include_raw: bool = False,
                 title: str = "labcatalog", float_digits: int = 6, archive: bool = False,
                 force: bool = False, full: bool = False,
-                tiled_url: str | None = None, presence: bool = True) -> PackageResult:
+                tiled_url: str | None = None, presence: bool = True,
+                data_urls: Mapping[str, str] | None = None) -> PackageResult:
         """Write a self-contained, read-only copy of this catalog to serve elsewhere (a
         Datasette configuration directory: `datasette DIR`). See package.py."""
         return Packager(self).write(out_dir, name, include_raw=include_raw, title=title,
                                     float_digits=float_digits, archive=archive, force=force,
-                                    full=full, tiled_url=tiled_url, presence=presence)
+                                    full=full, tiled_url=tiled_url, presence=presence,
+                                    data_urls=data_urls)
 
     def write_discovery(self, reg: Registry, out_dir: Path | str) -> tuple[Path, Path]:
         """Write <profile>[.<variant>].registry.yml and .draft.yml; returns both paths."""

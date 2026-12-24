@@ -101,7 +101,7 @@ arguments and prints.
 | `notes.py` | `Note`, `NoteIngest`, `CatalogChecker`, `DatasetteChecker` | notes: the file format, `labcatalog note` (key check over Datasette's JSON API or a catalog file, git push), ingest into `annotation` + FTS5, orphans |
 | `charts.py` | `Dashboards` | datasette-dashboards configuration (Vega-Lite charts from SQL) per profile, written into the metadata |
 | `package.py` | `Packager` | `labcatalog package`: compacted read-only copies, metadata, counts and manifest in a Datasette configuration directory |
-| `datasette_plugin/` | (hooks, templates) | display: numbers with units, short content IDs, home page, run pages, content presence, plot links (with datasette-dashboards), Tiled links (with `--tiled-url`) |
+| `datasette_plugin/` | (hooks, templates) | display: numbers with units, short content IDs, home page, run pages, content presence, plot links (with datasette-dashboards), notes, download links (with `--data-url`), Tiled links (with `--tiled-url`) |
 | `tiled_tree.py` | `CatalogTree`, `HduArray` | `labcatalog tiled` (spike, extra `tiled`): lazy Tiled containers from catalog SQL, FITS HDUs as arrays |
 | `plugins.py` | `PluginRegistry`, `Plugin` | backends, header readers, sidecar parsers and concept functions, from the core and from entry-point plugins |
 

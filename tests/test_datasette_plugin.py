@@ -171,3 +171,45 @@ def test_presence_shown_in_files_tables_and_plot_links(tmp_path):
     run = get(f"/cat/dtu_v0__runs/{tilde_encode(RUN)}")
     have = importlib.util.find_spec("datasette_dashboards") is not None
     assert ("plots of this run" in run) == have
+
+
+def test_download_links_only_with_a_data_url(tmp_path):
+    """--data-url: file paths link to the data server (same repository-relative paths); per
+    profile or for all; nothing without it."""
+    from datasette.utils import tilde_encode
+    from labcatalog.datasette_plugin import data_url
+    assert data_url({"data_urls": {"*": "https://d.example/repo"}}, "p", "a b/c.fits") \
+        == "https://d.example/repo/a%20b/c.fits"
+    assert data_url({"data_urls": {"q": "https://q.example"}}, "p", "x") is None
+    assert data_url({"data_urls": {"p": "https://p.example", "*": "https://all"}}, "p", "r/",
+                    directory=True) == "https://p.example/r/"
+    lc, *_ = catalog(tmp_path)
+    db = lc.catalog.db
+    cid, rel = db.execute("SELECT content_id, rel_path FROM dtu_v0__files LIMIT 1").fetchone()
+    pages = ("/cat/dtu_v0__files", f"/cat/dtu_v0__runs/{tilde_encode(RUN)}",
+             f"/cat/dtu_v0__files/{tilde_encode(cid)}")
+    get = serve(lc)
+    assert not any("data.example" in get(p) or ">download<" in get(p) for p in pages)
+    md = DatasetteMetadata(lc.catalog, lc.profiles,
+                           data_urls={"dtu_v0": "https://data.example/dtu/"}).build("cat")
+    from test_datasette_plugin import app
+    ds = app()([str(lc.catalog.path)], metadata=md)
+
+    def get(path):
+        async def go():
+            r = await ds.client.get(path)
+            assert r.status_code == 200
+            return r.text
+        return asyncio.run(go())
+    files, run, page = (get(p) for p in pages)
+    assert f'href="https://data.example/dtu/{rel}"' in files and ">download</a>" in files
+    assert f'href="https://data.example/dtu/{RUN}/"' in run
+    assert "<h2>Download</h2>" in page and f'href="https://data.example/dtu/{rel}"' in page
+
+
+def test_cli_data_url_parsing():
+    from labcatalog.cli import _data_urls
+    assert _data_urls(["https://a/x?y=1", "dtu_v0=https://b"]) == \
+        {"*": "https://a/x?y=1", "dtu_v0": "https://b"}
+    with pytest.raises(SystemExit):
+        _data_urls(["not-a-url"])

@@ -101,7 +101,7 @@ packages for serving elsewhere, notes on runs and files (in a git repository of 
 Profiles for two instruments (DTU, Oxford OPMD).
 
 Not built yet: time-window sidecar joins (monochromator and
-photodiode logs), a background hasher, file downloads and previews, Tiled table
+photodiode logs), a background hasher, image previews, Tiled table
 data. Some settings in [`sources.example.yml`](sources.example.yml) are placeholders for
 these and marked as such.
 
