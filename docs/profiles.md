@@ -201,6 +201,12 @@ Sources:
 | `sidecar: NAME` | the value at `path:` (dotted keys; integers index lists) in a sidecar declared under `sidecars:`; for a qualified concept a mapping or list there gives one value per key |
 | `plugin: NAME` | a function an instrument plugin registered |
 
+`field` and `sidecar` need no headers, so they fill files whose content is not here yet (see
+[Usage: resolve](usage.md#6-resolve)); the others wait for the file to be extracted (plugins
+are not called without headers). A `datetime` value may be ISO 8601 or a compact
+`YYYYMMDDhhmmss` (common in filenames), so a filename time can stand in for a header time:
+`timestamp: {keyword: DATE-OBS, fallback: {field: ts}}`.
+
 Options:
 
 - `unit`: the unit the source is in; converted to the concept's unit (with pint: `degC` to `K`,
@@ -295,9 +301,11 @@ browse:
 - `run_page.sidecars`: what a run's page shows from its sidecars, whole or one key path.
   Mappings show as a key/value list, text as lines. `resolve` copies these into the catalog.
 - `run_page.exposure_columns`: the columns of the exposures list on a run's page.
+- `home.run_columns`: the columns of the latest-runs list on the home page (default
+  `variant`, `n_files`, `n_exposures`, `timestamp_min`), e.g. a run's notes.
 
 Names that do not exist produce a warning and are skipped. Run `resolve` (indexes, run pages)
-and `labcatalog datasette` (facets, sort) after editing.
+and `labcatalog datasette` (facets, sort, home page) after editing.
 
 ## Instrument plugins
 

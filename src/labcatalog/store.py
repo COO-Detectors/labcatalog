@@ -63,7 +63,7 @@ class Catalog(_Store):
     # Columns added after a table shipped: (table, column, type). CREATE IF NOT EXISTS leaves
     # an older DB's table as it was, so these are added on open.
     ADDED_COLUMNS = [("resolution", "rel_path", "TEXT"), ("resolution", "run_key", "TEXT"),
-                     ("resolution", "exposure_key", "TEXT")]
+                     ("resolution", "exposure_key", "TEXT"), ("resolution", "headers", "INTEGER")]
 
     def __init__(self, path: str | Path):
         super().__init__(path)
@@ -238,9 +238,11 @@ class Catalog(_Store):
     def store_conditions(self, content_id: str, profile: str, variant: str | None,
                          mapping_hash: str, plugins: dict[str, str],
                          values: list[tuple[str, str, int, Any]],
-                         keys: tuple[str, str, str] = (None, None, None)) -> None:
+                         keys: tuple[str, str, str] = (None, None, None),
+                         headers: bool = True) -> None:
         """Replace a content's concept values under a profile. values: (concept, qualifier,
-        hdu_index, value); bools and numbers go to value_num, everything else to value_text."""
+        hdu_index, value); bools and numbers go to value_num, everything else to value_text.
+        headers: False when the content was not extracted (path fields and sidecars only)."""
         self.db.execute("DELETE FROM condition WHERE content_id=? AND profile=?",
                         (content_id, profile))
         self.db.executemany(
@@ -251,14 +253,16 @@ class Catalog(_Store):
               None if isinstance(v, (int, float)) else str(v)) for c, q, i, v in values])
         self.db.execute(
             "INSERT INTO resolution(content_id, profile, variant, mapping_hash, plugins_json, "
-            "resolved_at, n_values, rel_path, run_key, exposure_key) VALUES (?,?,?,?,?,?,?,?,?,?) "
+            "resolved_at, n_values, rel_path, run_key, exposure_key, headers) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(content_id, profile) DO "
             "UPDATE SET variant=excluded.variant, mapping_hash=excluded.mapping_hash, "
             "plugins_json=excluded.plugins_json, resolved_at=excluded.resolved_at, "
             "n_values=excluded.n_values, rel_path=excluded.rel_path, run_key=excluded.run_key, "
-            "exposure_key=excluded.exposure_key",
+            "exposure_key=excluded.exposure_key, headers=excluded.headers",
             (content_id, profile, variant, mapping_hash,
-             json.dumps(plugins, sort_keys=True) if plugins else None, _now(), len(values), *keys))
+             json.dumps(plugins, sort_keys=True) if plugins else None, _now(), len(values), *keys,
+             1 if headers else 0))
 
     def set_sidecar_links(self, source_id: str,
                           links: Iterable[tuple[str, str, str, str, str, str, str]]) -> int:

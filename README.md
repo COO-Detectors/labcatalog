@@ -84,6 +84,8 @@ read again.
   catalog.
 - [Architecture](docs/architecture.md): code layout, data model, plugins.
 - [`profiles/dtu_v0.yml`](profiles/dtu_v0.yml): a complete, commented real profile.
+- [`profiles/opmd_teststand.yml`](profiles/opmd_teststand.yml): a second instrument (Oxford
+  OPMD), with per-output voltage patterns and JSON run notes.
 
 Plots and analysis (PTC curves, QE, ...) are not part of labcatalog: they are done in the
 external analysis tool eregion.

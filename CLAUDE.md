@@ -183,6 +183,14 @@ errors (unknown concept, two sources, unit mismatch, cycles) fail before any fil
 values are counted per concept, never crash. dtu_v0 maps the core plus back_bias, bias_voltage(_setpoint)
 from ARCHON_BIASES, and DTU-only dark_only_time, led, slot: on 256 real files lit = level,
 dark = 0.8 s (superflat), T_DET_1 = 160.00 K.
+Files without extracted headers (annex content not fetched) are resolved too, from path fields
+and sidecars only (plugins not called): `resolution.headers` = 0, `has_headers` 0 in `<p>__files`,
+`n_with_headers` in the aggregates; their hash ends `~paths`, so extraction re-resolves them;
+missing-value counts and `check` skip them. Needs a content_id without content (SHA256E annex
+keys: yes; MD5E/posix unhashed: no, left out). Datetimes also parse compact `YYYYMMDDhhmmss`
+(filename times; opmd timestamp falls back to the filename `ts`). OPMD master: 110,487 files,
+458 runs, 240 with notes; first resolve 35-41 s, a no-op resolve 4 s; catalog 478 MB (~4.3 KB per
+file; run-level sidecar values are repeated per file in `condition`).
 Resolve then updates generated per-profile tables (concepts/tables.py, listed in `generated_table`):
 `<p>__files` (typed column per unqualified concept the profile maps in any variant, from
 `profile_concept`), `<p>__<concept>` pivots of qualified concepts (column per qualifier, from
@@ -271,7 +279,12 @@ sees each table as a pseudo-scope `<EXTNAME>.rows` with keywords `<row key>.<col
 `XVN1.Vmeas`, label as comment): DTU setpoints (Vset, Iset, enable) come out constant per run,
 measured Vmeas/Imeas per file and shared by the 8 slots of an exposure.
 Profiles: `archon_base` <- `dtu_v0` (all DTU test types: path/filename fields, derive, variants per
-test type, sidecars, timing notes). Scan reports `UNPARSED` files that match a profile but none of its
+test type, sidecars, timing notes) and `archon_base` <- `opmd_teststand` (first version: paths,
+core concepts, OD/RD/OG voltages as `pattern:` sources (48 qualifiers), back bias setpoint +
+measured, raw light flags (MONOWL, LIGHT, LED_ENABLE, LAMPCUR) as profile concepts, metadata.json
+`name`/`notes` as run_name/run_notes; no illumination concepts yet). On the 42 local frames,
+`check` finds only era gaps (no LIGHT/LAMPCUR in 2018 lambda, no MONOWL or LED_ENABLE before 2020).
+Profile `browse.home.run_columns` picks the home page's latest-runs columns (opmd: notes). Scan reports `UNPARSED` files that match a profile but none of its
 path/filename patterns.
 Code is class-based (see the layout table in docs/architecture.md): `LabCatalog` (app.py) is the entry point and the CLI
 only parses and prints; config/storage/stages are classes (`SourceConfig`, `ProfileSet`, `Catalog`,
@@ -324,8 +337,13 @@ How it differs from DTU (each difference is profile material):
 - Sidecars: `metadata.json` and `git_repo_patch.patch` per run (some in plain git, some annexed).
 Local Linux checkout (~/dettest_data/opmd_teststand, branch `adjusted/master(hidemissing)`: only
 what the local annex server holds, so most Windows fetch-list runs are absent; no `.git/annex` until
-git-annex runs, hence `_is_annex_repo` checks the git-annex branch too). 42 frames over 10 runs
-(2018-2024, one per test type) extracted zero-config; what they show:
+git-annex runs, hence `_is_annex_repo` checks the git-annex branch too). Now on `master`: 112,262
+files, 110,487 frames in 458 runs (flat 95, trap 213, speckle 65, superflat 41, fe55 18, lambda
+12, dark 10, spot 4; 2017-2024), scanned in 36 s. The hidemissing branch also hid metadata.json
+files, so its "runs without metadata.json" were mostly not real: on master 435 of 458 runs have
+one (240 fetched), 23 do not (2017-2024, all test types). The 2017 lambda run has compressed
+copies (`*.fits_compress`, one `*_compress.fits` that scan reports UNPARSED). 42 frames over 10
+runs (2018-2024, one per test type) extracted zero-config; what they show:
 - Every frame: primary + 16 Segments + CCD_COND + SS_OXTESTCOND + SS_OXTIMING + TEST_COND. No `VBB`
   card: back bias is `V_BSSST` (setpoint, SS_OXTESTCOND) and `V_BSS` (measured, CCD_COND); the run's
   `metadata.json` has `VBB` too. Setpoints `V_{OD,RD,OG}{n}ST`, measured `V_{OD,RD,OG}{n}` and
@@ -421,10 +439,11 @@ docs/architecture.md (code layout, data model, plugins). Keep them in step with 
 example outputs are real runs.
 
 Next, in order:
-1. Concept layer, rest: an opmd profile against the vocabulary (pattern sources for `V_OD{n}ST`,
-   the illumination model above (`light_source`, `illumination_pattern`, `wavelength` only for
-   monochromated light, `bandwidth`), per-run overrides for what the DAQ never recorded, and the
-   run `notes` from metadata.json on runs tables and run pages).
+1. Concept layer, rest: opmd_teststand beyond its first version: the illumination model above
+   (`light_source`, `illumination_pattern`, `wavelength` only for monochromated light,
+   `bandwidth`), per-run overrides for what the DAQ never recorded, `run_complete` from
+   metadata.json presence; fetch every run's metadata.json (most are annexed, 175 not local) so
+   all runs get notes.
 2. Sidecars, rest: time-window joins (monochromator/photodiode logs) with per-exposure aggregates;
    more DTU run-plan concepts (e.g. the VBB sweep); stable keys.
 3. Background hasher.

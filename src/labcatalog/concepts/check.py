@@ -90,13 +90,16 @@ class VariantReport:
     variant: str | None
     files: int
     concepts: list[ConceptReport] = field(default_factory=list)
+    without_headers: int = 0    # resolved from paths and sidecars only: not checked
 
     @property
     def name(self) -> str:
         return f"{self.profile}[{self.variant}]" if self.variant else self.profile
 
     def lines(self) -> list[str]:
-        out = [f"== {self.name}: {self.files} files"]
+        out = [f"== {self.name}: {self.files} files"
+               + (f" ({self.without_headers} more without headers, not checked)"
+                  if self.without_headers else "")]
         width = max((len(c.concept) for c in self.concepts), default=0)
         for c in self.concepts:
             out.append(f"   {c.concept:<{width}}  {c.summary()}")
@@ -105,6 +108,7 @@ class VariantReport:
 
     def to_dict(self) -> dict[str, Any]:
         return {"profile": self.profile, "variant": self.variant, "files": self.files,
+                "without_headers": self.without_headers,
                 "concepts": {c.concept: {k: v for k, v in asdict(c).items() if k != "concept"}
                              | {"problems": c.problems} for c in self.concepts}}
 
@@ -122,13 +126,17 @@ class MappingCheck:
                 raise ValueError(f"no profile {p!r}")
             prof = self.profiles[p]
             by = (prof.get("variants") or {}).get("by")
-            for variant, n in self.db.execute(
-                    "SELECT variant, count(*) FROM resolution WHERE profile=? "
+            # files resolved without headers (content not extracted) cannot test mappings
+            for variant, n, bare in self.db.execute(
+                    "SELECT variant, count(*) - count(CASE WHEN headers=0 THEN 1 END), "
+                    "count(CASE WHEN headers=0 THEN 1 END) FROM resolution WHERE profile=? "
                     "GROUP BY variant ORDER BY variant", (p,)).fetchall():
+                if not n:
+                    continue
                 eff = prof.effective({by: variant} if by and variant is not None else None)
                 spec = {k: v for k, v in (eff.get("concepts") or {}).items() if v is not None}
                 vocab = self.vocabulary.with_profile(p, spec)
-                rep = VariantReport(p, variant, n)
+                rep = VariantReport(p, variant, n, without_headers=bare)
                 for c in spec:
                     rep.concepts.append(self._concept(p, variant, n, vocab[c], spec[c]))
                 out.append(rep)
@@ -140,9 +148,10 @@ class MappingCheck:
         rep = ConceptReport(c.name, c.type, c.unit, mapping, n, 0,
                             range=list(c.range) if c.range else None)
         # `IS ?` matches NULL variants too
-        res = "FROM resolution r WHERE r.profile=? AND r.variant IS ?"
+        res = "FROM resolution r WHERE r.profile=? AND r.variant IS ? AND r.headers IS NOT 0"
         joined = ("FROM condition c JOIN resolution r ON r.content_id=c.content_id "
-                  "AND r.profile=c.profile WHERE c.profile=? AND r.variant IS ? AND c.concept=?")
+                  "AND r.profile=c.profile WHERE c.profile=? AND r.variant IS ? AND c.concept=? "
+                  "AND r.headers IS NOT 0")
         args = (p, variant, c.name)
         numeric = c.type in ("float", "int", "bool")
         col = "c.value_num" if numeric else "c.value_text"
@@ -181,7 +190,7 @@ class MappingCheck:
             "fp.content_id=c.content_id AND fp.profile=c.profile LIMIT 1) "
             "FROM condition c JOIN resolution r ON r.content_id=c.content_id "
             "AND r.profile=c.profile WHERE c.profile=? AND r.variant IS ? AND c.concept=? "
-            f"AND c.qualifier='' ORDER BY c.content_id LIMIT {SAMPLE}",
+            f"AND c.qualifier='' AND r.headers IS NOT 0 ORDER BY c.content_id LIMIT {SAMPLE}",
             (p, variant, concept)).fetchall()
         pairs: dict[str, list[tuple[Any, Any]]] = {}
         for v, fj in rows:

@@ -224,21 +224,29 @@ is a complete example covering eight DTU test types.
 labcatalog resolve --db dtu.db --raw-db dtu_raw.db --profiles profiles
 ```
 ```
-files=16 resolved=16 skipped_done=0 regrouped=0 removed=0 values=2336
+files=16 resolved=16 skipped_done=0 headerless=0 regrouped=0 removed=0 values=2336
   tables rebuilt: dtu_v0__files, dtu_v0__bias_voltage, dtu_v0__bias_voltage_setpoint, dtu_v0__exposures, dtu_v0__runs
   indexes created: dtu_v0__files__ix_back_bias, dtu_v0__files__ix_dark_time, ...
 ```
 
-`resolve` computes every concept the profile maps, for every extracted file of the profile, and
-stores the values in the catalog (numbers converted to the concept's unit). It then updates the
-tables built for browsing, one set per profile:
+`resolve` computes every concept the profile maps, for every file of the profile, and stores the
+values in the catalog (numbers converted to the concept's unit). It then updates the tables built
+for browsing, one set per profile:
 
 | table | one row per | columns |
 |---|---|---|
-| `<profile>__runs` | test run | `n_files`, `n_exposures`, then per concept `<c>_min`/`<c>_max` (numbers, times) or `<c>` and `<c>_n` (text: the value when all files agree, else empty, and the number of distinct values) |
+| `<profile>__runs` | test run | `n_files`, `n_with_headers`, `n_exposures`, then per concept `<c>_min`/`<c>_max` (numbers, times) or `<c>` and `<c>_n` (text: the value when all files agree, else empty, and the number of distinct values) |
 | `<profile>__exposures` | exposure | as runs, with `n_files` |
-| `<profile>__files` | file | `rel_path`, `run_key`, `exposure_key`, a column per concept |
+| `<profile>__files` | file | `rel_path`, `run_key`, `exposure_key`, `has_headers`, a column per concept |
 | `<profile>__<concept>` | file | for per-line or per-amplifier concepts: a column per line or amplifier (e.g. `dtu_v0__bias_voltage`: XVN1, HVLC10, ...) |
+
+**Files whose content is not here.** A file whose headers were not extracted (in a git-annex
+checkout, content not fetched) still gets a row, from what needs no headers: its path and
+filename fields and its sidecars (e.g. the run's notes). Its header concepts stay empty and
+`has_headers` is 0 (`headerless=` in the report); once it is fetched and extracted, the next
+`resolve` fills the rest. So a partial checkout still lists every run. This needs the file's
+content ID without its content: git-annex SHA256/SHA256E keys give it; other key types (e.g.
+DTU's MD5E) and unhashed posix files do not, and those files stay out of the tables until read.
 
 The report lists concepts with no value or an unusable value in some files
 (`back_bias: no value in 8 files`), and warnings about the profile. Mistakes in a profile (an

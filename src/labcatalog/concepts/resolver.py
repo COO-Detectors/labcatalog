@@ -1,5 +1,11 @@
-"""The `resolve` stage: fill concepts for every extracted, profiled file from its raw headers,
-declared tables and path fields, as its profile's `concepts:` (variant merged) says.
+"""The `resolve` stage: fill concepts for every profiled file from its raw headers, declared
+tables, path fields and sidecars, as its profile's `concepts:` (variant merged) says.
+
+A file whose content was not extracted (annex content not fetched, or not read yet) is resolved
+too, from what needs no headers: path fields and sidecars (found by location, e.g. the run's
+metadata file). Its header concepts stay empty, it is marked `headers = 0`, and it is resolved
+again once extracted. Files without a content_id (not hashed yet) are left out: rows are keyed
+by content_id.
 
 Results go to the catalog's `condition` long table; `file_concepts` is regenerated as a wide view
 of the core concepts, and the per-profile tables (concepts/tables.py) are brought up to date. A
@@ -43,6 +49,7 @@ class ResolveStats:
     missing: Counter = field(default_factory=Counter)   # concept -> files without a value
     bad: Counter = field(default_factory=Counter)       # concept -> files with an unusable value
     bad_examples: dict[str, str] = field(default_factory=dict)
+    headerless: int = 0                                  # files resolved without headers
     regrouped: int = 0                                   # files whose run/exposure key changed
     removed: int = 0                                     # stale resolutions deleted
     warnings: list[str] = field(default_factory=list)
@@ -50,7 +57,8 @@ class ResolveStats:
 
     def as_dict(self) -> dict[str, int]:
         return {"files": self.files, "resolved": self.resolved,
-                "skipped_done": self.skipped_done, "regrouped": self.regrouped,
+                "skipped_done": self.skipped_done, "headerless": self.headerless,
+                "regrouped": self.regrouped,
                 "removed": self.removed, "values": self.values}
 
 
@@ -181,7 +189,8 @@ class Resolver:
         st = ResolveStats()
         prev = self.catalog.resolutions()
         links = self.catalog.sidecar_links()
-        files = [f for f in self.catalog.files(profile, source_id, only=self.raw.extracted())
+        extracted = self.raw.extracted()
+        files = [f for f in self.catalog.files(profile, source_id)
                  if f.profile != UNPROFILED and f.profile in self.profiles]
         todo: list[tuple[FileRecord, Plan, tuple]] = []
         touched: dict[str, set[str]] = defaultdict(set)   # profile -> content_ids
@@ -195,10 +204,12 @@ class Resolver:
                 unmapped.add((f.content_id, f.profile))
                 continue
             st.files += 1
+            has = f.content_id in extracted
+            st.headerless += not has
             scope.add(f.profile)
             keys = (f.rel_path, *prof.group_keys(f.fields, f.rel_path))
             sc = {**links.get((f.profile, keys[1]), {}), **links.get((f.profile, f.content_id), {})}
-            fhash = plan.file_hash(sc)
+            fhash = plan.file_hash(sc) + ("" if has else "~paths")  # changes once extracted
             old_hash, old_keys = prev.get((f.content_id, f.profile), (None, (None, None, None)))
             if old_keys != keys:
                 if old_keys[1] is not None:
@@ -213,7 +224,7 @@ class Resolver:
                 continue
             touched[f.profile].add(f.content_id)
             runs[f.profile].add(keys[1])
-            todo.append((f, plan, keys, sc, fhash))
+            todo.append((f, plan, keys, sc, fhash, has))
         live = self.catalog.profiled_contents()
         stale = [k for k in prev if k not in live or k[1] not in self.profiles or k in unmapped]
         if stale:
@@ -229,19 +240,20 @@ class Resolver:
             self._store_profile_concepts(self.profiles[p])
         for i in range(0, len(todo), BATCH):
             batch = todo[i:i + BATCH]
-            cids = sorted({t[0].content_id for t in batch})
+            cids = sorted({t[0].content_id for t in batch if t[5]})
             hdus, tables = defaultdict(list), defaultdict(list)
             for cid, h in self.raw.hdus(cids):
                 hdus[cid].append(h)
             for cid, t in self.raw.tables(cids):
                 tables[cid].append(t)
             quals = set()
-            for f, plan, keys, sc, fhash in batch:
+            for f, plan, keys, sc, fhash, has in batch:
                 data = {n: self._sidecar(*sc[n][:2]) for n in plan.sidecars if n in sc}
                 vals = self.resolve_file(plan, FileView(f.fields, hdus[f.content_id],
-                                                        tables[f.content_id], data), st)
+                                                        tables[f.content_id], data), st,
+                                         headers=has)
                 self.catalog.store_conditions(f.content_id, f.profile, plan.variant, fhash,
-                                              plan.plugins, vals, keys)
+                                              plan.plugins, vals, keys, headers=has)
                 quals.update((f.profile, c, qual) for c, qual, _, _ in vals if qual)
                 st.resolved += 1
                 st.values += len(vals)
@@ -327,9 +339,10 @@ class Resolver:
         self.catalog.store_profile_concepts(prof.name, sorted(
             found.values(), key=lambda c: (order.get(c.name, len(order)), mention.index(c.name))))
 
-    def resolve_file(self, plan: Plan, view: FileView,
-                     st: ResolveStats | None = None) -> list[tuple[str, str, int, Any]]:
-        """(concept, qualifier, hdu_index, value) for one file."""
+    def resolve_file(self, plan: Plan, view: FileView, st: ResolveStats | None = None,
+                     headers: bool = True) -> list[tuple[str, str, int, Any]]:
+        """(concept, qualifier, hdu_index, value) for one file. headers=False: the file's
+        headers were not read, so a concept without a value is not counted as missing."""
         got: dict[str, list] = {}
 
         def concept(name: str) -> list:
@@ -344,7 +357,7 @@ class Resolver:
                 if errors:
                     st.bad[name] += 1
                     st.bad_examples.setdefault(name, errors[0])
-                elif not vals and cm.available:
+                elif not vals and cm.available and headers:
                     st.missing[name] += 1
             got[name] = vals
             out.extend((name, q, idx, v) for q, idx, v in vals)

@@ -101,6 +101,9 @@ CREATE TABLE IF NOT EXISTS resolution (
     rel_path     TEXT,             -- a path of the content (first by source, path)
     run_key      TEXT,             -- test run (profile grouping): the directory
     exposure_key TEXT,             -- exposure within the run (profile grouping.exposure_key)
+    headers      INTEGER,          -- 1: resolved with its headers; 0: content not extracted
+                                   -- (e.g. annex content not fetched): path fields and
+                                   -- sidecars only, re-resolved once extracted
     PRIMARY KEY (content_id, profile)
 ) WITHOUT ROWID;
 

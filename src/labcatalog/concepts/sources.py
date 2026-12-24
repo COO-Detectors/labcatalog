@@ -97,7 +97,10 @@ def _typed(c: Concept, v: Any) -> Any:
         if c.type == "datetime":
             if not isinstance(v, str):
                 raise ValueError("not an ISO 8601 string")
-            return datetime.fromisoformat(v.strip().replace("Z", "+00:00")).isoformat()
+            s = v.strip()
+            if len(s) == 14 and s.isdigit():   # compact YYYYMMDDhhmmss, common in filenames
+                return datetime.strptime(s, "%Y%m%d%H%M%S").isoformat()
+            return datetime.fromisoformat(s.replace("Z", "+00:00")).isoformat()
         return v.strip() if isinstance(v, str) else str(v)
     except (TypeError, ValueError) as e:
         raise BadValue(f"{c.name}: {v!r}: {e}") from None
@@ -297,6 +300,8 @@ class ConceptMapping:
                 raise BadValue(f"{c.name}: {e}") from None
         if k == "plugin":
             if self.fn is None:
+                raise Missing(self.arg)
+            if not view.hdus:          # not extracted: plugins expect headers, so not called
                 raise Missing(self.arg)
             r = self.fn(view)
             if r is None:

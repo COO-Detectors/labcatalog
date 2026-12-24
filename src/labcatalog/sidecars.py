@@ -114,7 +114,8 @@ class SidecarSpec:
     @classmethod
     def from_dict(cls, profile: str, d: Mapping[str, Any]) -> SidecarSpec:
         where = f"profile {profile}: sidecar {d.get('name')!r}"
-        missing = [k for k in ("name", "rel_path", "parser") if not d.get(k)]
+        needed = ("name", "rel_path") if d.get("drop") == "all" else ("name", "rel_path", "parser")
+        missing = [k for k in needed if not d.get(k)]
         if missing:
             raise ValueError(f"{where}: needs {', '.join(missing)}")
         scope = d.get("scope", "run")
@@ -125,7 +126,8 @@ class SidecarSpec:
             raise ValueError(f"{where}: unknown option(s) {sorted(unknown)}")
         drop = d.get("drop") or ()
         if drop == "all":
-            return cls(str(d["name"]), str(d["rel_path"]), str(d["parser"]), scope, (), True)
+            return cls(str(d["name"]), str(d["rel_path"]), str(d.get("parser") or "none"), scope,
+                       (), True)          # nothing is parsed, so no parser is needed
         if isinstance(drop, str) or not all(isinstance(x, str) and x and "" not in x.split(".")
                                             for x in drop):
             raise ValueError(f"{where}: drop must be `all` or a list of dotted key paths")

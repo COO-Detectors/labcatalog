@@ -27,8 +27,8 @@ def test_tables_after_resolve(tmp_path):
     db = lc.catalog.db
     cols = [r[1] for r in db.execute("PRAGMA table_info(dtu_v0__files)")]
     # vocabulary concepts first (vocabulary order), then the profile's own
-    assert cols[:8] == ["content_id", "variant", "rel_path", "run_key", "exposure_key", "device",
-                        "image_type", "test_type"]
+    assert cols[:9] == ["content_id", "variant", "rel_path", "run_key", "exposure_key",
+                        "has_headers", "device", "image_type", "test_type"]
     assert cols[-3:] == ["dark_only_time", "led", "slot"]
     assert one(db, "SELECT count(*), count(DISTINCT run_key) FROM dtu_v0__files") == (12, 1)
     assert one(db, "SELECT typeof(slot), typeof(exposure_time), typeof(timestamp) "
@@ -202,3 +202,40 @@ def test_indexes_default_and_declared(tmp_path):
     # a rebuilt table gets its indexes back
     st = lc.resolve(force=True)
     assert indexes(db, "dtu_v0__runs")[0] == "dtu_v0__runs__ix_back_bias_max"
+
+
+def test_files_without_headers(tmp_path):
+    """A profiled file whose content was not extracted still gets a row, from its path fields
+    (and sidecars): header concepts empty, has_headers 0. It is re-resolved once extracted."""
+    from test_extract_discover import lab, posix
+    root = tmp_path / "dtu"
+    make_tree(root, slots=(1, 2), levels=(0.0, 1.514))
+    lc, src = lab(tmp_path), posix(root)
+    lc.scan(src)
+    lc.extract(src)
+    # as if 8 files' content were not here (annex, not fetched): hashes known, not extracted
+    raw = lc.raw.db
+    later = [cid for (cid,) in raw.execute("SELECT content_id FROM extraction ORDER BY 1")][4:]
+    saved = {t: raw.execute(f"SELECT * FROM {t} WHERE content_id IN "
+                            f"({','.join('?' * len(later))})", later).fetchall()
+             for t in ("extraction", "hdu")}
+    for t in saved:
+        raw.execute(f"DELETE FROM {t} WHERE content_id IN ({','.join('?' * len(later))})", later)
+    raw.commit()
+    st = lc.resolve()
+    assert (st.files, st.resolved, st.headerless) == (12, 12, 8)
+    assert not st.missing                                      # header-less: not "missing"
+    db = lc.catalog.db
+    assert one(db, "SELECT count(*), sum(has_headers), count(image_type), count(test_run), "
+                   "count(detector_temp) FROM dtu_v0__files") == (12, 4, 12, 12, 4)
+    assert one(db, "SELECT n_files, n_with_headers FROM dtu_v0__runs") == (12, 4)
+    assert one(db, "SELECT count(*) FROM dtu_v0__bias_voltage") == (4,)
+    rep = lc.check()[0]
+    assert (rep.files, rep.without_headers) == (4, 8)        # check reads headered files only
+    for t, rows in saved.items():                              # the rest arrives
+        raw.executemany(f"INSERT INTO {t} VALUES ({','.join('?' * len(rows[0]))})", rows)
+    raw.commit()
+    st = lc.resolve()
+    assert (st.resolved, st.skipped_done, st.headerless) == (8, 4, 0)
+    assert one(db, "SELECT sum(has_headers), count(detector_temp) FROM dtu_v0__files") == (12, 12)
+    assert one(db, "SELECT n_with_headers FROM dtu_v0__runs") == (12,)

@@ -1,0 +1,122 @@
+# Oxford OPMD test stand (Archon controller, Oxford OPMD_acq acquisition software): one device so
+# far, E2V-CCD250-034. First version: paths, core concepts, voltages, light-source flags and the
+# run notes. Not yet: the illumination model (light_source, illumination_pattern, wavelength) and
+# per-run overrides; see CLAUDE.md "Second fixture" for why the header flags alone cannot say how
+# a frame was lit.
+#
+# Layout, relative to the repo top:
+#   Oxford/CCD/<device>/<testdir>/<n>/<run>/<file>       e.g. flat/1/20200316-175238/
+#   ...trap/{efficiency,temps}/<run>/                    <n> is a subtest name there
+#   .../<run>/reductions/*.fits                          analysis products: not matched (their
+#                                                        names do not start with the device)
+# Filenames: <device>_<testname>_<imtype>_<num>[_<wl>nm][_flat<k>]_<YYYYMMDDhhmmss>.fits
+#   <testname> is the test directory (sflat_460, sflat_%03d, ...). <num> is the exposure time
+#   when the name has `_flat<k>` (flat, spot, speckle PTCs: `002.51` in 2020 is EXPTIME 2.506
+#   rounded, `275.862` in 2021 exact), else the frame's sequence number.
+# IMGTYPE is the readout kind (user): BIAS = no integration, FLAT = an integration with or without
+# light (dark tests take FLAT frames with the light off), PPUMP = lit then pocket-pumped.
+profile: opmd_teststand
+extends: archon_base
+
+match:
+  rel_path_regex: '(^|/)E2V-CCD\d+-\d+_[^/]*\.fits$'
+
+path:
+  - name: sflat
+    regex: '^(?P<lab>[^/]+)/(?P<dettype>[^/]+)/(?P<device>[^/]+)/(?P<testdir>sflat)_(?P<sflat_tag>[^/]+)/(?P<subtest>[^/]+)/(?P<run>\d{8}-\d{6})/[^/]+$'
+  - name: standard
+    regex: '^(?P<lab>[^/]+)/(?P<dettype>[^/]+)/(?P<device>[^/]+)/(?P<testdir>[^/]+)/(?P<subtest>[^/]+)/(?P<run>\d{8}-\d{6})/[^/]+$'
+
+filename:
+  - name: ptc            # <num> = exposure time, then _flat<k>
+    regex: '^(?P<fdevice>[A-Z0-9]+-[A-Z0-9]+-\d+)_(?P<testname>.+?)_(?P<imtype>[a-z][a-z0-9]*)_(?P<level>\d+\.\d+)_flat(?P<flatseq>\d+)_(?P<ts>\d{14})\.fits$'
+  - name: sequence       # <num> = sequence number, optionally _<wl>nm (2018 QE scan)
+    regex: '^(?P<fdevice>[A-Z0-9]+-[A-Z0-9]+-\d+)_(?P<testname>.+?)_(?P<imtype>[a-z][a-z0-9]*)_(?P<seq>\d+)(?:_(?P<wl_tag>\d+)nm)?_(?P<ts>\d{14})\.fits$'
+
+field_types:
+  level: float
+  flatseq: int
+  seq: int
+  wl_tag: float
+
+derive:
+  test_type: {from: testdir, map: {sflat: superflat}}
+
+grouping:
+  test_run: {rule: one_directory}
+  exposure_key: [imtype, ts]                 # one device: each file is its own exposure
+
+concepts:
+  device: {keyword: LSST_NUM}
+  image_type: {field: imtype}
+  test_type: {field: test_type}
+  test_run: {field: run}
+  # Run plan, from the run's metadata.json. The notes are often the only record of what a run
+  # was for (e.g. "gate width USAF" = a projected MTF pattern): keep them verbatim.
+  run_name: {sidecar: run_metadata, path: name, type: str, description: "Experiment class of the run (metadata.json name)"}
+  run_notes: {sidecar: run_metadata, path: notes, type: str, description: "Free-text notes written for the run (metadata.json notes)"}
+  # DATE-OBS; the filename's time (same clock, whole seconds) for files not extracted yet
+  timestamp: {keyword: DATE-OBS, fallback: {field: ts}}
+  exposure_time: {keyword: EXPTIME, unit: s}           # missing on 2018 fe55 frames
+  detector_temp: {keyword: CCDTEMP, unit: degC}
+  detector_temp_setpoint: {keyword: TEMP_SET, unit: degC}
+  # Back bias setpoint; the run's metadata.json VBB where the card is missing.
+  back_bias:
+    keyword: V_BSSST
+    scope: SS_OXTESTCOND
+    unit: V
+    fallback: {sidecar: run_metadata, path: VBB, unit: V}
+  # Per output n = 1..16 (the CHANNEL of the Segment HDUs): output drain, reset drain, output gate.
+  # Qualifiers OD1..OG16. Many outputs of this device are broken: some values make no sense.
+  bias_voltage: {pattern: 'V_(?P<q>(?:OD|RD|OG)\d+)', scope: CCD_COND, unit: V}
+  bias_voltage_setpoint: {pattern: 'V_(?P<q>(?:OD|RD|OG)\d+)ST', scope: SS_OXTESTCOND, unit: V}
+  # OPMD concepts beyond the vocabulary
+  back_bias_measured:
+    keyword: V_BSS
+    scope: CCD_COND
+    type: float
+    unit: V
+    description: "Measured back bias (V_BSS); back_bias is the setpoint"
+  # Light-source flags, raw. Their meaning changed over the years (see CLAUDE.md), so they are
+  # kept as recorded until the illumination concepts are built.
+  monochromator_setting:
+    keyword: MONOWL
+    type: float
+    unit: nm
+    description: "Monochromator position as recorded (MONOWL). Not the illumination wavelength: also set when the lamp is off, 0 for LED frames"
+  lamp_flag:
+    keyword: LIGHT
+    scope: SS_OXTIMING
+    type: int
+    description: "LIGHT card as recorded (lamp selected; in 2024 also set for the LED)"
+  led_flag:
+    keyword: LED_ENABLE
+    scope: SS_OXTIMING
+    type: int
+    description: "LED_ENABLE card as recorded (2020 onwards)"
+  lamp_current:
+    keyword: LAMPCUR
+    scope: SS_OXTESTCOND
+    type: float
+    unit: A
+    description: "QTH lamp current setting (LAMPCUR); 0 = lamp off"
+
+# metadata.json: run plan written at the end of a run (a run without one usually did not finish).
+# Kept whole except `files` (the run's file list, which the scan has). git_repo_patch.patch: the
+# acquisition code's uncommitted changes; linked only.
+sidecars:
+  - {name: run_metadata, rel_path: metadata.json, parser: json, scope: run, drop: [files]}
+  - {name: code_patch, rel_path: git_repo_patch.patch, scope: run, drop: all}
+
+browse:
+  facets:
+    files: [test_type, image_type, has_headers]
+    exposures: [test_type, image_type]
+    runs: [test_type, run_name]
+  indexes: [exposure_time, detector_temp, back_bias]
+  home:                                      # latest runs on the home page
+    run_columns: [test_type, run_name, run_notes, n_files, n_with_headers, timestamp_min]
+  run_page:
+    sidecars:
+      - {sidecar: run_metadata}
+    exposure_columns: [image_type, exposure_time_min, monochromator_setting_min, lamp_flag_min, led_flag_min]

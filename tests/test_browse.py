@@ -40,7 +40,7 @@ def test_metadata_from_a_resolved_catalog(tmp_path):
     assert files["facets"] == ["test_type", "image_type", "slot", "led"]  # dtu_v0 browse:
     runs = tables["dtu_v0__runs"]
     assert runs["units"]["back_bias_min"] == "V" and "led_n" not in runs["units"]
-    assert set(runs["columns"]) == {"n_files", "n_exposures"}  # the convention is in the text
+    assert set(runs["columns"]) == {"n_files", "n_with_headers", "n_exposures"}  # convention in text
     assert "<c>_min" in runs["description"] and runs["sort_desc"] == "timestamp_min"
     piv = tables["dtu_v0__bias_voltage"]
     assert piv["units"] == {"XVN1": "V", "XVP2": "V"}
@@ -59,7 +59,8 @@ def test_default_facets_and_bad_browse_entries(tmp_path):
     gen = DatasetteMetadata(lc.catalog, lc.profiles)
     tables = gen.build("cat")["databases"]["cat"]["tables"]
     # no browse entry for files/exposures: generic defaults (variant + core text concepts)
-    assert tables["dtu_v0__files"]["facets"] == ["variant", "device", "image_type", "test_type"]
+    assert tables["dtu_v0__files"]["facets"] == ["variant", "device", "image_type", "test_type",
+                                                 "has_headers"]
     assert tables["dtu_v0__exposures"]["facets"] == ["variant", "image_type", "test_type"]
     assert tables["dtu_v0__runs"]["facets"] == ["test_type"]
     assert "sort_desc" not in tables["dtu_v0__files"]

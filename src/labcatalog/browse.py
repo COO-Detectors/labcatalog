@@ -135,8 +135,16 @@ class DatasetteMetadata:
                                      f"column(s) {missing} in {t['exposures']}")
             t["exposure_columns"] = [c for c in want if c in exp_cols and
                                      c not in ("exposure_key", "n_files")]
-            t["run_columns"] = [c for c in ("variant", "n_files", "n_exposures", "timestamp_min")
-                                if c in run_cols]
+            home = ((self.profiles[p].get("browse") or {}).get("home") or {}) \
+                if p in self.profiles else {}
+            want = home.get("run_columns")
+            if want is None:
+                want = ["variant", "n_files", "n_exposures", "timestamp_min"]
+            missing = [c for c in want if c not in run_cols]
+            if missing and home.get("run_columns") is not None:
+                self.warnings.append(f"profile {p}: browse.home.run_columns: no "
+                                     f"column(s) {missing} in {t['runs']}")
+            t["run_columns"] = [c for c in want if c in run_cols and c != "run_key"]
             if "timestamp_min" in run_cols:
                 t["latest_by"] = "timestamp_min"
             if "timestamp_min" in exp_cols:
@@ -165,7 +173,7 @@ class DatasetteMetadata:
         agg = kind != "files"
         for col in cols:
             if col in FIXED:
-                if not agg or col in ("exposure_key", "n_files", "n_exposures"):
+                if not agg or col in ("exposure_key", "n_files", "n_with_headers", "n_exposures"):
                     descs[col] = FIXED[col]
                 continue
             base, how = col, None
@@ -217,7 +225,8 @@ class DatasetteMetadata:
             core = {n for n, t, is_core in self.db.execute(
                 "SELECT name, type, core FROM concept") if t == "str" and is_core}
             facets = (["variant"] if "variant" in cols else []) + [
-                c for c in cols if c in core and c not in NO_DEFAULT_FACET[kind]]
+                c for c in cols if c in core and c not in NO_DEFAULT_FACET[kind]] + (
+                ["has_headers"] if "has_headers" in cols else [])
         else:
             missing = [f for f in facets if f not in cols]
             if missing:

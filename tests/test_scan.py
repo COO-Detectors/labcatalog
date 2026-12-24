@@ -78,6 +78,37 @@ def test_dtu_path_and_filename_fields(rel, want):
     assert {k: got.get(k) for k in want} == want
 
 
+OPMD = "Oxford/CCD/E2V-CCD250-034"
+
+
+@pytest.mark.parametrize("rel,want", [
+    (f"{OPMD}/flat/1/20200316-175238/E2V-CCD250-034_flat_flat_002.51_flat1_20200316191439.fits",
+     {"test_type": "flat", "run": "20200316-175238", "imtype": "flat", "level": 2.51,
+      "flatseq": 1, "seq": None}),
+    (f"{OPMD}/sflat_%03d/1/20180925-161415/E2V-CCD250-034_sflat_%03d_bias_000_20180925161545.fits",
+     {"test_type": "superflat", "sflat_tag": "%03d", "testname": "sflat_%03d", "imtype": "bias",
+      "seq": 0}),
+    (f"{OPMD}/sflat_460/2/20240224-051314/E2V-CCD250-034_sflat_460_flat_050_20240224052751.fits",
+     {"test_type": "superflat", "sflat_tag": "460", "imtype": "flat", "seq": 50}),
+    (f"{OPMD}/lambda/1/20180903-191818/E2V-CCD250-034_lambda_flat_001_720nm_20180903195128.fits",
+     {"test_type": "lambda", "imtype": "flat", "seq": 1, "wl_tag": 720.0}),
+    (f"{OPMD}/trap/temps/20190323-091144/E2V-CCD250-034_trap_ppump_021_20190323102133.fits",
+     {"test_type": "trap", "subtest": "temps", "imtype": "ppump", "seq": 21}),
+    (f"{OPMD}/speckle/1/20240301-074803/E2V-CCD250-034_speckle_speckle_00.200_flat3_20240301081845.fits",
+     {"test_type": "speckle", "imtype": "speckle", "level": 0.2, "flatseq": 3}),
+])
+def test_opmd_path_and_filename_fields(rel, want):
+    p = ProfileSet.load(PROFILES)["opmd_teststand"]
+    assert p.matches(rel)
+    got = p.parse_path(rel)
+    assert {k: got.get(k) for k in want} == want
+
+
+def test_opmd_skips_reductions():
+    p = ProfileSet.load(PROFILES)["opmd_teststand"]
+    assert not p.matches(f"{OPMD}/flat/3/20240224-210820/reductions/20240224-210820_PTC_stage1.fits")
+
+
 def test_parse_path_rejects():
     p = ProfileSet.load(PROFILES)["dtu_v0"]
     assert p.parse_path(f"{RUN}/metadata.yml") is None                      # no filename pattern

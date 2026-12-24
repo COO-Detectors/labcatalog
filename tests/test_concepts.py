@@ -83,6 +83,10 @@ def test_keyword_field_expr_and_units():
     assert mapping("x", {"keyword": "ILLUM", "type": "int", "occurrence": "last"}).values(VIEW) == \
         [("", -1, 0)]
     assert mapping("wavelength", {"keyword": "MONOWL"}).values(VIEW) == []  # absent: unset
+    # a compact YYYYMMDDhhmmss (filename) time is a datetime too; fallback when a card is absent
+    bare = FileView({"ts": "20180903191827"}, [])
+    assert mapping("timestamp", {"keyword": "DATE-OBS", "fallback": {"field": "ts"}}).values(
+        bare) == [("", -1, "2018-09-03T19:18:27")]
 
 
 def test_qualified_sources():

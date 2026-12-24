@@ -3,13 +3,15 @@
 For each profile with concepts (column sets from `profile_concept` / `concept_qualifier`):
 
 - `<profile>__files`: one row per resolved content, a typed column per unqualified concept the
-  profile maps in any variant (file-level values), plus rel_path, run_key, exposure_key.
+  profile maps in any variant (file-level values), plus rel_path, run_key, exposure_key and
+  has_headers (0 when the content was not extracted: values from path fields and sidecars only).
 - `<profile>__<concept>`: one per qualified concept, one row per content, a column per qualifier
   (e.g. bias_voltage per bias line). Named `<profile>__<concept>_pivot` if the concept is
   called files, exposures or runs.
 - `<profile>__exposures` (run_key, exposure_key) and `<profile>__runs` (run_key): aggregates of
   the files table. Numbers and datetimes give `<c>_min`/`<c>_max`; text gives `<c>` (the value
-  when the group agrees, else NULL) and `<c>_n` (distinct values).
+  when the group agrees, else NULL) and `<c>_n` (distinct values); n_with_headers counts the
+  files whose headers were read.
 
 Tables, not views: a view over the long table would pivot millions of rows per page. They are
 kept up to date incrementally (contents re-resolved or regrouped, and their runs); a table whose
@@ -33,10 +35,10 @@ from datetime import datetime, timezone
 
 from ..store import Catalog
 
-FIXED = ("content_id", "variant", "rel_path", "run_key", "exposure_key")
+FIXED = ("content_id", "variant", "rel_path", "run_key", "exposure_key", "has_headers")
 SQLTYPE = {"float": "REAL", "int": "INTEGER", "bool": "INTEGER", "str": "TEXT", "datetime": "TEXT"}
 KINDS = ("files", "exposures", "runs")
-LAYOUT = 3              # bump when the generated DDL changes: every table is rebuilt once
+LAYOUT = 4              # bump when the generated DDL changes: every table is rebuilt once
 MAX_QUALIFIERS = 1000   # SQLite's default limit is 2000 columns
 SORT_INDEX = {"files": "timestamp", "exposures": "timestamp_min", "runs": "timestamp_min"}
 BATCH = 500
@@ -224,8 +226,8 @@ class ConceptTables:
         cols = ", ".join(f"{q(c)} {SQLTYPE[t]}" for c, t in spec)
         runs = q(table_name(p, "runs"))
         self.db.execute(f"CREATE TABLE {q(name)} ({_doc(name, p, kind)}content_id TEXT PRIMARY KEY, variant TEXT, "
-                        f"rel_path TEXT, run_key TEXT REFERENCES {runs}(run_key), exposure_key TEXT"
-                        + (", " + cols if cols else "") + ")")
+                        f"rel_path TEXT, run_key TEXT REFERENCES {runs}(run_key), exposure_key TEXT, "
+                        "has_headers INTEGER" + (", " + cols if cols else "") + ")")
         self.db.execute(f"CREATE INDEX {q(name + '_run')} ON {q(name)}(run_key, exposure_key)")
 
     def _fill_files(self, name, p, kind, concept, spec, ids) -> None:
@@ -236,7 +238,7 @@ class ConceptTables:
             args += ids
         self.db.execute(
             f"INSERT INTO {q(name)} SELECT r.content_id, r.variant, r.rel_path, r.run_key, "
-            f"r.exposure_key{sel}\nFROM resolution r LEFT JOIN condition c "
+            f"r.exposure_key, COALESCE(r.headers, 1){sel}\nFROM resolution r LEFT JOIN condition c "
             "ON c.content_id=r.content_id AND c.profile=r.profile AND c.qualifier='' "
             f"AND c.hdu_index=-1 WHERE {where} GROUP BY r.content_id", args)
 
@@ -267,10 +269,12 @@ class ConceptTables:
         if kind == "exposures":
             runs = q(table_name(p, "runs"))
             head = (f"run_key TEXT NOT NULL REFERENCES {runs}(run_key), "
-                    "exposure_key TEXT NOT NULL, variant TEXT, n_files INTEGER")
+                    "exposure_key TEXT NOT NULL, variant TEXT, n_files INTEGER, "
+                    "n_with_headers INTEGER")
             pk = ", PRIMARY KEY (run_key, exposure_key)"
         else:
-            head = "run_key TEXT PRIMARY KEY, variant TEXT, n_files INTEGER, n_exposures INTEGER"
+            head = ("run_key TEXT PRIMARY KEY, variant TEXT, n_files INTEGER, "
+                    "n_with_headers INTEGER, n_exposures INTEGER")
             pk = ""
         self.db.execute(f"CREATE TABLE {q(name)} ({_doc(name, p, kind)}{head}{cols}{pk})")
 
@@ -281,9 +285,11 @@ class ConceptTables:
         if runs is not None:
             where, args = f" WHERE run_key IN ({','.join('?' * len(runs))})", list(runs)
         if kind == "exposures":
-            head, group = "run_key, exposure_key, MIN(variant), COUNT(*)", "run_key, exposure_key"
+            head = "run_key, exposure_key, MIN(variant), COUNT(*), SUM(has_headers)"
+            group = "run_key, exposure_key"
         else:
-            head = "run_key, MIN(variant), COUNT(*), COUNT(DISTINCT exposure_key)"
+            head = ("run_key, MIN(variant), COUNT(*), SUM(has_headers), "
+                    "COUNT(DISTINCT exposure_key)")
             group = "run_key"
         self.db.execute(f"INSERT INTO {q(name)} SELECT {head}{sel} FROM {q(files)}{where} "
                         f"GROUP BY {group}", args)
@@ -313,7 +319,8 @@ def _columns(qualifiers: list[str]) -> list[list[str]]:
 
 def _aggregates(plain: list[tuple[str, str]], st: TableStats, p: str) -> list[list[str]]:
     """[column, SQL type, aggregate expression] per aggregate column of the files columns."""
-    out, used = [], {"run_key", "exposure_key", "variant", "n_files", "n_exposures"}
+    out, used = [], {"run_key", "exposure_key", "variant", "n_files", "n_with_headers",
+                     "n_exposures"}
     for c, t in plain:
         if t == "str":
             cols = [(c, "TEXT", f"CASE WHEN COUNT(DISTINCT {q(c)})=1 THEN MIN({q(c)}) END"),

@@ -19,7 +19,11 @@ FIXED = {
     "rel_path": "A path of the file, relative to its repository / source root",
     "run_key": "Test run: the directory of the run (profile grouping)",
     "exposure_key": "Exposure within the run: the profile's grouping.exposure_key fields",
+    "has_headers": ("1 if the file's headers were read; 0 if its content is not here (e.g. "
+                    "annex content not fetched): only path and sidecar values are filled"),
     "n_files": "Files in the group",
+    "n_with_headers": "Files in the group whose headers were read (the others: path and "
+                      "sidecar values only)",
     "n_exposures": "Exposures in the run",
 }
 

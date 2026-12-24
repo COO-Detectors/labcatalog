@@ -250,6 +250,11 @@ def test_drop_declarations():
     assert some.dropped("file_manifest.3") and some.dropped("cfg.1.slew")
     assert not some.dropped("cfg.1.label") and not some.dropped("test_metadata.LED")
     assert none.dropped("test_metadata.LED") and not keep.dropped("file_manifest")
+    # drop: all parses nothing, so it needs no parser
+    bare = SidecarSpec.from_dict("p", {"name": "patch", "rel_path": "x.patch", "drop": "all"})
+    assert bare.drop_all and bare.form == "none~all"
+    with pytest.raises(ValueError, match="needs parser"):
+        SidecarSpec.from_dict("p", {"name": "patch", "rel_path": "x.patch"})
     for bad in ("file_manifest", ["a..b"], [""], [3]):
         with pytest.raises(ValueError, match="drop must be"):
             SidecarSpec.from_dict("p", {**base, "drop": bad})
