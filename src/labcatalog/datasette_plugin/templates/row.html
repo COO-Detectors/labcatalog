@@ -4,6 +4,12 @@
 {{ super() }}
 {% if labcatalog_run %}{% set run = labcatalog_run %}
 <div class="labcatalog">
+  {% if run.overrides %}
+  <h2>Set by the profile</h2>
+  <p class="counts">Not recorded by the instrument (or recorded wrongly): the profile's
+    <code>overrides:</code> set these values for this run.</p>
+  <dl class="kv">{% for o in run.overrides %}<dt>{{ o.concept }} = {{ o.value }}</dt><dd>{{ o.why }}</dd>{% endfor %}</dl>
+  {% endif %}
   <h2>Exposures</h2>
   <p class="counts">{{ "{:,}".format(run.total) }} exposure{% if run.total != 1 %}s{% endif %}
     {%- if run.total > run.exposures|length %}, first {{ run.exposures|length }} shown{% endif %}:

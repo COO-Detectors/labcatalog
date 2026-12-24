@@ -48,6 +48,10 @@ CORE_TABLES = {
                      "parsed data is in the raw DB."),
     "run_sidecar": ("Parts of run sidecars a profile shows on run pages (browse.run_page): "
                     "value_json per profile, run_key, sidecar name and key path."),
+    "run_override": ("Values a profile sets by hand for named runs (`overrides:`), because "
+                     "the instrument did not record them or recorded them wrongly, with the "
+                     "reason (why). These values replace the recorded ones in the profile's "
+                     "tables; value_json null = cleared."),
     "file_concepts": "Core concepts per file, across profiles (view over condition).",
 }
 BOOKKEEPING = {

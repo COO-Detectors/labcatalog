@@ -116,8 +116,17 @@ def extra_template_vars(template, database, table, view_name, request, datasette
                 "ORDER BY name, path", [prof, run_key]):
             sidecars.append({"title": name + (f": {path}" if path else ""),
                              **_present(json.loads(vj) if vj is not None else None)})
+        overrides = []
+        if await db.table_exists("run_override"):
+            for c, vj, why in await db.execute(
+                    "SELECT concept, value_json, why FROM run_override WHERE profile=? AND "
+                    "run_key=? ORDER BY concept", [prof, run_key]):
+                v = json.loads(vj) if vj is not None else None
+                overrides.append({"concept": c, "why": why,
+                                  "value": "(cleared)" if v is None else str(v)})
         q = f"?run_key={tilde_encode(run_key)}"
         return {
+            "overrides": overrides,
             "profile": prof, "columns": cols, "exposures": exposures, "total": total,
             "exposures_link": datasette.urls.table(database, t["exposures"]) + q,
             "files_link": datasette.urls.table(database, t["files"]) + q,

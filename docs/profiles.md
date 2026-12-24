@@ -18,6 +18,7 @@ each comes into play.
 - [Concepts](#concepts)
 - [Small tables: `tables`](#small-tables-tables)
 - [Sidecars: `sidecars`](#sidecars-sidecars)
+- [Per-run corrections: `overrides`](#per-run-corrections-overrides)
 - [Browsing: `browse`](#browsing-browse)
 - [Instrument plugins](#instrument-plugins)
 - [Checking a profile](#checking-a-profile)
@@ -199,9 +200,10 @@ Sources:
 | `pattern: REGEX` | every card whose keyword matches (in `scope`); the qualifier is the group named `q` (else group 1, else the keyword) |
 | `table: EXTNAME` | rows of a table declared under `tables:`; `column:` picks the value, the row key is the qualifier, `rows: REGEX` filters rows |
 | `sidecar: NAME` | the value at `path:` (dotted keys; integers index lists) in a sidecar declared under `sidecars:`; for a qualified concept a mapping or list there gives one value per key |
+| `present: NAME` | whether the file of a sidecar declared under `sidecars:` exists for this file (true/false; the concept must be `bool`). Taken from the scan's file list, so a git-annex sidecar whose content is not fetched counts as present, and a declaration with `drop: all` is enough |
 | `plugin: NAME` | a function an instrument plugin registered |
 
-`field` and `sidecar` need no headers, so they fill files whose content is not here yet (see
+`field`, `sidecar` and `present` need no headers, so they fill files whose content is not here yet (see
 [Usage: resolve](usage.md#6-resolve)); the others wait for the file to be extracted (plugins
 are not called without headers). A `datetime` value may be ISO 8601 or a compact
 `YYYYMMDDhhmmss` (common in filenames), so a filename time can stand in for a header time:
@@ -266,11 +268,36 @@ sidecars:
   path is a profile error.
 - `extract` parses each sidecar once per distinct content; a changed sidecar is re-parsed and the
   files whose concepts read it are re-resolved.
-- Concepts read sidecars with the `sidecar:` source; run pages in Datasette can show them
-  (`browse.run_page`).
+- Concepts read sidecars with the `sidecar:` source, and whether one exists with `present:`
+  (e.g. opmd_teststand's `run_complete`: the DAQ writes metadata.json when a run ends). Run pages
+  in Datasette can show them (`browse.run_page`).
 
 Not built yet: time-window joins (matching a monochromator or photodiode log to exposures by
 time).
+
+## Per-run corrections: `overrides`
+
+Some facts were never recorded, or were recorded wrongly, and are only known from a person
+looking at the frames or the lab book. A profile sets them per run, with the reason:
+
+```yaml
+overrides:
+  - runs: [Oxford/CCD/E2V-CCD250-034/sflat_550/1/20201118-163730]
+    set: {test_type: mtf}
+    why: >-
+      Not a superflat: an MTF test pattern (USAF target) projected through the projection
+      system. Seen in the frames (2026-12-24); metadata.json notes "gate width USAF".
+```
+
+- `runs`: run keys (the `run_key` column: repo-relative run directories); `*` and `?` are glob
+  wildcards (`*` also matches `/`). A run key that matches no run is reported by `resolve`.
+- `set`: values in the concept's own unit, for vocabulary concepts or concepts the profile
+  defines (a concept the profile does not map gets a column). `null` clears a value. Only
+  unqualified concepts can be overridden. A concept computed from an overridden one
+  (`concept.X` in an `expr`) sees the override.
+- `why` is required. The applied values and reasons go to the catalog table `run_override` and
+  onto the run's page in Datasette, so a reader can tell a recorded value from a corrected one.
+- Later entries win over earlier ones. Editing an entry re-resolves only the runs it matches.
 
 ## Browsing: `browse`
 

@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 import warnings
+from fnmatch import fnmatchcase
 from collections import Counter, defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -30,9 +31,10 @@ from ..config import Profile, ProfileSet
 from ..model import UNPROFILED, FileRecord
 from ..plugins import PluginRegistry
 from ..sidecars import lookup as sidecar_lookup
-from ..sidecars import sidecar_specs
+from ..sidecars import SidecarSpec, sidecar_specs
 from ..store import Catalog, RawHeaderStore
-from .sources import ConceptMapping, FileView, MappingError
+from .overrides import Override, compile_overrides, merged
+from .sources import FILE_LEVEL, ConceptMapping, FileView, MappingError
 from .tables import ConceptTables, TableStats
 from .vocabulary import Concept, Vocabulary
 
@@ -72,13 +74,35 @@ class Plan:
     hash: str
     plugins: dict[str, str]
     sidecars: frozenset[str] = frozenset()   # sidecar names the mappings read
+    presence: dict[str, SidecarSpec] = field(default_factory=dict)  # `present:` sidecars
+    overrides: tuple[Override, ...] = ()
+    _by_run: dict[str, tuple[Override, ...]] = field(default_factory=dict, repr=False)
 
-    def file_hash(self, links: Mapping[str, tuple[str, str, str]]) -> str:
-        """The mapping hash, plus the content, form and parser tag of each sidecar read (if any)."""
-        if not self.sidecars:
+    def overrides_for(self, run_key: str) -> tuple[Override, ...]:
+        if run_key not in self._by_run:
+            self._by_run[run_key] = tuple(o for o in self.overrides if o.matches(run_key))
+        return self._by_run[run_key]
+
+    @property
+    def concepts(self) -> list[str]:
+        """Concepts this plan gives values for: mapped, then set only by overrides."""
+        extra = [c for o in self.overrides for c, _ in o.values if c not in self.mappings]
+        return list(self.mappings) + list(dict.fromkeys(extra))
+
+    def file_hash(self, links: Mapping[str, tuple[str, str, str]],
+                  present: Mapping[str, bool] | None = None,
+                  overrides: tuple[Override, ...] = ()) -> str:
+        """The mapping hash, plus the content, form and parser tag of each sidecar read, the
+        presence of each sidecar a `present:` source asks about, and the overrides matching the
+        file's run (if any)."""
+        if not self.sidecars and not present and not overrides:
             return self.hash
         used = sorted((n, *links[n]) for n in self.sidecars if n in links)
-        return hashlib.sha1(json.dumps([self.hash, used]).encode()).hexdigest()[:16]
+        extra = [sorted((present or {}).items()), [o.key() for o in overrides]]
+        if extra == [[], []]:
+            return hashlib.sha1(json.dumps([self.hash, used]).encode()).hexdigest()[:16]
+        return hashlib.sha1(json.dumps([self.hash, used, *extra], default=str)
+                            .encode()).hexdigest()[:16]
 
 
 class Resolver:
@@ -104,9 +128,12 @@ class Resolver:
     def _compile(self, prof: Profile, variant: str | None, fields: Mapping[str, Any] | None,
                  spec: Mapping | None) -> Plan | None:
         spec = {n: m for n, m in (spec or {}).items() if m is not None}  # null unmaps (variants)
-        if not spec:
-            return None
         where = f"profile {prof.name}" + (f"[{variant}]" if variant else "")
+        ov_spec = prof.effective(fields).get("overrides")
+        if not spec:
+            if ov_spec:
+                self._warn(f"{where}: `overrides` ignored: the profile maps no concepts")
+            return None
         try:
             vocab = self.vocabulary.with_profile(prof.name, spec)
         except ValueError as e:
@@ -127,7 +154,7 @@ class Resolver:
             declared = {sc.name: sc for sc in sidecar_specs(prof, fields)}
         except ValueError as e:
             raise MappingError(str(e)) from None
-        plugins, sidecars = {}, set()
+        plugins, sidecars, presence = {}, set(), {}
         for top in mappings.values():
             for cm in top.sources():
                 if cm.kind == "plugin":
@@ -147,12 +174,19 @@ class Resolver:
                                            f"{'.'.join(cm.path)} of sidecar {cm.arg!r}, which "
                                            "its `drop:` does not keep")
                     sidecars.add(str(cm.arg))
+                elif cm.kind == "present":
+                    if str(cm.arg) not in declared:
+                        raise MappingError(f"{where}: {cm.concept.name} asks whether sidecar "
+                                           f"{cm.arg!r} is present, which the profile does not "
+                                           "declare (`sidecars:`)")
+                    presence[str(cm.arg)] = declared[str(cm.arg)]
+        overrides = compile_overrides(where, ov_spec, vocab)
         h = hashlib.sha1(json.dumps({
             "resolver": VERSION, "mappings": spec, "plugins": plugins,
             "concepts": {n: vocab[n].as_dict() for n in mappings},
         }, sort_keys=True, default=str).encode()).hexdigest()[:16]
         return Plan(prof.name, variant, vocab, {n: mappings[n] for n in order}, h, plugins,
-                    frozenset(sidecars))
+                    frozenset(sidecars), presence, overrides)
 
     @staticmethod
     def _order(where: str, mappings: dict[str, ConceptMapping]) -> list[str]:
@@ -197,6 +231,10 @@ class Resolver:
         runs: dict[str, set[str]] = defaultdict(set)      # profile -> run_keys
         scope: set[str] = set()
         unmapped: set[tuple[str, str]] = set()            # files whose variant maps nothing
+        paths: set[str] | None = None                     # every scanned rel_path, if needed
+        applied: dict[str, dict[tuple[str, str], tuple[Any, str]]] = defaultdict(dict)
+        matched: dict[str, set[str]] = defaultdict(set)   # profile -> override run keys used
+        seen_runs: dict[str, set[str]] = defaultdict(set)  # profile -> run keys of the files
         for f in files:
             prof = self.profiles[f.profile]
             plan = self.plan(prof, f.fields)
@@ -209,7 +247,20 @@ class Resolver:
             scope.add(f.profile)
             keys = (f.rel_path, *prof.group_keys(f.fields, f.rel_path))
             sc = {**links.get((f.profile, keys[1]), {}), **links.get((f.profile, f.content_id), {})}
-            fhash = plan.file_hash(sc) + ("" if has else "~paths")  # changes once extracted
+            present: dict[str, bool] = {}
+            if plan.presence:
+                if paths is None:
+                    paths = self.catalog.rel_paths()
+                for n, spec in plan.presence.items():
+                    target = spec.target_path(f.fields, f.rel_path, keys[1])
+                    present[n] = target is not None and target in paths
+            seen_runs[f.profile].add(keys[1])
+            ovs = plan.overrides_for(keys[1])
+            for o in ovs:
+                matched[f.profile].update(p for p in o.runs if fnmatchcase(keys[1], p))
+            for c, vw in merged(ovs).items():
+                applied[f.profile][(keys[1], c)] = vw
+            fhash = plan.file_hash(sc, present, ovs) + ("" if has else "~paths")
             old_hash, old_keys = prev.get((f.content_id, f.profile), (None, (None, None, None)))
             if old_keys != keys:
                 if old_keys[1] is not None:
@@ -224,7 +275,7 @@ class Resolver:
                 continue
             touched[f.profile].add(f.content_id)
             runs[f.profile].add(keys[1])
-            todo.append((f, plan, keys, sc, fhash, has))
+            todo.append((f, plan, keys, sc, fhash, has, present))
         live = self.catalog.profiled_contents()
         stale = [k for k in prev if k not in live or k[1] not in self.profiles or k in unmapped]
         if stale:
@@ -247,11 +298,12 @@ class Resolver:
             for cid, t in self.raw.tables(cids):
                 tables[cid].append(t)
             quals = set()
-            for f, plan, keys, sc, fhash, has in batch:
+            for f, plan, keys, sc, fhash, has, present in batch:
                 data = {n: self._sidecar(*sc[n][:2]) for n in plan.sidecars if n in sc}
                 vals = self.resolve_file(plan, FileView(f.fields, hdus[f.content_id],
-                                                        tables[f.content_id], data), st,
-                                         headers=has)
+                                                        tables[f.content_id], data, present),
+                                         st, headers=has,
+                                         overrides=plan.overrides_for(keys[1]))
                 self.catalog.store_conditions(f.content_id, f.profile, plan.variant, fhash,
                                               plan.plugins, vals, keys, headers=has)
                 quals.update((f.profile, c, qual) for c, qual, _, _ in vals if qual)
@@ -263,6 +315,12 @@ class Resolver:
         self.catalog.build_concept_view()
         for p in sorted(scope):
             self._update_run_pages(self.profiles[p])
+            # one source only: the other sources' runs were not looked at
+            self.catalog.set_run_overrides(p, [(rk, c, v, why) for (rk, c), (v, why)
+                                               in sorted(applied[p].items())],
+                                           None if source_id is None else seen_runs[p])
+            if source_id is None:
+                self._warn_unmatched(self.profiles[p], matched[p])
         tables = ConceptTables(self.catalog)
         st.tables = tables.update(
             scope, touched, runs, full=force,
@@ -332,7 +390,7 @@ class Resolver:
         for fields in prof.variant_fields():
             plan = self.plan(prof, fields)
             if plan is not None:
-                for n in plan.mappings:
+                for n in plan.concepts:
                     found.setdefault(n, plan.vocabulary[n])
         order = {n: i for i, n in enumerate(self.vocabulary)}
         mention = list(found)
@@ -340,17 +398,30 @@ class Resolver:
             found.values(), key=lambda c: (order.get(c.name, len(order)), mention.index(c.name))))
 
     def resolve_file(self, plan: Plan, view: FileView, st: ResolveStats | None = None,
-                     headers: bool = True) -> list[tuple[str, str, int, Any]]:
+                     headers: bool = True, overrides: tuple[Override, ...] = ()
+                     ) -> list[tuple[str, str, int, Any]]:
         """(concept, qualifier, hdu_index, value) for one file. headers=False: the file's
-        headers were not read, so a concept without a value is not counted as missing."""
+        headers were not read, so a concept without a value is not counted as missing.
+        overrides: the entries matching the file's run; their values replace the mappings'
+        (null clears), before any concept.X that uses them is computed."""
         got: dict[str, list] = {}
+        ov = merged(overrides)
 
         def concept(name: str) -> list:
             return got.get(name, [])
 
         view.concept = concept
         out = []
+        for name in [c for c in ov if c not in plan.mappings]:
+            v = ov[name][0]
+            got[name] = [] if v is None else [("", FILE_LEVEL, v)]
+            out.extend((name, q, idx, x) for q, idx, x in got[name])
         for name, cm in plan.mappings.items():  # dependency order: concept.X is ready
+            if name in ov:
+                v = ov[name][0]
+                got[name] = [] if v is None else [("", FILE_LEVEL, v)]
+                out.extend((name, q, idx, x) for q, idx, x in got[name])
+                continue
             errors: list[str] = []
             vals = cm.values(view, errors)
             if st is not None:
@@ -362,6 +433,17 @@ class Resolver:
             got[name] = vals
             out.extend((name, q, idx, v) for q, idx, v in vals)
         return out
+
+    def _warn_unmatched(self, prof: Profile, matched: set[str]) -> None:
+        """Warn about override run keys that matched no run of the profile (a typo, or a run
+        not scanned yet)."""
+        for fields in prof.variant_fields():
+            plan = self.plan(prof, fields)
+            for o in plan.overrides if plan is not None else ():
+                for p in o.runs:
+                    if p not in matched:
+                        self._warn(f"profile {prof.name}: override run key {p!r} matches no "
+                                   "run")
 
     def _store_vocabulary(self) -> None:
         """Vocabulary plus every concept a resolved profile defined; a name two profiles define

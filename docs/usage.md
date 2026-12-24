@@ -213,7 +213,9 @@ A profile lives in `profiles/<name>.yml` and grows in steps; each step is useful
 3. `concepts:` how the instrument fills each concept, copied from the draft and checked with
    `labcatalog check`.
 4. `tables:` and `sidecars:` for voltages kept in binary tables, run plans and logs.
-5. `browse:` facets, indexes and what a run's page shows.
+5. `overrides:` for what the instrument never recorded (or recorded wrongly), per run, with the
+   reason.
+6. `browse:` facets, indexes and what a run's page shows.
 
 [profiles.md](profiles.md) describes every section; [`profiles/dtu_v0.yml`](../profiles/dtu_v0.yml)
 is a complete example covering eight DTU test types.
@@ -302,7 +304,8 @@ settings for labcatalog's display plugin, which comes with the `serve` extra. In
 - the **home page** lists, per profile, the numbers of runs, exposures and files and the latest
   runs;
 - a **run's page** lists its exposures and the parts of its sidecars the profile picks (e.g. the
-  DTU run plan and procedure log);
+  DTU run plan and procedure log), and any values the profile's `overrides:` set for the run,
+  with the reason;
 - tables show numbers with their units ("0.8 s", "160 K"), rounded to 6 significant digits
   (`--digits`); hover for the exact value. JSON and CSV exports keep the exact values;
 - file and exposure rows link to their run, per-line tables to their file; facets (test type,
@@ -329,6 +332,7 @@ Run the same commands again: each step only does what changed.
 | a sidecar changed | `extract --scan`, `resolve` | re-parsed; the files that read it are re-resolved |
 | `concepts:` changed | `resolve`, then `check` | files whose mapping changed are re-resolved; tables rebuilt if their columns changed |
 | `grouping:` changed | `resolve` | files are regrouped without being re-resolved |
+| `overrides:` changed | `resolve` | only the runs an edited entry matches are re-resolved |
 | `tables:` changed | `extract` | only the tables are re-read |
 | `sidecars:` `drop:` changed | `extract`, `resolve` | sidecars re-parsed, files that read them re-resolved |
 | `browse:` changed | `resolve` (indexes, run pages), `datasette` (facets, sort) | |

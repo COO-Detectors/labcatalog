@@ -265,7 +265,14 @@ per run, kept). Concept source `{sidecar: NAME, path: a.b.0}` (a
 mapping/list gives one value per key for a qualified concept); the generic `fallback:` option tries
 another mapping when the first gives none. Undeclared sidecar names fail at plan time. A file's
 stored hash covers the content + parser tag of the sidecars its plan reads, so a changed sidecar
-re-resolves its run. dtu_v0: back_bias falls back to metadata.yml test_metadata.backbias_volts
+re-resolves its run. Concept source `{present: NAME}` (bool concept): whether the declared
+sidecar's path is in the scan's file list (any source), so an unfetched annex sidecar counts as
+present and `drop: all` suffices; the file hash covers the presence. Per-run `overrides:`
+(concepts/overrides.py; `runs` = run keys or globs, `set` = values in the concept's unit, null
+clears, unqualified concepts only, `why` required; later entries win): applied before dependent
+`concept.X` exprs, recorded with the reason in catalog table `run_override` (run pages show it);
+the file hash covers only the entries matching its run, so editing one re-resolves only its runs;
+run keys matching nothing warn (not with a source-filtered resolve). dtu_v0: back_bias falls back to metadata.yml test_metadata.backbias_volts
 (fills the 8 superflat flats). Real DTU checkout: 12 runs' metadata.yml (~170 KB parsed each:
 the Archon config dominates) + procedure logs. Old DTU metadata.yml (VBBsweep 2026-06/07):
 archon_config is a list of [key, value] pairs (newer: one KEY=value string), test_metadata has the
@@ -282,7 +289,9 @@ Profiles: `archon_base` <- `dtu_v0` (all DTU test types: path/filename fields, d
 test type, sidecars, timing notes) and `archon_base` <- `opmd_teststand` (first version: paths,
 core concepts, OD/RD/OG voltages as `pattern:` sources (48 qualifiers), back bias setpoint +
 measured, raw light flags (MONOWL, LIGHT, LED_ENABLE, LAMPCUR) as profile concepts, metadata.json
-`name`/`notes` as run_name/run_notes; no illumination concepts yet). On the 42 local frames,
+`name`/`notes` as run_name/run_notes, `run_complete` = metadata.json present (master: 23 of 458
+runs without one), override test_type `mtf` for sflat_550/1/20201118-163730 (the USAF
+projection); no illumination concepts yet). On the 42 local frames,
 `check` finds only era gaps (no LIGHT/LAMPCUR in 2018 lambda, no MONOWL or LED_ENABLE before 2020).
 Profile `browse.home.run_columns` picks the home page's latest-runs columns (opmd: notes). Scan reports `UNPARSED` files that match a profile but none of its
 path/filename patterns.
@@ -419,10 +428,9 @@ runs (2018-2024, one per test type) extracted zero-config; what they show:
   git_repo_patch.patch): a missing note is empty, never an error.
 - **A run without metadata.json usually did not finish or errored out** (user): the DAQ writes it
   at the end. So its absence is information: the opmd profile should show it on the run (e.g. a run
-  concept such as `run_complete` = whether the run's metadata.json exists), which needs a generic
-  way to map "this declared sidecar is present / absent" to a concept (not built). Seen locally:
-  fe55/2/20211112-1{14156,32134,50129,64114} and several flat/1, flat/3, spot/1, sflat_550/1 runs
-  have only git_repo_patch.patch (some with no FITS visible in this checkout).
+  concept such as `run_complete` = whether the run's metadata.json exists): built (`present:`
+  source). On master 23 of 458 runs have none, 2017-2024, e.g. sflat_550/1/20201118-163016 (12
+  frames, just before the USAF run) and speckle/1/20240301-150610.
 Annex forms seen here (all handled by backends/annex.py, tested in test_extract_discover.py):
 - Raw files are **WSL symlinks** (reparse tag 0xA000001D): Windows cannot readlink/open them, so the
   backend reads link targets from the git index (`ls-files -s` + `cat-file --batch`).
@@ -441,9 +449,10 @@ example outputs are real runs.
 Next, in order:
 1. Concept layer, rest: opmd_teststand beyond its first version: the illumination model above
    (`light_source`, `illumination_pattern`, `wavelength` only for monochromated light,
-   `bandwidth`), per-run overrides for what the DAQ never recorded, `run_complete` from
-   metadata.json presence; fetch every run's metadata.json (most are annexed, 175 not local) so
-   all runs get notes.
+   `bandwidth`; needs a generic `cases:` source (ordered conditions) plus overrides for what no
+   rule can tell); shared image_type values (bias, flat, ppump). 196 run metadata.json files
+   (master) are on the main annex only (not reachable now): fetch them when it is, so all runs
+   get notes.
 2. Sidecars, rest: time-window joins (monochromator/photodiode logs) with per-exposure aggregates;
    more DTU run-plan concepts (e.g. the VBB sweep); stable keys.
 3. Background hasher.

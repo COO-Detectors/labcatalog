@@ -14,6 +14,10 @@ source key; the others are options.
   sidecar: NAME            a profile-declared sidecar (`sidecars:`): the value at `path:` (dotted
                            keys, integers index lists) in its parsed data; for a qualified
                            concept a mapping or list there gives one value per key / index
+  present: NAME            whether a profile-declared sidecar's file exists for the file (true /
+                           false; a bool concept). Found in the scan's file list, so it works
+                           when the sidecar's content is not fetched, and a sidecar declared
+                           with `drop: all` is enough
 
 Options: unit (the source's unit, converted to the concept's), map ({raw value: value}),
 occurrence (first|last, for duplicated cards), fallback (another mapping, used when this one
@@ -34,7 +38,7 @@ from .expr import ExprError, Missing, compile_expr
 from .units import convert
 from .vocabulary import Concept
 
-SOURCE_KEYS = ("keyword", "field", "expr", "pattern", "table", "plugin", "sidecar")
+SOURCE_KEYS = ("keyword", "field", "expr", "pattern", "table", "plugin", "sidecar", "present")
 OPTION_KEYS = {"unit", "map", "occurrence", "scope", "column", "rows", "path", "fallback",
                "type", "description", "qualified", "core"}
 FILE_LEVEL = -1  # hdu_index of a value that belongs to the whole file
@@ -55,6 +59,7 @@ class FileView:
     hdus: list[Hdu]
     tables: list[TableData] = field(default_factory=list)
     sidecars: Mapping[str, Any] = field(default_factory=dict)  # name -> parsed data
+    present: Mapping[str, bool] = field(default_factory=dict)  # sidecar name -> file exists
     concept: Callable[[str], list[tuple[str, int, Any]]] | None = None
 
     def card(self, hdu: Hdu, keyword: str, occurrence: str = "first") -> Any:
@@ -155,6 +160,10 @@ class ConceptMapping:
             if not m.get("path"):
                 raise MappingError(f"{concept.name}: a sidecar source needs `path:`")
             self.path = str(m["path"]).split(".")
+        elif self.kind == "present":
+            if concept.type != "bool" or concept.qualified:
+                raise MappingError(f"{concept.name}: a present source needs an unqualified "
+                                   "bool concept")
         if "path" in m and self.kind != "sidecar":
             raise MappingError(f"{concept.name}: `path` only applies to sidecar")
         self.fallback: ConceptMapping | None = None
@@ -182,6 +191,12 @@ class ConceptMapping:
         """Names of the sidecars this mapping (with its fallbacks) reads."""
         own = {str(self.arg)} if self.kind == "sidecar" else set()
         return own | (self.fallback.sidecars if self.fallback else set())
+
+    @property
+    def presence(self) -> set[str]:
+        """Names of the sidecars whose presence this mapping (with its fallbacks) reads."""
+        own = {str(self.arg)} if self.kind == "present" else set()
+        return own | (self.fallback.presence if self.fallback else set())
 
     def sources(self) -> list[ConceptMapping]:
         """This mapping and its fallbacks, in order."""
@@ -309,6 +324,10 @@ class ConceptMapping:
             if isinstance(r, Mapping):
                 return [(str(q), FILE_LEVEL, v) for q, v in r.items()]
             return [("", FILE_LEVEL, r)]
+        if k == "present":
+            if str(self.arg) not in view.present:
+                raise Missing(str(self.arg))
+            return [("", FILE_LEVEL, bool(view.present[str(self.arg)]))]
         if k == "sidecar":
             data = view.sidecars.get(str(self.arg))
             if data is None:

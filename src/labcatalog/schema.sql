@@ -168,6 +168,18 @@ CREATE TABLE IF NOT EXISTS run_sidecar (
     PRIMARY KEY (profile, run_key, name, path)
 ) WITHOUT ROWID;
 
+-- Values a profile's `overrides:` set for named runs (what the instrument did not record, or
+-- recorded wrongly), with the profile's reason. value_json null = the value was cleared.
+-- Rewritten by resolve; shown on run pages in Datasette.
+CREATE TABLE IF NOT EXISTS run_override (
+    profile    TEXT NOT NULL,
+    run_key    TEXT NOT NULL,
+    concept    TEXT NOT NULL,
+    value_json TEXT,
+    why        TEXT NOT NULL,
+    PRIMARY KEY (profile, run_key, concept)
+) WITHOUT ROWID;
+
 -- The catalog's own documentation (guide.py), rewritten by resolve and `labcatalog datasette`.
 -- Comments inside the CREATE are kept in sqlite_master, so tools reading the schema see them.
 CREATE TABLE IF NOT EXISTS catalog_guide (

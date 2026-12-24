@@ -55,6 +55,9 @@ concepts:
   # was for (e.g. "gate width USAF" = a projected MTF pattern): keep them verbatim.
   run_name: {sidecar: run_metadata, path: name, type: str, description: "Experiment class of the run (metadata.json name)"}
   run_notes: {sidecar: run_metadata, path: notes, type: str, description: "Free-text notes written for the run (metadata.json notes)"}
+  # The DAQ writes metadata.json when a run ends, so a run without one usually did not finish or
+  # errored out. Presence is taken from the scan, so unfetched metadata.json counts as present.
+  run_complete: {present: run_metadata, type: bool, description: "The run wrote its metadata.json (the DAQ writes it at the end of a run; a run without one usually did not finish or errored out)"}
   # DATE-OBS; the filename's time (same clock, whole seconds) for files not extracted yet
   timestamp: {keyword: DATE-OBS, fallback: {field: ts}}
   exposure_time: {keyword: EXPTIME, unit: s}           # missing on 2018 fe55 frames
@@ -108,14 +111,23 @@ sidecars:
   - {name: run_metadata, rel_path: metadata.json, parser: json, scope: run, drop: [files]}
   - {name: code_patch, rel_path: git_repo_patch.patch, scope: run, drop: all}
 
+# What the DAQ never recorded, from people looking at the frames. Each entry: run keys (globs
+# allowed), concept values, and why (shown on the run page next to the value).
+overrides:
+  - runs: [Oxford/CCD/E2V-CCD250-034/sflat_550/1/20201118-163730]
+    set: {test_type: mtf}
+    why: >-
+      Not a superflat: an MTF test pattern (USAF target) projected through the projection
+      system. Seen in the frames (2026-12-24); metadata.json notes "gate width USAF".
+
 browse:
   facets:
     files: [test_type, image_type, has_headers]
     exposures: [test_type, image_type]
-    runs: [test_type, run_name]
+    runs: [test_type, run_name, run_complete_min]
   indexes: [exposure_time, detector_temp, back_bias]
   home:                                      # latest runs on the home page
-    run_columns: [test_type, run_name, run_notes, n_files, n_with_headers, timestamp_min]
+    run_columns: [test_type, run_name, run_notes, run_complete_min, n_files, n_with_headers, timestamp_min]
   run_page:
     sidecars:
       - {sidecar: run_metadata}

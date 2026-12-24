@@ -289,6 +289,26 @@ class Catalog(_Store):
             "SELECT target, name, content_id, parser FROM sidecar_link WHERE profile=? "
             "AND scope='run' ORDER BY source_id DESC", (profile,))}
 
+    def rel_paths(self) -> set[str]:
+        """Every scanned rel_path, at any source (rel paths are repo-relative, so the same run
+        has the same paths everywhere)."""
+        return {r for (r,) in self.db.execute("SELECT DISTINCT rel_path FROM file_path")}
+
+    def set_run_overrides(self, profile: str, rows: list[tuple[str, str, Any, str]],
+                          runs: set[str] | None = None) -> None:
+        """Record the overrides applied to a profile's runs: (run_key, concept, value, why).
+        runs=None replaces the profile's rows; else only those runs' rows are replaced."""
+        if runs is None:
+            self.db.execute("DELETE FROM run_override WHERE profile=?", (profile,))
+        else:
+            self.db.executemany("DELETE FROM run_override WHERE profile=? AND run_key=?",
+                                [(profile, r) for r in runs])
+        self.db.executemany(
+            "INSERT OR REPLACE INTO run_override(profile, run_key, concept, value_json, why) "
+            "VALUES (?,?,?,?,?)",
+            [(profile, rk, c, None if v is None else json.dumps(v, default=str), why)
+             for rk, c, v, why in rows])
+
     def run_sidecars(self, profile: str) -> dict[tuple[str, str, str], tuple[str, str]]:
         """(run_key, name, path) -> (content_id, form) of the stored run-page excerpts."""
         return {(r, n, p): (c, f) for r, n, p, c, f in self.db.execute(
