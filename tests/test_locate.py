@@ -70,3 +70,11 @@ def test_sources_tried_in_the_given_order(tmp_path):
     assert lc.locator([sa, sb]).path(cid) == a / "x.fits"
     assert lc.locator([sb, sa]).path(cid) == b / "x.fits"
     assert lc.locator([sb]).path(cid) == b / "x.fits"  # an unconfigured source is skipped
+
+
+def test_windows_extended_link_prefix_is_dropped():
+    # Windows os.readlink returns absolute symlink targets as \\?\C:\... (seen in CI).
+    from labcatalog.backends.annex import _strip_extended_prefix
+    assert _strip_extended_prefix("\\\\?\\C:\\r\\.git\\annex\\objects\\k") == "C:\\r\\.git\\annex\\objects\\k"
+    assert _strip_extended_prefix("\\\\?\\UNC\\nas\\share\\k") == "\\\\nas\\share\\k"
+    assert _strip_extended_prefix("../.git/annex/objects/k") == "../.git/annex/objects/k"

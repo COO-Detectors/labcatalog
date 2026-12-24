@@ -22,6 +22,15 @@ _FROM_DISK = {0xF000 + ord(c): c for c in _NTFS_ILLEGAL}
 _TO_DISK = {ord(c): chr(0xF000 + ord(c)) for c in _NTFS_ILLEGAL if c != "\\"}
 
 
+def _strip_extended_prefix(target: str) -> str:
+    r"""Windows os.readlink gives absolute targets as \\?\C:\... (or \\?\UNC\host\...): drop it."""
+    if target.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + target[8:]
+    if target.startswith("\\\\?\\"):
+        return target[4:]
+    return target
+
+
 
 
 class AnnexBackend(Backend):
@@ -144,7 +153,7 @@ class AnnexBackend(Backend):
                 return self._target(p, target)
             return None
         if p.is_symlink():
-            target = os.readlink(p)
+            target = _strip_extended_prefix(os.readlink(p))
             # A plain git symlink (e.g. alias.txt -> real.txt) is not a pointer: treat it as a file.
             if ("annex/objects/" not in target.replace("\\", "/")
                     or annex_key_info(os.path.basename(target)) is None):
