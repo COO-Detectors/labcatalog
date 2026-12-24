@@ -1,127 +1,122 @@
 # labcatalog
 
-A metadata catalog for **lab detector test data**: CCD/CMOS/IR characterization runs (PTC, QE,
-dark, linearity, ...) stored as FITS or HDF5 files. It answers questions like "which flats of device X
-were taken at -70 V back bias and 160 K?" without opening the files, and gives a browsable web
-view of runs, exposures and files.
+[![tests](https://github.com/COO-Detectors/labcatalog/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/COO-Detectors/labcatalog/actions/workflows/tests.yml)
+[![release](https://img.shields.io/github/v/tag/COO-Detectors/labcatalog?include_prereleases&sort=semver&label=release)](https://github.com/COO-Detectors/labcatalog/tags)
+![python](https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-blue)
 
-It is built for labs with several test stands that write different headers, filenames and
-sidecar files. Nothing instrument-specific lives in the code: each instrument is described by a
-**profile** (a YAML file) and, where YAML is not enough, by an **instrument plugin**.
+A searchable catalog of your **detector test data**: CCD, CMOS and IR characterization runs
+(PTC, QE, darks, superflats, linearity, ...) stored as FITS or HDF5 files.
 
-Status: early (version from git tags; `labcatalog --version`). Works end to end on DTU (Archon) data; a second instrument (Oxford
-OPMD) is next. See [Status](#status).
+labcatalog reads the headers, filenames and sidecar files (run plans, logs) your test stands
+already write, and turns them into a catalog you can browse in a web browser or query from
+scripts. Then a question like *"which flats of device X were taken at -70 V back bias and
+160 K?"* is a filter on a web page, not an afternoon of opening files.
 
-## How it works
+## What you get
 
-```
- sources.yml          profiles/*.yml
- (where files live)   (how to read them)
-        │                   │
-        ▼                   ▼
-      scan  ──►  extract  ──►  discover  ──►  resolve  ──►  datasette
-   files, IDs,   every header   what the      concepts      browse in
-   profile       card, tables,  headers hold  (exposure     a browser
-   match         sidecars       (draft        time, temp,
-                                profile)      voltages...)
-```
+- **A web view of every run, exposure and file**, newest first: test type, device, exposure
+  time, temperature, voltages, light source, with units. Filter and facet on any of them.
+- **Run pages** showing the run's plan and log, its exposures, and the notes people have left.
+- **Notes**: "amp 3 is broken", "light leak in this dark". Anyone can add one from the command
+  line. Notes are informational and never change a value.
+- **Download links** to the files, from the data server you already have.
+- **Access for scripts and AI tools**: JSON, SQL, GraphQL and MCP through the same server, and
+  per-amplifier pixel access by file ID (Tiled, experimental).
+- **A standalone copy** you can serve from any machine, without the data or a checkout.
 
-1. **scan** lists the files of a source (a plain directory or a git-annex repo), gives each a
-   content ID (`sha256:...`, so the same bytes are one file wherever they are) and matches it to
-   a profile.
-2. **extract** reads every header card of every HDU into a separate raw DB, plus the small
-   tables and sidecar files (run plans, logs) the profile declares.
-3. **discover** reports what the headers hold (types, units, what varies per run, file or HDU)
-   and writes a draft profile for a human to review.
-4. **resolve** turns headers, filename fields and sidecars into **concepts** with units
-   (`exposure_time` in s, `detector_temp` in K, `bias_voltage` per bias line, ...) and builds
-   per-profile tables of files, exposures and runs. **check** then measures each mapping
-   against the data: coverage, ranges, implausible values, relations to filename fields.
-5. **datasette** writes the configuration to browse the catalog with
-   [Datasette](https://datasette.io/); **package** writes a self-contained, read-only copy to
-   serve from a machine without the data.
+labcatalog catalogs and browses. Analysis (PTC curves, QE, ...) is left to your analysis tools,
+which can read the catalog.
 
-Without a profile ("zero-config"), scan, extract and discover still work, so you can see what a
-new instrument's files contain before writing anything.
+## Is it for you?
 
-## Install
+It is built for labs with **several test stands that each write things differently**: different
+acquisition software, header keywords, filename schemes and sidecar files. Each instrument is
+described in a YAML **profile**, so adding one means writing a profile, not changing code.
 
-Python 3.12 or newer.
+- Data in **plain directories** or **git-annex / DataLad repositories**. Annex files that aren't
+  fetched locally are still catalogued from their paths and sidecars.
+- A file is identified by its content (SHA-256), not its path. Data copied from a lab machine
+  to a NAS is the same entry in two places and isn't read twice.
+- Re-running a command only reads what changed, so keeping the catalog current is a cron job.
+- Everything is stored in SQLite: one small catalog file to serve, plus a larger file holding
+  every raw header card.
+
+## Try it on your own files
+
+Install it (Python 3.12 or newer):
 
 ```bash
-pip install -e '.[fits,serve]'
+pip install -e '.[fits,hdf5,serve]'
 ```
 
-The extras: `fits` (astropy, needed to read FITS), `hdf5` (h5py, needed to read HDF5), `serve` (Datasette and labcatalog's display
-plugin), `charts` (chart plugins for Datasette), `tiled` (the Tiled server), `dev`
-(pytest). With [uv](https://docs.astral.sh/uv/): `uv sync --extra fits --extra serve`.
-
-## Quick start
-
-Look at a directory of FITS files with no configuration:
+Point it at a directory of FITS or HDF5 files. No configuration is needed for this step:
 
 ```bash
 labcatalog extract --root /data/my_run --db catalog.db --raw-db raw.db --scan
 labcatalog discover --db catalog.db --raw-db raw.db --out discovered/
 ```
 
-Catalog DTU data with the shipped profile and browse it:
+`discover` lists every header keyword it found, with its type, unit and whether it is constant,
+varies per run, per file or per amplifier. It also writes a draft profile
+(`discovered/*.draft.yml`) to start from. To look at the raw header cards in a browser, run
+`datasette catalog.db raw.db`.
 
-```bash
-labcatalog extract --root ~/dettest_data/DTU_dettest --profiles profiles --db dtu.db --raw-db dtu_raw.db --scan
-labcatalog resolve --db dtu.db --raw-db dtu_raw.db --profiles profiles
-labcatalog datasette --db dtu.db --profiles profiles --out metadata.yml
-datasette dtu.db -m metadata.yml
-```
+## Setting it up for your lab
 
-Then open http://127.0.0.1:8001/. Each command can be re-run at any time: only what changed is
-read again.
+1. **Say where the data lives.** For one directory or annex repo, pass `--root DIR`. For
+   several, such as the lab machine and the NAS, write a `sources.yml` (see
+   [sources.example.yml](sources.example.yml)).
+2. **Describe each instrument in a profile.** It says which files belong to the instrument,
+   what the filename fields mean, and which header keyword or sidecar entry gives each
+   quantity, in which unit. Start from the draft `discover` wrote, or from one of the
+   [shipped profiles](profiles/).
+3. **Build and check the catalog.**
+   ```bash
+   labcatalog extract --sources sources.yml --profiles profiles --db lab.db --raw-db lab_raw.db --scan
+   labcatalog resolve --db lab.db --raw-db lab_raw.db --profiles profiles
+   labcatalog check   --db lab.db --profiles profiles
+   ```
+   `check` shows, for each quantity, how many files have a value, its range, and values that
+   look implausible, so you can fix the profile before anyone relies on it.
+4. **Serve it.**
+   ```bash
+   labcatalog datasette --db lab.db --profiles profiles --out metadata.yml
+   datasette lab.db -m metadata.yml
+   ```
+   To serve it from another machine, `labcatalog package` writes a self-contained, read-only
+   copy.
+5. **Keep it current.** Re-run steps 3 and 4 when data arrives (e.g. from cron). Only new or
+   changed files are read.
+
+The [usage guide](docs/usage.md) walks through each step with real output.
 
 ## Documentation
 
-- [Usage guide](docs/usage.md): the workflow step by step, sources, keeping a catalog up to
-  date, the databases, troubleshooting, Python API, command reference.
-- [Writing profiles](docs/profiles.md): every profile section, with examples.
-- [Querying from code and AI tools](docs/api.md): JSON, SQL, GraphQL and MCP access to a served
-  catalog.
-- [Architecture](docs/architecture.md): code layout, data model, plugins.
-- [`profiles/dtu_v0.yml`](profiles/dtu_v0.yml): a complete, commented real profile.
-- [`profiles/opmd_teststand.yml`](profiles/opmd_teststand.yml): a second instrument (Oxford
-  OPMD), with per-output voltage patterns and JSON run notes.
-- [`profiles/magis.yml`](profiles/magis.yml): MAGIS-100 science cameras, HDF5 files with no
-  sidecars (paths, filenames and HDF5 attributes only).
-
-Plots and analysis (PTC curves, QE, ...) are not part of labcatalog: they are done in the
-external analysis tool eregion.
+| I want to... | Read |
+|---|---|
+| catalog data, keep it up to date, serve it, fix problems | [Usage guide](docs/usage.md) |
+| write or change a profile for an instrument | [Writing profiles](docs/profiles.md) |
+| query the catalog from a script or an AI tool | [Querying from code and AI tools](docs/api.md) |
+| see a complete real profile | [`dtu_v0.yml`](profiles/dtu_v0.yml) (Archon, FITS, 8 test types), [`opmd_teststand.yml`](profiles/opmd_teststand.yml) (FITS, JSON run notes), [`magis.yml`](profiles/magis.yml) (HDF5) |
+| understand or extend the code | [Architecture](docs/architecture.md) |
 
 ## Status
 
-Built: posix and git-annex sources, content identity, header/table/sidecar extraction (FITS and
-HDF5 headers), discovery,
-the concept layer with generated tables and indexes, Datasette metadata and display plugin
-(with chart dashboards and which files are present in an annex checkout),
-packages for serving elsewhere, notes on runs and files (in a git repository of their own), and (as a spike) Tiled access to pixel data by content ID.
-Profiles for three instruments (DTU, Oxford OPMD, MAGIS-100 cameras).
+Early alpha (`labcatalog --version`). It is used on data from three test stands (DTU Archon
+CCDs, the Oxford OPMD CCD stand, the MAGIS-100 cameras). The profile format and database layout
+may still change between releases.
 
-Not built yet: time-window sidecar joins (monochromator and
-photodiode logs), a background hasher, image previews, Tiled table
-data. Some settings in [`sources.example.yml`](sources.example.yml) are placeholders for
-these and marked as such.
+Not built yet: joining time-series logs (monochromator, photodiode) to exposures by time,
+background hashing of large plain-directory sources, image previews, and table data over Tiled.
 
 ## Development
 
 ```bash
-uv run --extra fits --extra dev --extra serve pytest -q
+uv sync --extra fits --extra hdf5 --extra dev --extra serve
+uv run pytest -q
 ```
 
-Tests build small synthetic DTU-shaped FITS trees; no real data is needed. GitHub Actions
-(`.github/workflows/tests.yml`) runs them on every push to main and on pull requests:
-Ubuntu with Python 3.12, 3.13 and 3.14 (all extras), and Windows with 3.13 (reported, not yet
-required to pass).
-
-The version comes from git tags via setuptools-scm (`labcatalog --version`): a release is a
-tag such as `v0.1.0` (pre-releases `v0.1.0a1`, PEP 440); between tags the version reads
-like `0.1.1.dev3+g1a2b3c4`. It is
-written to `src/labcatalog/_version.py` at install time (not tracked) and recorded in package
-manifests.
-[CLAUDE.md](CLAUDE.md) holds the design rules and detailed notes for coding sessions.
+The tests build small synthetic data trees, so no real data is needed. GitHub Actions runs them
+on every push and pull request. Versions come from git tags (`v0.1.0a1`, `v0.1.0`) via
+setuptools-scm. [docs/architecture.md](docs/architecture.md) describes the code, and
+[CLAUDE.md](CLAUDE.md) holds the design rules and detailed notes.
