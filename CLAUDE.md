@@ -186,8 +186,8 @@ first true condition gives the value (literal, null, or a nested mapping with it
 fallback); an unknown condition stops the list (no value, never a later default); `when`-less
 entry last only; `unit` not allowed on the cases mapping itself. `concept.X` in conditions and
 case mappings orders resolution. opmd_teststand: light_source (bias none, fe55, speckle laser,
-lambda monochromator, LED from LED_ENABLE / metadata.json led / led_channel, lamp = LIGHT and
-LAMPCUR > 0, else none), illumination_pattern (spot/speckle by test type, else flat when lit;
+lambda and spectrum frames monochromator, LED from LED_ENABLE / metadata.json led / led_channel, lamp = LIGHT and
+LAMPCUR > 0, else none), illumination_pattern (spot/speckle by test type, empty for spectrum frames, else flat when lit;
 override mtf_usaf for the USAF run), wavelength (MONOWL, filename, run plan for the lamp; CV-LS
 nominal 625/530/460 by led_channel), color (green when no led_channel: the fixed LED until 2024, CV-LS by channel; 1-based R,G,B,W
 inferred). On master: the 42 extracted frames all decided; ~50k header-less frames decided from
@@ -476,7 +476,10 @@ runs (2018-2024, one per test type) extracted zero-config; what they show:
   metadata.json; spectrum frames' SS_OXSPEC header has `PD_AMPS` (+ PD_TEMP/AREA/SERN/CALDATE).
   Spectrum frames: no amps, SS_OXSPEC table of 2048 rows (wls 173-1118 nm, amplitude); the one
   opened (flat/2/20211105-142754, MONOWL 449.98) peaks at 447.5 nm, ~8.5 nm FWHM, with
-  single-sample drops to 6151 beside the peak (artefacts).
+  single-sample drops to 6151 beside the peak (artefacts). All 620 are in `flat/2/` runs named
+  `FF_with_spectrum` (2021-11, notes "resistivity long flatfield, wl=..., VBB=..."): lamp 10.5 A,
+  `led: False`, `light: null`, 20 spectra per run; light_source monochromator by rule. Those runs'
+  ~5.7k flats stay undecided until their headers are extracted (no plan light flag).
 - Pocket-pumped frames (OPMD IMGTYPE=PPUMP: lit, then pumped) are their own image type; the user
   suggests image type deserves shared vocabulary values (e.g. bias, flat = integration, ppump),
   not only each instrument's strings.

@@ -141,6 +141,10 @@ concepts:
       - {when: "field.test_type == 'fe55'", value: fe55}
       - {when: "field.test_type == 'speckle'", value: laser}
       - {when: "field.test_type == 'lambda'", value: monochromator}   # QE scans (2018: no LIGHT card)
+      # Spectrum frames (FF_with_spectrum runs, 2021-11+): SS_OXTIMING is empty (no LIGHT), but
+      # the SS_OXSPEC table shows one monochromated line at MONOWL (the one opened: 447.5 nm
+      # peak, ~8.5 nm FWHM at MONOWL 449.98) and the run plans say lamp 10.5 A, led False.
+      - {when: "field.imtype == 'spectrum'", value: monochromator}
       - when: >-
           coalesce(concept.led_flag, 0) == 1 or coalesce(concept.plan_led, False)
           or coalesce(concept.plan_led_channel, 0) > 0
@@ -152,6 +156,7 @@ concepts:
   illumination_pattern:
     cases:
       - {when: "concept.light_source in ('none', 'fe55')", value: null}
+      - {when: "field.imtype == 'spectrum'", value: null}       # no detector image
       - {when: "field.test_type == 'spot'", value: spot}
       - {when: "field.test_type == 'speckle'", value: speckle}
       - {value: flat}

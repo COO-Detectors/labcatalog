@@ -186,3 +186,21 @@ def test_resolve_orders_cases_after_the_concepts_they_read(tmp_path):
                     ("exposure", "none", None, None, 4)]
     st = lc.resolve(force=True)
     assert not st.missing      # decided-empty values are not missing
+
+
+def test_opmd_spectrum_frames_are_the_monochromator():
+    import yaml
+    from test_extract_discover import PROFILES
+    concepts = yaml.safe_load((PROFILES / "opmd_teststand.yml").read_text())["concepts"]
+    src = mapping("light_source", concepts["light_source"])
+    pat = mapping("illumination_pattern", concepts["illumination_pattern"])
+
+    def decide(fields, source=None):
+        v = view(fields, {})     # spectrum frames: SS_OXTIMING empty, no LIGHT/LED_ENABLE
+        v.concept = lambda name: [("", -1, source)] if name == "light_source" and source else []
+        return [x for _, _, x in (pat if source else src).values(v)]
+
+    spectrum = {"imtype": "spectrum", "test_type": "flat"}
+    assert decide(spectrum) == ["monochromator"]
+    assert decide({"imtype": "flat", "test_type": "flat"}) == []     # a flat still waits for headers
+    assert decide(spectrum, source="monochromator") == [None]        # no detector image: no pattern
