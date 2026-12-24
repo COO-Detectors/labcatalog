@@ -322,6 +322,89 @@ How it differs from DTU (each difference is profile material):
 - DAQ quirks over time: 2018 lambda `SEQNUM='000_300nm'` (filename fragment, so SEQNUM is `mixed`);
   sflat `TESTTYPE='SFLAT_%03D'` (unformatted template); 2018 fe55 has no EXPTIME and no SS_OXTIMING.
 - Sidecars: `metadata.json` and `git_repo_patch.patch` per run (some in plain git, some annexed).
+Local Linux checkout (~/dettest_data/opmd_teststand, branch `adjusted/master(hidemissing)`: only
+what the local annex server holds, so most Windows fetch-list runs are absent; no `.git/annex` until
+git-annex runs, hence `_is_annex_repo` checks the git-annex branch too). 42 frames over 10 runs
+(2018-2024, one per test type) extracted zero-config; what they show:
+- Every frame: primary + 16 Segments + CCD_COND + SS_OXTESTCOND + SS_OXTIMING + TEST_COND. No `VBB`
+  card: back bias is `V_BSSST` (setpoint, SS_OXTESTCOND) and `V_BSS` (measured, CCD_COND); the run's
+  `metadata.json` has `VBB` too. Setpoints `V_{OD,RD,OG}{n}ST`, measured `V_{OD,RD,OG}{n}` and
+  `I_*{n}` (n = 1..16, the CHANNEL of Segment HDUs). Card sets vary by era (2018: SS_OXTIMING empty).
+- **IMGTYPE is the readout kind, not the illumination** (user): BIAS = no integration, FLAT = an
+  integration, with or without light, so dark-test frames are FLAT by design (`dark/1/2018...`,
+  and `flat/1/20211127-164640`, a dark PTC: metadata.json light/led False). Whether a frame was lit
+  is a separate question (illumination, below). TESTTYPE stays `SFLAT_%03D` through 2024; the sflat
+  wavelength is only in the path (`sflat_460`), and `sflat_550` was the LED in 2019 but the lamp in 2020.
+- **Two light sources** (user): a QTH lamp through the monochromator (`LIGHT`, `LAMPCUR`; `MONOWL`
+  means something only for it) and an LED source with fixed red/green/blue wavelengths
+  (`LED_ENABLE`, 2020+). metadata.json `light`/`led` agree with LIGHT/LED_ENABLE where both exist;
+  before 2020 LED use is only in metadata.json (`led: True`, e.g. trap/temps 2019, header LIGHT=0);
+  2024 runs have `led_channel`/`led_power` instead, and the 2024 sflat_460 frames say LIGHT=1,
+  LED_ENABLE=0, LAMPCUR=0, MONOWL=0.0. 2018 dark frames: LIGHT=1 with LAMPCUR=0 = lamp selected
+  but no current, i.e. dark (user). MONOWL is also set on biases and fe55 frames (950), so it is a
+  wavelength only with the lamp on and current flowing.
+- Segment `AVERAGE`/`STDEV` cards mean little (user): this DAQ likely averaged overscan in with
+  the data in some HDUs. Do not use them to decide illumination.
+- **Illumination checked by the user opening frames** (2026-12-24):
+  - 2024 sflat_460 flat: lit, blue (CV-LS LED; LIGHT=1, LED_ENABLE=0 in the header).
+  - 2020 sflat_550/1/20201118-163730: lit, but **not a superflat**: an MTF test pattern projected
+    through a third optical system (the projection system). Only clue: metadata.json notes
+    "gate width USAF" (USAF resolution target); headers say LIGHT=1, LAMPCUR=4.4, MONOWL 550.
+    The other 2020-11-18 sflat_550 runs' metadata.json are not fetched yet. The 2020 spot run
+    (notes "gate width BFE tests", LIGHT=1, LAMPCUR 10.6) may be the same projector: unchecked.
+  - 2019 trap/temps flat: lit by the **fixed green LED used before the CV-LS was installed**
+    (looks blue in the viewer); header LIGHT=0, no LED_ENABLE, metadata.json `led: True`. The
+    ppump frames are lit then pocket-pumped (dipoles visible).
+  - 2018 dark/1 frame: dark, light leaks only (LIGHT=1, LAMPCUR=0).
+  - 2020 flat PTC (flat/1/20200316-175238, LED_ENABLE=1, LIGHT=0): lit, green (LED).
+  - 2020 spot run (spot/1/20201119-054837, LIGHT=1, LAMPCUR 10.6): lit through the **spot
+    projection system** (metadata.json name `SpotPTC`, notes "gate width BFE tests").
+  - 2018 sflat_%03d (LIGHT=1, LAMPCUR 10.5, no MONOWL; metadata.json wavelength 500): lit, green.
+  - 2018 lambda/1/20180903-191818: a **QE scan** (flats differ by wavelength). Lit; the 990 nm frame
+    does not look like 990 nm to the eye (probably throughput), but the metadata is right.
+  - 2021 dark PTC (flat/1/20211127-164640, all flags off, 276 s): dark by intent, but light leaks
+    are strong enough that it looks lit. "Dark" = no source on, not zero signal.
+  - Speckle runs (not fetched yet) are lit by a **laser**.
+  - Many CCD250-034 outputs are broken (rough campaign): some amp HDUs hold data that makes no
+    sense, so per-amp values from this device need care.
+- LED source: SCHOTT ColdVision CV-LS RGBW, four channels: red 625 nm, green 530 nm, blue 460 nm,
+  white (6300 K). Vendor sheets order them R, G, B, W; `led_channel: 3` + notes "color blue" fits
+  1-based R,G,B,W order (inferred, unconfirmed). Directory names say 460/525/550, not 530.
+- **Illumination model (decided with the user, not built):** two axes. `light_source` = what emits
+  (text: `none`, `monochromator` (QTH lamp through the monochromator), `led`, `laser` (OPMD
+  speckle), `fe55` (name the radioactive source so its X-ray lines are known); profiles may add
+  values; which LED (pre-2020 fixed green vs CV-LS channel) is a profile field) and
+  `illumination_pattern` = the structure on the detector (text: `flat`, `spot`, `mtf` (USAF target),
+  `speckle`, ...; empty when dark), set by the optical path (flat field, spot projector, pattern
+  projector). E.g. the 2020 spot run = monochromator + spot; the 2020 "sflat_550" = projector
+  pattern mtf. `wavelength` (nm, **monochromated sources only**: the
+  monochromator setting; empty for LEDs and dark frames) and `bandwidth` (nm, monochromated sources;
+  OPMD does not record it). LED colour/channel/power and lamp current stay profile fields. A dark is
+  `image_type` FLAT + `light_source` none. OPMD light_source rule: led if LED_ENABLE=1 or
+  metadata.json `led`/`led_channel` (pre-2020 only there); monochromator if LIGHT=1 and LAMPCUR>0;
+  fe55 for fe55 test frames; else none. Draft: the image check shows header flags alone cannot
+  tell the projector from the lamp, nor the 2024 LED from the lamp (LIGHT=1 for both), so the rule
+  also needs metadata.json (notes, led_channel) and era.
+- Pocket-pumped frames (OPMD IMGTYPE=PPUMP: lit, then pumped) are their own image type; the user
+  suggests image type deserves shared vocabulary values (e.g. bias, flat = integration, ppump),
+  not only each instrument's strings.
+- Filename number: EXPTIME for flat/spot/speckle (`002.51` <-> 2.506 in 2020, exact 3 dp `275.862`
+  in 2021), else SEQNUM (sflat, fe55, trap). Lambda 2018: SEQNUM `'000_450nm'`, MONOWL set.
+- metadata.json (0.8-53 KB): run plan (name, test_type, notes, npairs/min/maxexptime, nbiases,
+  nframes, inttime, wavelength, lampcurrent, light, led, led_channel/power, VBB, metaparam_keys) +
+  `files` (the run's file list: drop it, as DTU's file_manifest).
+- **Requirement (user): the opmd profile must catalog metadata.json `notes`** (with `name`), as run
+  concepts in `<p>__runs` and on the Datasette run page (`browse.run_page`). The notes are often the
+  only record of what a run was for (e.g. "gate width USAF" = a projected MTF pattern, "resisitivity
+  dark PTC data", "speckle superflat run, VBB 0.0, color blue"): a human browsing runs needs them.
+  Keep the text verbatim (typos included). Not every run has metadata.json (some only
+  git_repo_patch.patch): a missing note is empty, never an error.
+- **A run without metadata.json usually did not finish or errored out** (user): the DAQ writes it
+  at the end. So its absence is information: the opmd profile should show it on the run (e.g. a run
+  concept such as `run_complete` = whether the run's metadata.json exists), which needs a generic
+  way to map "this declared sidecar is present / absent" to a concept (not built). Seen locally:
+  fe55/2/20211112-1{14156,32134,50129,64114} and several flat/1, flat/3, spot/1, sflat_550/1 runs
+  have only git_repo_patch.patch (some with no FITS visible in this checkout).
 Annex forms seen here (all handled by backends/annex.py, tested in test_extract_discover.py):
 - Raw files are **WSL symlinks** (reparse tag 0xA000001D): Windows cannot readlink/open them, so the
   backend reads link targets from the git index (`ls-files -s` + `cat-file --batch`).
@@ -339,7 +422,9 @@ example outputs are real runs.
 
 Next, in order:
 1. Concept layer, rest: an opmd profile against the vocabulary (pattern sources for `V_OD{n}ST`,
-   MONOWL as wavelength only with the light on: a `when:` condition or a plugin).
+   the illumination model above (`light_source`, `illumination_pattern`, `wavelength` only for
+   monochromated light, `bandwidth`), per-run overrides for what the DAQ never recorded, and the
+   run `notes` from metadata.json on runs tables and run pages).
 2. Sidecars, rest: time-window joins (monochromator/photodiode logs) with per-exposure aggregates;
    more DTU run-plan concepts (e.g. the VBB sweep); stable keys.
 3. Background hasher.

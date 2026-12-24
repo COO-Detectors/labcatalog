@@ -354,3 +354,26 @@ def test_annex_plain_symlink_is_a_file(tmp_path):
     rows = {r[0]: r[1:] for r in lc.catalog.db.execute("SELECT rel_path, size, content_id FROM file_path")}
     h = "sha256:" + hashlib.sha256(b"hello").hexdigest()
     assert rows["alias.txt"] == (5, h) and rows["real.txt"] == (5, h)
+
+
+@pytest.mark.parametrize("mark", [None, "annex_dir", "branch", "remote_branch", "packed"])
+def test_zero_config_detects_annex_repos(tmp_path, mark):
+    """git-annex need not have run in a clone (or be installed) for its links to carry keys:
+    a git-annex branch, local, remote-tracking or packed, marks an annex repo too."""
+    from labcatalog import SourceConfig
+    git = tmp_path / "repo" / ".git"
+    (git / "refs" / "heads").mkdir(parents=True)
+    run = tmp_path / "repo" / "Oxford" / "run1"
+    run.mkdir(parents=True)
+    if mark == "annex_dir":
+        (git / "annex").mkdir()
+    elif mark == "branch":
+        (git / "refs" / "heads" / "git-annex").write_text("0" * 40 + "\n")
+    elif mark == "remote_branch":
+        (git / "refs" / "remotes" / "origin").mkdir(parents=True)
+        (git / "refs" / "remotes" / "origin" / "git-annex").write_text("0" * 40 + "\n")
+    elif mark == "packed":
+        (git / "packed-refs").write_text(f"{'1' * 40} refs/remotes/origin/master\n"
+                                         f"{'2' * 40} refs/remotes/origin/git-annex\n")
+    want = "posix" if mark is None else "annex"
+    assert SourceConfig.zero_config(run).type == want      # from a directory inside the repo

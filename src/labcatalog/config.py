@@ -32,6 +32,26 @@ def _merge(base: dict, child: dict) -> dict:
 # ---------------------------------------------------------------------------------------------
 # sources
 
+def _is_annex_repo(path: Path) -> bool:
+    """A git repo using git-annex: it has .git/annex (git-annex ran here), or a git-annex branch,
+    local or remote-tracking (a fresh clone where git-annex never ran, or a machine without it:
+    its symlinks still carry the keys)."""
+    git = path / ".git"
+    if not git.is_dir():
+        return False
+    if (git / "annex").is_dir() or (git / "refs" / "heads" / "git-annex").exists():
+        return True
+    remotes = git / "refs" / "remotes"
+    if remotes.is_dir() and any(remotes.glob("*/git-annex")):
+        return True
+    packed = git / "packed-refs"
+    try:
+        return any(line.rstrip().endswith("/git-annex")
+                   for line in packed.read_text(errors="replace").splitlines())
+    except OSError:
+        return False
+
+
 @dataclass
 class SourceConfig:
     """One storage location: `type` selects the backend (posix, annex, or a plugin's)."""
@@ -53,7 +73,7 @@ class SourceConfig:
     def zero_config(cls, root: Path | str, id: str | None = None) -> SourceConfig:
         """An ad-hoc source for a directory: annex if inside a git-annex repo, else posix."""
         root = Path(root).resolve()
-        in_annex = any((p / ".git" / "annex").is_dir() for p in (root, *root.parents))
+        in_annex = any(_is_annex_repo(p) for p in (root, *root.parents))
         return cls(id=id or root.name, type="annex" if in_annex else "posix", root=root,
                    identity={"pending_ok": True, "on_other_backend": "compute"})
 
