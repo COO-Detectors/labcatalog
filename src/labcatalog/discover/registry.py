@@ -348,7 +348,7 @@ def _ctype(e: dict) -> str:
 
 
 def _scope_regex(scope: str) -> str:
-    """A `scope:` regex for a registry scope ('AMPE|AMPF' = the HDUs merged into it)."""
+    """A `scope:` regex for a registry scope ('AMP1|AMP2' = the HDUs merged into it)."""
     return "|".join(re.escape(p) for p in scope.split("|"))
 
 

@@ -3,10 +3,9 @@ recorded or recorded wrongly (a run whose directory says superflat but that proj
 pattern; a frame series whose header flags contradict what a person saw in the images).
 
     overrides:
-      - runs: [Oxford/CCD/E2V-CCD250-034/sflat_550/1/20201118-163730]
-        set: {illumination_pattern: mtf}
-        why: "notes 'gate width USAF': USAF target through the projection system (frames
-              checked by eye 2026-12-24)"
+      - runs: [campaign1/superflat/run_0042]
+        set: {test_type: pattern_test}
+        why: "Not a superflat: a projected test pattern, seen in the frames (2026-01-15)"
 
 `runs` are run keys (repo-relative run directories, as in the `run_key` columns); `*` and `?`
 are glob wildcards (`*` also crosses `/`). `set` gives values in the concept's own unit, for

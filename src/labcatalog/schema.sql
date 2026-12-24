@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS superseded (
 -- proposals only. Curated mappings live in profiles/*.yml.
 CREATE TABLE IF NOT EXISTS attribute (
     profile       TEXT NOT NULL,
-    scope         TEXT NOT NULL,   -- 'primary' or merged extension scope, e.g. 'AMPE|AMPF'
+    scope         TEXT NOT NULL,   -- 'primary' or merged extension scope, e.g. 'AMP1|AMP2'
     keyword       TEXT NOT NULL,
     type          TEXT,
     unit_guess    TEXT,

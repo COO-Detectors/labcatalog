@@ -23,8 +23,8 @@ CREATE TABLE IF NOT EXISTS hdu (
 -- Small tables a profile declares (`tables:`), one row per table HDU. Compact JSON:
 --   {"key": col, "label": col|null, "columns": [...], "rows": [[key, label, v1, v2, ...], ...]}
 -- Columns are read by name; values are plain JSON (NaN -> null).
--- Stored once per distinct table (table_blob, keyed by a hash of data_json): the same Archon
--- table repeats per amplifier and across every file of an exposure, often of a run.
+-- Stored once per distinct table (table_blob, keyed by a hash of data_json): the same
+-- controller table repeats per amplifier and across every file of an exposure, often of a run.
 CREATE TABLE IF NOT EXISTS table_blob (
     blob_hash TEXT PRIMARY KEY,         -- sha256 hex of data_json
     data_json TEXT NOT NULL

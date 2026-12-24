@@ -6,7 +6,7 @@ sidecar parsers). Instrument plugins are
 separate packages that declare an entry point in group `labcatalog.plugins`, e.g.
 
     [project.entry-points."labcatalog.plugins"]
-    dtu = "labcatalog_dtu:plugin"
+    myccd = "labcatalog_myccd:plugin"
 
 The entry point resolves to a Plugin: an object with `name`, `version` and `register(registry)`.
 The core never imports a plugin by name. A plugin that fails to load is reported as a warning

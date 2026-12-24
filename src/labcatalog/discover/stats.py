@@ -2,7 +2,7 @@
 
 A scope is where a keyword lives: the primary HDU, or one extension identified by kind and
 EXTNAME. Scopes with the same family and keyword set are merged later (one per amplifier ->
-'AMPE|AMPF'). Each accumulator renders its own registry entry with `report()`.
+'AMP1|AMP2'). Each accumulator renders its own registry entry with `report()`.
 """
 from __future__ import annotations
 
@@ -255,7 +255,7 @@ class ScopeStats:
         if hdu.kind in ("bintable", "table"):
             n_cols = int(hdr.get("TFIELDS", 0) or 0)
             names = [str(hdr.get(f"TTYPE{i}")) for i in range(1, n_cols + 1)]
-            # by name: the same columns in another order are the same table (DTU bias vs flat)
+            # by name: the same columns in another order are the same table (seen between frame types)
             self.columns[tuple(sorted(names, key=str.lower))] += 1
             self.column_orders[tuple(names)] += 1
         return {kw: self.keywords[kw].add(obs, f, sampled) for kw, obs in occ.items()}

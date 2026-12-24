@@ -39,7 +39,7 @@ class AnnexBackend(Backend):
 
     `root` may be any directory inside the repo; only that subtree is enumerated, but rel paths
     are always relative to the repo top (the directory holding .git). So profiles see the same
-    path, e.g. `DTU_fullfp_bringup/PTC/SCI/<run>/<file>`, whether one run or the whole repo is
+    path, e.g. `<campaign>/<test type>/<run>/<file>`, whether one run or the whole repo is
     scanned, and can match on the directories that name the test type."""
 
     type = "annex"

@@ -38,7 +38,7 @@ concepts:
     {type: float, unit: K, range: [1, 400], description: "Detector temperature setpoint"}
   wavelength:
     {type: float, unit: nm, range: [10, 30000],
-     description: "Illumination wavelength (only when the light is on)"}
+     description: "Wavelength of monochromated illumination (the monochromator setting); empty for unmonochromated sources and dark frames"}
   bias_voltage:
     {type: float, unit: V, qualified: true, range: [-200, 200],
      description: "Measured bias voltage, per bias line"}

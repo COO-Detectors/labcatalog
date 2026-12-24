@@ -2,7 +2,7 @@
 are, their format and what their keys mean are instrument knowledge: a profile declares them,
 
     sidecars:
-      - {name: run_metadata, rel_path: metadata.yml, parser: yaml, scope: run}
+      - {name: run_plan, rel_path: run_plan.yml, parser: yaml, scope: run}
       - {name: frame_log, rel_path: "{stem}.json", parser: json, scope: file}
 
 and maps values out of them with the `sidecar:` concept source. Everything a parser returns is

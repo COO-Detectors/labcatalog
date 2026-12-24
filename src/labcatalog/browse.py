@@ -18,7 +18,7 @@ A profile picks what its run pages show:
 
     browse:
       run_page:
-        sidecars: [{sidecar: run_metadata, path: test_metadata}, {sidecar: procedure_log}]
+        sidecars: [{sidecar: run_plan, path: settings}, {sidecar: run_log}]
         exposure_columns: [image_type, exposure_time_min, exposure_time_max]
 
 Target: Datasette 0.65 metadata (`-m`). Units are rendered with pint; unit names pint does not

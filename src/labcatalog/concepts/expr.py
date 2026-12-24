@@ -1,4 +1,4 @@
-"""Safe arithmetic expressions for derived concepts, e.g. `integrate_s + integrate_ms / 1000`.
+"""Safe arithmetic expressions for derived concepts, e.g. `exp_s + exp_ms / 1000`.
 
 Parsed once with `ast` into a closure; only numbers, + - * /, unary minus, parentheses and
 min/max/abs/round are allowed. Names are looked up through a callback, so what a name means
@@ -6,7 +6,7 @@ min/max/abs/round are allowed. Names are looked up through a callback, so what a
   NAME            a header keyword of the primary HDU
   field.NAME      a path/filename field
   concept.NAME    another concept of the same file
-  kw("MJD-0BS")   a keyword that is not a valid identifier
+  kw("DATE-OBS")  a keyword that is not a valid identifier
 """
 from __future__ import annotations
 
