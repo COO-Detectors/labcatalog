@@ -300,6 +300,9 @@ settings for labcatalog's display plugin, which comes with the `serve` extra. In
 - file and exposure rows link to their run, per-line tables to their file; facets (test type,
   image type, slot, LED for DTU) filter any table.
 
+Scripts and AI tools can query the same server as JSON, SQL, GraphQL or MCP: see
+[api.md](api.md).
+
 Datasette is read-only. Serve the catalog DB (`dtu.db`); the raw DB can be served too
 (`datasette dtu.db dtu_raw.db -m metadata.yml`) to look at the cards themselves.
 

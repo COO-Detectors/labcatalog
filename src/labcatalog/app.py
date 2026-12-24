@@ -12,6 +12,7 @@ from .config import ProfileSet, SourceConfig
 from .discover import Discoverer, Registry
 from .extract import Extractor, ExtractStats
 from .extract.extractor import Progress
+from .guide import CatalogGuide
 from .plugins import PluginRegistry
 from .scan import Scanner, ScanStats
 from .sidecars import SidecarReader
@@ -74,8 +75,11 @@ class LabCatalog:
     def resolve(self, profile: str | None = None, source_id: str | None = None,
                 force: bool = False) -> ResolveStats:
         """Fill concepts from raw headers, tables and path fields (profile `concepts:`)."""
-        return Resolver(self.catalog, self.raw, self.profiles, self.plugins,
-                        self.vocabulary).run(profile, source_id, force)
+        st = Resolver(self.catalog, self.raw, self.profiles, self.plugins,
+                      self.vocabulary).run(profile, source_id, force)
+        CatalogGuide(self.catalog).write()
+        self.catalog.commit()
+        return st
 
     def check(self, profile: str | None = None) -> list[VariantReport]:
         """Measure each profile's concept mappings against the stored values (catalog DB only:
@@ -88,6 +92,8 @@ class LabCatalog:
         db_name: the database name Datasette serves it under (default: the DB file's stem)."""
         if db_name is None:
             db_name = Path(self.catalog.path).stem
+        CatalogGuide(self.catalog).write()
+        self.catalog.commit()
         return DatasetteMetadata(self.catalog, self.profiles, float_digits).write(
             out, db_name, title)
 

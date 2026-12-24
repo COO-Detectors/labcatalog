@@ -33,6 +33,7 @@ How labcatalog is built, for people changing or extending it. Users start with t
  resolve ────────► catalog DB: resolution, condition (long table), concept, run_sidecar,
    │                <profile>__files / __exposures / __runs / __<concept> (+ indexes)
  check ──────────► a report on each mapping (reads the catalog DB only)
+ (resolve, datasette also rewrite catalog_guide: what every table and column means)
  datasette ──────► metadata.yml for Datasette (+ the display plugin at serve time)
 ```
 
@@ -85,6 +86,7 @@ arguments and prints.
 | `sidecars.py` | `SidecarSpec`, `SidecarReader` | declared sidecars: core parsers, the extract pass, key-path lookup and `drop` |
 | `discover/` | `Discoverer`, `KeywordStats`, `ScopeStats`, `Registry`, `ProfileDraft` | streaming inventory per profile, variant and HDU scope; registry and draft profile |
 | `concepts/` | `Vocabulary`, `ConceptMapping`, `Resolver`, `ConceptTables`, `MappingCheck` | vocabulary (`concepts.yml`), mapping sources, expressions, units, `resolve`, the generated tables and indexes, `check` |
+| `guide.py` | `CatalogGuide` | the `catalog_guide` table: the catalog's own documentation for SQL, GraphQL and MCP clients |
 | `browse.py` | `DatasetteMetadata` | Datasette metadata and display-plugin settings from the catalog and profiles |
 | `datasette_plugin/` | (hooks, templates) | display: numbers with units, short content IDs, home page, run pages |
 | `plugins.py` | `PluginRegistry`, `Plugin` | backends, header readers, sidecar parsers and concept functions, from the core and from entry-point plugins |

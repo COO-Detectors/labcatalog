@@ -80,6 +80,8 @@ read again.
 - [Usage guide](docs/usage.md): the workflow step by step, sources, keeping a catalog up to
   date, the databases, troubleshooting, Python API, command reference.
 - [Writing profiles](docs/profiles.md): every profile section, with examples.
+- [Querying from code and AI tools](docs/api.md): JSON, SQL, GraphQL and MCP access to a served
+  catalog.
 - [Architecture](docs/architecture.md): code layout, data model, plugins.
 - [`profiles/dtu_v0.yml`](profiles/dtu_v0.yml): a complete, commented real profile.
 

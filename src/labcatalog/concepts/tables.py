@@ -36,7 +36,7 @@ from ..store import Catalog
 FIXED = ("content_id", "variant", "rel_path", "run_key", "exposure_key")
 SQLTYPE = {"float": "REAL", "int": "INTEGER", "bool": "INTEGER", "str": "TEXT", "datetime": "TEXT"}
 KINDS = ("files", "exposures", "runs")
-LAYOUT = 2              # bump when the generated DDL changes: every table is rebuilt once
+LAYOUT = 3              # bump when the generated DDL changes: every table is rebuilt once
 MAX_QUALIFIERS = 1000   # SQLite's default limit is 2000 columns
 SORT_INDEX = {"files": "timestamp", "exposures": "timestamp_min", "runs": "timestamp_min"}
 BATCH = 500
@@ -223,7 +223,7 @@ class ConceptTables:
     def _create_files(self, name: str, p: str, kind: str, spec: list) -> None:
         cols = ", ".join(f"{q(c)} {SQLTYPE[t]}" for c, t in spec)
         runs = q(table_name(p, "runs"))
-        self.db.execute(f"CREATE TABLE {q(name)} (content_id TEXT PRIMARY KEY, variant TEXT, "
+        self.db.execute(f"CREATE TABLE {q(name)} ({_doc(name, p, kind)}content_id TEXT PRIMARY KEY, variant TEXT, "
                         f"rel_path TEXT, run_key TEXT REFERENCES {runs}(run_key), exposure_key TEXT"
                         + (", " + cols if cols else "") + ")")
         self.db.execute(f"CREATE INDEX {q(name + '_run')} ON {q(name)}(run_key, exposure_key)")
@@ -246,7 +246,7 @@ class ConceptTables:
         typ = SQLTYPE[spec["type"]]
         cols = ", ".join(f"{q(col)} {typ}" for _, col in spec["columns"])
         files = q(table_name(p, "files"))
-        self.db.execute(f"CREATE TABLE {q(name)} (content_id TEXT PRIMARY KEY "
+        self.db.execute(f"CREATE TABLE {q(name)} ({_doc(name, p, kind)}content_id TEXT PRIMARY KEY "
                         f"REFERENCES {files}(content_id), {cols})")
 
     def _fill_pivot(self, name, p, kind, concept, spec, ids) -> None:
@@ -272,7 +272,7 @@ class ConceptTables:
         else:
             head = "run_key TEXT PRIMARY KEY, variant TEXT, n_files INTEGER, n_exposures INTEGER"
             pk = ""
-        self.db.execute(f"CREATE TABLE {q(name)} ({head}{cols}{pk})")
+        self.db.execute(f"CREATE TABLE {q(name)} ({_doc(name, p, kind)}{head}{cols}{pk})")
 
     def _fill_agg(self, name, p, kind, concept, spec, runs) -> None:
         files = table_name(p, "files")
@@ -287,6 +287,15 @@ class ConceptTables:
             group = "run_key"
         self.db.execute(f"INSERT INTO {q(name)} SELECT {head}{sel} FROM {q(files)}{where} "
                         f"GROUP BY {group}", args)
+
+
+def _doc(name: str, p: str, kind: str) -> str:
+    """A comment opening the CREATE statement: SQLite keeps it in sqlite_master, so a tool that
+    reads only the schema (e.g. an MCP schema tool) is pointed at the documentation."""
+    what = {"files": "one row per file", "exposures": "one row per exposure",
+            "runs": "one row per test run", "pivot": "one column per qualifier"}.get(kind, kind)
+    return (f"\n    -- {kind} table of profile {p}: {what}. Columns, meanings and units:\n"
+            f"    -- SELECT * FROM catalog_guide WHERE table_name = '{name}'\n    ")
 
 
 def _columns(qualifiers: list[str]) -> list[list[str]]:

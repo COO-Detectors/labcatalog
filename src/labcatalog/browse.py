@@ -39,35 +39,9 @@ import yaml
 from .concepts.tables import table_name
 from .concepts.units import _UNITS
 from .config import ProfileSet
+from .guide import CORE_TABLES, FIXED
 from .store import Catalog
 
-FIXED = {
-    "content_id": "File identity: sha256 of its bytes",
-    "variant": "Profile variant (the profile's `variants.by` value, e.g. the test type)",
-    "rel_path": "A path of the file, relative to its repository / source root",
-    "run_key": "Test run: the directory of the run (profile grouping)",
-    "exposure_key": "Exposure within the run: the profile's grouping.exposure_key fields",
-    "n_files": "Files in the group",
-    "n_exposures": "Exposures in the run",
-}
-
-CORE_TABLES = {
-    "file_path": ("One row per path in a source; content_id is NULL until hashed. profile = "
-                  "the profile that matched, fields_json = values parsed from the path."),
-    "file_content": "One row per distinct content (sha256).",
-    "location": "Where each content is: one row per (content, source).",
-    "superseded": "Content that used to be at a path and was replaced.",
-    "attribute": ("Discovered attribute registry (proposals): per profile, HDU scope and "
-                  "keyword, its type, unit guess, presence, cardinality, range and variation."),
-    "concept": "The concept vocabulary in use: shipped concepts plus those profiles define.",
-    "condition": ("Every resolved concept value (long table): one row per content, profile, "
-                  "concept, qualifier and HDU. Numbers in the concept's unit."),
-    "resolution": ("What resolved each content under a profile: mapping hash, plugin versions, "
-                   "grouping keys."),
-    "sidecar_link": ("Profile-declared sidecars (run plans, logs) linked to their run or file; "
-                     "parsed data is in the raw DB."),
-    "file_concepts": "Core concepts per file, across profiles (view over condition).",
-}
 HIDDEN = ("profile_concept", "concept_qualifier", "generated_table")
 SORT = {"files": "timestamp", "exposures": "timestamp_min", "runs": "timestamp_min"}
 # Not faceted by default: test_run has one value per run (the runs table is the better view); an
@@ -110,6 +84,8 @@ class DatasetteMetadata:
         for name, desc in CORE_TABLES.items():
             if name in existing:
                 tables[name] = {"description": desc}
+        if "catalog_guide" in tables:
+            tables["catalog_guide"]["facets"] = ["table_name", "kind"]
         for name in HIDDEN:
             if name in existing:
                 tables[name] = {"hidden": True}

@@ -164,3 +164,17 @@ CREATE TABLE IF NOT EXISTS run_sidecar (
     value_json TEXT,
     PRIMARY KEY (profile, run_key, name, path)
 ) WITHOUT ROWID;
+
+-- The catalog's own documentation (guide.py), rewritten by resolve and `labcatalog datasette`.
+-- Comments inside the CREATE are kept in sqlite_master, so tools reading the schema see them.
+CREATE TABLE IF NOT EXISTS catalog_guide (
+    -- START HERE: what every table and column means, with units.
+    -- SELECT description FROM catalog_guide WHERE table_name = '' (overview), then
+    -- SELECT * FROM catalog_guide WHERE table_name = '<table>' for a table's columns.
+    table_name  TEXT NOT NULL,     -- '' = the overview
+    column_name TEXT NOT NULL,     -- '' = the table itself
+    kind        TEXT NOT NULL,     -- overview | core | bookkeeping | files | exposures | runs | pivot | key | value
+    unit        TEXT,              -- of the values (numbers are stored in the concept's unit)
+    description TEXT NOT NULL,
+    PRIMARY KEY (table_name, column_name)
+);

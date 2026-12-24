@@ -217,6 +217,16 @@ overrides `facets:`/`sort_desc:` per kind (files, exposures, runs); dtu_v0 facet
 image_type, slot, led. Datasette prints every column description above the table, so aggregate
 tables state the _min/_max/_n convention in their description and describe only n_files/
 n_exposures/exposure_key. Checked by serving the real DTU catalog.
+catalog_guide (guide.py, `CatalogGuide`): the catalog documents itself in SQL for any client
+(Datasette JSON/SQL, GraphQL, MCP): an overview row (table_name '') plus a row per table and per
+generated-table column (kind, unit, description; aggregates explain _min/_max/_n). Rewritten by
+LabCatalog.resolve and datasette_metadata (not by the Resolver: guide imports concepts.tables).
+browse.py takes FIXED/CORE_TABLES from guide.py. Generated tables' CREATE statements open with a
+comment naming the guide query (`_doc` in tables.py, LAYOUT 3), and catalog_guide's own CREATE
+says START HERE: SQLite keeps comments inside CREATE in sqlite_master, which is what schema
+tools (datasette-mcp's get_database_schema) return. API access checked on real DTU (docs/api.md):
+JSON, SQL, datasette-graphql 2.2 (REAL filters typed Int: use `where:`), datasette-mcp 0.3 (0.4
+needs Datasette 1.0a).
 Datasette plugin (datasette_plugin/, entry point group `datasette`, `serve` extra; display only):
 render_cell formats floats to `float_digits` (default 6, `--digits`) with the column's unit;
 templates (base/index/row, extending `default:`) shorten content_id columns with CSS, add a home
