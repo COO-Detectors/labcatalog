@@ -10,40 +10,45 @@ Each run (OPMD_dh "procedure") gets `<out>/<artifact_path>/<name>` (default
 same repository-relative path as in the data repo (e.g.
 `cameras/PTC_Continuous/240402597/2025-09-12_14-34-08`). Contents:
 
-    format: magis-dh-run/1
+    format: magis-dh-run/2
     exported: <UTC time>, source_db: {name, sha256}
-    run:      uuid, type_name, procedure_type (or null when type_name names no type; see
-              RENAMED_CLASSES),
-              device_under_test, create/start/end_time, db_status, status (from the steps),
+    run:      id, uuid, type_name, procedure_type (or null when type_name names no type),
+              operator (name, institution), location (constant RUN_LOCATION, not from the
+              database), device_under_test (serial as stored),
+              device (its component record, component type and location), create/start/end_time, db_status, status (from the steps),
               notes, code_git_commit/dirty, parameter_values, status_info, dset_metadata
     summary:  n_steps, steps per status, first_step_start, last_step_end, n_files
     steps:    [{seq, status, start, end, plan, files: [stems]}] in seq order
-    files:    {<file stem>: {step: seq, status, plan}}   (stem = name without extension,
+    artifact_types: {<name>: comment} for the types used in this run
+    traveler_entries: log entries for this run or its device (only if there are any)
+    files:    {<file stem>: {step: seq, status, artifact_type, plan}}   (stem = name without extension,
               so labcatalog key paths never contain a dot)
 
 `status` is derived because the database never updates the procedure's own status (all
 TODO): complete (every step COMPLETE), error (any ERROR), partial (some COMPLETE, rest TODO),
 not_started (no step COMPLETE), no_steps. Times: the database stores UTC as
 `YYYY-MM-DD HH:MM:SS.ffffff` with no zone (checked on pplxdaq30: create_time equals the UTC
-run directory name, and every filename time, Europe/London, falls inside its step); they are
-written as ISO 8601 with a `Z` (`2025-09-03T04:28:22.080069Z`); anything else is copied as is.
-Step `seq` is 0-based and equals the first number in the file names (`...-009-0_...` = seq 9;
-the second number is the file's index within the step).
-Operators (names, emails) are left out. Values are not converted: plan exposure_time is in
+run directory name, and every filename time, Europe/London, falls inside its step); run and
+step times (and the summary's) are written as ISO 8601 with a `Z`
+(`2025-09-03T04:28:22.080069Z`); anything else, and traveler_entries[].recorded_at (zone
+unverified), is copied as stored. Step `seq` is 0-based and equals the first number in the
+file names (`...-009-0_...` = seq 9; the second number is the file's index within the step).
+Operator emails are left out unless --operator-email is given. Also left out, as they do not
+describe the run: procedure_types.base_file_path/module_name and artifact_types.file_path_format
+(templates the DAQ overwrites), and upd_local. Rows in tables this script does not know are
+counted as unexported_<table>. Values are not converted: plan exposure_time is in
 microseconds, as the DAQ writes it.
 
     python export_run_sidecars.py --db db.sqlite --out /scratch/sidecars [--repo REPO]
-           [--name magis_run.yml] [--source-name db.sqlite] [--json] [--force] [--dry-run]
+           [--name magis_run.yml] [--json] [--force] [--dry-run] [--source-name NAME]
+           [--locate] [--operator-email]
 
 --repo REPO only exports runs whose directory exists in that checkout (it is only read), and
 counts listed files missing from their directory (files_missing_in_repo; the sidecars do not
-record presence, which is the catalog's job). With --locate, a run whose stored directory is
-gone is looked for by its files' names (every .H5 in the repo is indexed, .git skipped): if
-the files found all sit in one directory, the sidecar is written there with a top-level
-`moved: {original_artifact_path, current_path, n_files_recorded, n_files_found}` block, so
-the sidecar's path is then not the database's artifact_path; files found in several
-directories are left out (locate_ambiguous). --source-name sets source_db.name (default the
-file name given, e.g. when exporting from a copy).
+record presence, which is the catalog's job). --locate (needs --repo) finds a run whose stored
+directory is gone by its files' names: if the files found all sit in one directory, the
+sidecar is written there with a `moved:` block (otherwise found_in_several_dirs or
+not_in_repo). --source-name sets source_db.name (e.g. when exporting from a copy).
 """
 from __future__ import annotations
 
@@ -58,13 +63,15 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
-FORMAT = "magis-dh-run/1"
-# type_name -> the class_name procedure_types still holds: OPMD_acq commit 986724d
-# (2024-03-26) renamed these classes and procedure_types kept the old names. Same
-# procedures (user, 2026-12-24; watch for inconsistencies). Sidecars matched this way carry
-# run.procedure_type.matched_via_old_class_name. Parameter names changed over time too
-# (older MagisDarkTest runs: nframes_per_step), so parameter_values has no fixed layout.
+FORMAT = "magis-dh-run/2"
+
+# Classes renamed in OPMD_acq commit 986724d (2024-03-26); procedure_types still has the old
+# class_name. Only listed names are linked: any other mismatch still counts as type_unresolved.
 RENAMED_CLASSES = {"MagisDark": "MagisDarkTest", "MagisBias": "MagisBiasTest"}
+
+# Where every run was taken. Not from the database (it records no locations): confirmed by the
+# MAGIS100 DAQ maintainer on 2026-12-24. The data set is historical, so this is a constant.
+RUN_LOCATION = "Oxford University OPMD Lab"
 _DB_TIME = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$")
 
 
@@ -112,26 +119,42 @@ def file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def index_h5(repo: Path) -> dict[str, set[str]]:
-    """File name -> repo-relative directories holding an .H5 of that name (.git skipped)."""
-    where: dict[str, set[str]] = {}
-    for d, subdirs, names in os.walk(repo):
-        subdirs[:] = [s for s in subdirs if s != ".git"]
-        rel = Path(d).relative_to(repo).as_posix()
-        for n in names:
-            if n.lower().endswith(".h5"):
-                where.setdefault(n, set()).add(rel)
-    return where
-
-
 def _columns(db, table: str) -> set[str]:
     return {r[1] for r in db.execute(f'PRAGMA table_info("{table}")')}
+
+
+def index_files(repo: Path) -> dict[str, set[str]]:
+    """File name -> repo-relative directories holding it (annex links count; .git skipped)."""
+    index: dict[str, set[str]] = {}
+    for root, dirs, names in os.walk(repo):
+        dirs[:] = [d for d in dirs if d != ".git"]
+        for n in names:
+            if n.upper().endswith(".H5"):
+                index.setdefault(n, set()).add(Path(root).relative_to(repo).as_posix())
+    return index
+
+
+# Tables whose contents reach the sidecars; rows anywhere else are reported, not ignored.
+EXPORTED_TABLES = {"procedures", "procedure_steps", "artifacts", "procedure_types", "operators",
+                   "components", "component_types", "locations", "artifact_types",
+                   "traveler_entries"}
+
+
+def _rows(db, table: str, key: str) -> dict:
+    """{key value: row as dict} for a table, or {} when the database lacks it."""
+    if not _columns(db, table):
+        return {}
+    return {r[key]: dict(r) for r in db.execute(f'SELECT * FROM "{table}"')}
+
+
+def _pick(row: dict | None, *names: str) -> dict | None:
+    return {n: row.get(n) for n in names} if row else None
 
 
 def export(db_path: Path, out: Path | None, repo: Path | None = None,
            name: str = "magis_run.yml", as_json: bool = False, force: bool = False,
            dry_run: bool = False, source_name: str | None = None,
-           locate: bool = False) -> dict:
+           locate: bool = False, operator_email: bool = False) -> dict:
     """Write the sidecars; returns counts (and the documents when dry_run)."""
     if locate and repo is None:
         raise ValueError("locate needs repo")
@@ -143,19 +166,42 @@ def export(db_path: Path, out: Path | None, repo: Path | None = None,
         for r in db.execute("SELECT * FROM procedure_types"):
             if r["class_name"]:
                 types[r["class_name"]] = {"name": r["oneword_name"],
-                                          "friendly_name": r["friendly_name"]}
+                                          "friendly_name": r["friendly_name"],
+                                          "procedure_class": r["procclass"]}
+    op_fields = ("id", "name", "institution") + (("email",) if operator_email else ())
+    operators = {k: _pick(v, *op_fields) for k, v in _rows(db, "operators", "id").items()}
+    locations = {k: _pick(v, "descriptive_name", "lat", "lon")
+                 for k, v in _rows(db, "locations", "id").items()}
+    comp_types = {k: _pick(v, "descriptive_name", "manufacturer", "manufacturer_part_number",
+                           "supplier", "supplier_part_number")
+                  for k, v in _rows(db, "component_types", "id").items()}
+    devices = {}
+    for k, v in _rows(db, "components", "project_serial_number").items():
+        devices[k] = {**_pick(v, "project_serial_number", "manufacturer_serial_number", "notes"),
+                      "parent": v["parent_id"], "type": comp_types.get(v["typeid"]),
+                      "location": locations.get(v["location_id"]),
+                      "entered_by": operators.get(v["entered_by_id"])}
+    afact_types = _rows(db, "artifact_types", "name")
+    travelers = list(_rows(db, "traveler_entries", "id").values())
     steps_by_proc: dict[int, list] = {}
     for r in db.execute("SELECT * FROM procedure_steps ORDER BY procedure_id, procstepseq, id"):
         steps_by_proc.setdefault(r["procedure_id"], []).append(r)
     files_by_step: dict[int, list[str]] = {}
-    for r in db.execute("SELECT path, step_id FROM artifacts ORDER BY path"):
+    afact = {}
+    for r in db.execute("SELECT * FROM artifacts ORDER BY path"):
         files_by_step.setdefault(r["step_id"], []).append(r["path"])
+        afact[r["path"]] = (r["afact_type_id"], _json(r["_afact_metadata"]))
 
-    where = index_h5(repo) if locate else {}
     source = {"name": source_name or db_path.name, "sha256": file_sha256(db_path)}
     exported = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     stats = Counter()
+    index = index_files(repo) if locate and repo is not None else {}
     docs = {}
+    for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall():
+        if t not in EXPORTED_TABLES and not t.startswith("sqlite_"):
+            n = db.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0]
+            if n:
+                stats["unexported_" + t] = n
     for p in db.execute("SELECT * FROM procedures ORDER BY id"):
         stats["procedures"] += 1
         rel = (p["artifact_path"] or "").strip("/")
@@ -164,26 +210,22 @@ def export(db_path: Path, out: Path | None, repo: Path | None = None,
             continue
         moved = None
         if repo is not None and not (repo / rel).is_dir():
-            recorded = [PurePosixPath(f).name for s in steps_by_proc.get(p["id"], [])
-                        for f in files_by_step.get(s["id"], [])]
-            found = {n: where[n] for n in recorded if n in where}
-            dirs = {d for ds in found.values() for d in ds}
-            if found and len(dirs) == 1:
-                current = dirs.pop()
-                moved = {"original_artifact_path": rel, "current_path": current,
-                         "n_files_recorded": len(recorded), "n_files_found": len(found)}
-                rel = current
-                stats["moved"] += 1
-            else:
-                if len(dirs) > 1:
-                    stats["locate_ambiguous"] += 1
-                stats["not_in_repo"] += 1
+            names = [f for s in steps_by_proc.get(p["id"], []) for f in files_by_step.get(s["id"], [])]
+            found = [f for f in names if f in index]
+            where = {d for f in found for d in index[f]}
+            if len(where) != 1:
+                stats["found_in_several_dirs" if where else "not_in_repo"] += 1
                 continue
+            moved = {"original_artifact_path": rel, "current_path": where.pop(),
+                     "n_files_recorded": len(names), "n_files_found": len(found)}
+            rel = moved["current_path"]
+            stats["moved"] += 1
         steps, files, statuses = [], {}, Counter()
         starts, ends = [], []
         for s in steps_by_proc.get(p["id"], []):
             plan = _json(s["plan_data"])
-            stems = [_stem(f) for f in files_by_step.get(s["id"], [])]
+            paths = files_by_step.get(s["id"], [])
+            stems = [_stem(f) for f in paths]
             statuses[s["status"]] += 1
             start, end = utc(s["starttime"]), utc(s["endtime"])
             if start:
@@ -193,13 +235,17 @@ def export(db_path: Path, out: Path | None, repo: Path | None = None,
             steps.append({"seq": s["procstepseq"], "status": s["status"],
                           "start": start, "end": end, "plan": plan, "files": stems})
             if repo is not None:
-                for f in files_by_step.get(s["id"], []):
+                for f in paths:
                     if not os.path.lexists(repo / rel / PurePosixPath(f).name):
                         stats["files_missing_in_repo"] += 1
-            for stem in stems:
+            for path, stem in zip(paths, stems):
                 if stem in files:
                     stats["duplicate_file_stem"] += 1
-                files[stem] = {"step": s["procstepseq"], "status": s["status"], "plan": plan}
+                atype, ameta = afact[path]
+                files[stem] = {"step": s["procstepseq"], "status": s["status"],
+                               "artifact_type": atype, "plan": plan}
+                if ameta:
+                    files[stem]["metadata"] = ameta
         ptype = types.get(p["type_name"])
         old = RENAMED_CLASSES.get(p["type_name"])
         if ptype is None and old in types:
@@ -207,20 +253,36 @@ def export(db_path: Path, out: Path | None, repo: Path | None = None,
             stats["type_via_rename"] += 1
         if ptype is None:
             stats["type_unresolved"] += 1
-        run = {"uuid": p["uuid"], "type_name": p["type_name"], "procedure_type": ptype,
+        run = {"id": p["id"], "uuid": p["uuid"], "type_name": p["type_name"], "procedure_type": ptype,
+               "operator": operators.get(p["operator_id"]),
+               "location": RUN_LOCATION,
                "device_under_test": p["device_under_test_id"],
+               "device": devices.get(p["device_under_test_id"]),
                "create_time": utc(p["create_time"]), "start_time": utc(p["start_time"]),
                "end_time": utc(p["end_time"]), "db_status": p["status"],
                "status": run_status(statuses), "notes": p["notes"],
                "code_git_commit": p["code_git_commit"], "code_git_dirty": p["code_git_dirty"]}
-        for col in ("parameter_values", "status_info", "dset_metadata"):
+        stats["operator_unresolved"] += run["operator"] is None
+        stats["device_unresolved"] += run["device"] is None
+        for col in ("intake_catalog_path", "parameter_values", "status_info", "dset_metadata"):
             run[col] = _json(p[col]) if col in have else None
         doc = {"format": FORMAT, "exported": exported, "source_db": source, "run": run,
                "summary": {"n_steps": len(steps), "steps": dict(sorted(statuses.items())),
                            "first_step_start": min(starts) if starts else None,
                            "last_step_end": max(ends) if ends else None,
                            "n_files": len(files)},
+               "artifact_types": {t: (afact_types.get(t) or {}).get("comment")
+                                  for t in sorted({f["artifact_type"] for f in files.values()
+                                                   if f["artifact_type"]})},
                "steps": steps, "files": files}
+        log = [{"recorded_at": t["recorded_at"], "entry_type": t["entry_type"],
+                "notes": t["notes"], "metadata": _json(t["traveler_metadata"]),
+                "component": t["component_id"], "this_run": t["procedure_id"] == p["id"],
+                "entered_by": operators.get(t["operator_id"])}
+               for t in travelers if t["procedure_id"] == p["id"] or
+               (t["procedure_id"] is None and t["component_id"] == p["device_under_test_id"])]
+        if log:
+            doc["traveler_entries"] = log
         if moved:
             doc["moved"] = moved
         stats["status_" + run["status"]] += 1
@@ -259,23 +321,23 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, help="directory to write the run tree under")
     ap.add_argument("--repo", type=Path, help="only runs whose directory exists here")
     ap.add_argument("--name", default="magis_run.yml", help="sidecar file name per run")
-    ap.add_argument("--source-name", help="source_db.name (default: the --db file name)")
-    ap.add_argument("--locate", action="store_true",
-                    help="with --repo: find runs moved inside the repo by their file names")
     ap.add_argument("--json", action="store_true", help="write JSON instead of YAML")
     ap.add_argument("--force", action="store_true", help="overwrite existing sidecars")
     ap.add_argument("--dry-run", action="store_true", help="count only, write nothing")
+    ap.add_argument("--source-name", help="database name to record (default: the --db name)")
+    ap.add_argument("--locate", action="store_true",
+                    help="with --repo: find moved runs by file name; write at the current path")
+    ap.add_argument("--operator-email", action="store_true", help="include operator emails")
     a = ap.parse_args(argv)
     if not a.db.is_file():
         ap.error(f"no such database: {a.db}")
     if not a.dry_run and a.out is None:
         ap.error("--out is required (or --dry-run)")
-    if a.json and a.name == "magis_run.yml":
-        a.name = "magis_run.json"
     if a.locate and a.repo is None:
         ap.error("--locate needs --repo")
-    r = export(a.db, a.out, a.repo, a.name, a.json, a.force, a.dry_run, a.source_name,
-               a.locate)
+    if a.json and a.name == "magis_run.yml":
+        a.name = "magis_run.json"
+    r = export(a.db, a.out, a.repo, a.name, a.json, a.force, a.dry_run, a.source_name, a.locate, a.operator_email)
     r.pop("docs", None)
     print(" ".join(f"{k}={v}" for k, v in r.items()))
     return 0

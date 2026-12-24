@@ -70,24 +70,32 @@ def test_export_writes_one_sidecar_per_run(tmp_path):
     assert r["type_via_rename"] == 1 and r["type_unresolved"] == 1     # MagisFlux: no type
     assert dbf.read_bytes() == before                       # opened read-only
     doc = yaml.safe_load((out / RUN / "magis_run.yml").read_text())
-    assert doc["format"] == "magis-dh-run/1" and doc["source_db"]["name"] == "db.sqlite"
+    assert doc["format"] == "magis-dh-run/2" and doc["source_db"]["name"] == "db.sqlite"
     run = doc["run"]
     assert run["status"] == "partial" and run["db_status"] == "TODO"
-    assert run["procedure_type"] == {"name": "MAGISSuperflat", "friendly_name": "Superflat"}
+    assert run["procedure_type"] == {"name": "MAGISSuperflat", "friendly_name": "Superflat",
+                                     "procedure_class": None}
+    assert run["id"] == 1 and run["location"] == "Oxford University OPMD Lab"
+    assert run["operator"] == {"id": 1, "name": "A Person", "institution": None}
     assert run["parameter_values"] == {"led_channel": 2, "nframes": 10}
-    assert "operator" not in json.dumps(doc) and "a@example.org" not in json.dumps(doc)
+    assert "a@example.org" not in json.dumps(doc)          # emails only with operator_email
+    assert doc["artifact_types"] == {"SuperflatImage": None}
     assert doc["summary"]["steps"] == {"COMPLETE": 2, "TODO": 1}
     assert doc["summary"]["first_step_start"] == "2025-09-12T16:01:00Z"   # UTC marked
     assert run["create_time"] == "2025-09-12T16:00:00Z"
     assert [s["seq"] for s in doc["steps"]] == [1, 2, 3]
     f = doc["files"]["MAGISSuperflat-002-0_2025-09-12_17-01-31"]
-    assert f == {"step": 2, "status": "COMPLETE",
+    assert f == {"step": 2, "status": "COMPLETE", "artifact_type": "SuperflatImage",
                  "plan": {"gain": 0, "exposure_time": 20000, "nframes": 10}}
     dark = yaml.safe_load((out / "cameras/dark/240402597/2025-09-13_10-00-00/magis_run.yml")
                           .read_text())
     assert dark["run"]["status"] == "error"
     assert dark["run"]["procedure_type"] == {"name": "MAGISDark", "friendly_name": "Dark frames",
+                                             "procedure_class": None,
                                              "matched_via_old_class_name": "MagisDarkTest"}
+    assert dark["run"]["operator"] is None
+    with_email = ex.export(dbf, None, dry_run=True, operator_email=True)["docs"][RUN]
+    assert with_email["run"]["operator"]["email"] == "a@example.org"
     # existing sidecars are kept unless forced; --repo limits to runs present in a checkout
     assert ex.export(dbf, out)["kept_existing"] == 3
     assert ex.export(dbf, out, force=True)["written"] == 3
@@ -147,6 +155,6 @@ def test_locate_finds_runs_moved_inside_the_repo(tmp_path):
     other.mkdir(parents=True)
     (other / "MAGISDark-000-1_2025-09-13_11-00-05.H5").write_text("")
     r = ex.export(dbf, tmp_path / "out2", repo=repo, locate=True)
-    assert r["locate_ambiguous"] == 1 and r.get("moved", 0) == 0
+    assert r["found_in_several_dirs"] == 1 and r.get("moved", 0) == 0
     with pytest.raises(SystemExit):             # --locate needs --repo
         ex.main(["--db", str(dbf), "--out", str(tmp_path / "o3"), "--locate"])

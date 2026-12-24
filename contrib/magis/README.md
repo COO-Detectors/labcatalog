@@ -35,7 +35,13 @@ What a sidecar holds (see the script's docstring for every key):
 - `files`: per file stem, its step, status and plan, so a profile can read a file's own
   step plan with a key path.
 
-Operators (names, emails) are left out. Times are UTC in the database and written as
+Format `magis-dh-run/2` (merged from the DAQ session's version, 2026-12-24) adds: `run.id`,
+`run.operator` (id, name, institution; email only with `--operator-email`), `run.location`
+(the constant "Oxford University OPMD Lab": the database records none, decided on the DAQ
+side), `run.device` (component record and type), `procedure_type.procedure_class`,
+`intake_catalog_path`, top-level `artifact_types`, each file's `artifact_type` (and
+`metadata` when any), `traveler_entries` when a log entry applies, and counts of rows in
+tables it does not export (`unexported_<table>`). Times are UTC in the database and written as
 ISO 8601 with `Z` (file names, by contrast, use Europe/London local time). With `--repo` the
 report also counts listed files missing from their run directory (`files_missing_in_repo`);
 the sidecars themselves do not record presence. Moving the sidecars into the data repository

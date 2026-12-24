@@ -669,6 +669,11 @@ first is not covered yet (dh_meta/*.yml here are procedure/component definitions
   microplastics 2025-04-11/14) are recorded in the DB but found nowhere: not on pplxdaq30, its
   home backups or this checkout's history; search set aside (user, 2026-12-24); the live
   /home/woodd on pplxdaq30 is unchecked (not readable from that account).
+  Exporter now `magis-dh-run/2` (one merged version, from the DAQ session's script + UTC Z
+  times + files_missing_in_repo): adds operator name/institution (user asked; emails only on
+  request), a fixed run.location "Oxford University OPMD Lab" (user, on the DAQ side), device
+  record, artifact types. All 363 sidecars on pplxdaq30 regenerated with it (sha256
+  586268de..., 2026-12-24, user-approved): times ISO with Z; files_missing_in_repo=42.
 - **Illumination (user):** sometimes an LED, sometimes a laser, and the monochromator on QE.
   Evidence (2026-12-24, all 361 procedure logs + the fetched sample, one file per test type):
   QE files record the source in headers: root `illuminator/*` (QTH_AmpPreset/AmpLimit/
