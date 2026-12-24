@@ -147,6 +147,19 @@ Tsweep, consistency), tdi (IPhisweep) 2,832, bintest 2,320, vcho 1,840, manual 3
 Built: config formats, posix + annex backends, identity, schema, `labcatalog scan` (filename parsing,
 completeness check per run (directory) by a profile-declared field (`grouping.complete_by`), overlap report), header extraction into a raw-header DB (`extract`), and
 discovery (`discover`: registry in the `attribute` table + `<profile>.registry.yml`/`.draft.yml`).
+Drafts are profile syntax and never guess meanings (decided: guessing which keyword is which
+concept does not scale over instruments and would put instrument knowledge in core): `concepts:`
+shows the profile's current mappings for the variant, vocabulary concepts it does not map as
+`null` (hint: keywords whose guessed unit converts to the concept's), and as commented-out
+mappings what no mapping reads: varying keywords (`scope:` + `qualified: true` outside the
+primary), numbered families (>= 3 numeric keywords of a scope differing in one digit run ->
+`pattern:` with `(?P<q>\d+)`), declared table columns. `labcatalog check` (concepts/check.py,
+catalog DB only) measures mappings instead: per profile variant and concept, files with a value
+(+ missing examples), range/distinct values, values outside the vocabulary `range:` (plausible
+[low, high] per numeric concept, kept out of Concept.as_dict so editing it re-resolves nothing),
+and relations to filename fields over the files that have the field (equals needs 2 distinct
+field values, one_to_one 3; sample of 5,000 files by content_id). Real DTU: exposure_time
+equals `level` on the 128 bintest frames with a level.
 Discovery is one streaming pass with bounded memory per keyword: files are read run by run,
 file by file; "varies within a file / run" is detected from the first value of the current file
 and run (and, for merged scopes such as AMPE|AMPF, from scope pairs seen to disagree); min/max are
@@ -315,8 +328,6 @@ docs/architecture.md (code layout, data model, plugins). Keep them in step with 
 example outputs are real runs.
 
 Next, in order:
-0. Discovery drafts still propose `canonical:`/`fields:` (pre-concept-layer); they should
-   propose `concepts:` mappings (docs/usage.md tells users to translate by hand for now).
 1. Concept layer, rest: an opmd profile against the vocabulary (pattern sources for `V_OD{n}ST`,
    MONOWL as wavelength only with the light on: a `when:` condition or a plugin).
 2. Sidecars, rest: time-window joins (monochromator/photodiode logs) with per-exposure aggregates;

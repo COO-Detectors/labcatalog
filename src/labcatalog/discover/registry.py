@@ -5,6 +5,7 @@ Scope reports (`scopes[name]`) are plain dicts: they are the registry's serialis
 written to YAML and the `attribute` table as they are."""
 from __future__ import annotations
 
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,9 +13,8 @@ from typing import Any
 
 import yaml
 
-from .values import field_name
+from .values import field_name, natural_key
 
-MIN_ALIAS_FILES = 20  # below this, identical value vectors are often coincidence: annotate only
 
 
 def _flow(d) -> str:
@@ -72,8 +72,11 @@ class Registry:
             for kw, e in sr["keywords"].items():
                 yield sc, kw, e
 
-    def draft(self, extends: str | None = None) -> ProfileDraft:
-        return ProfileDraft(self, extends)
+    def draft(self, extends: str | None = None, concepts: dict[str, Any] | None = None,
+              vocabulary=None) -> ProfileDraft:
+        """concepts: the profile's effective `concepts:` for this variant; vocabulary: the
+        concept vocabulary (with the profile's own concepts)."""
+        return ProfileDraft(self, extends, concepts, vocabulary)
 
     def summary(self) -> list[str]:
         """Human-readable inventory for the terminal."""
@@ -114,11 +117,22 @@ class Registry:
 
 
 class ProfileDraft:
-    """A reviewable draft profile (YAML with comments) from a registry. Proposals only: never
-    loaded as a profile."""
+    """A reviewable draft profile (YAML with comments) from a registry, in profile syntax.
+    Proposals only: never loaded as a profile, and no guesses at what a keyword means.
 
-    def __init__(self, registry: Registry, extends: str | None = None):
+    `concepts:` lists, in order:
+    - the concepts the profile already maps (for this variant), as mapped: copy-safe;
+    - the vocabulary's other concepts as `null`, with keywords whose unit fits as a hint;
+    - commented-out mappings for what no mapping reads yet: varying keywords, numbered keyword
+      families (`V_OD1ST..V_OD16ST` -> one `pattern:` with the number as qualifier) and declared
+      table columns (one value per row). Uncomment, rename, describe.
+    """
+
+    def __init__(self, registry: Registry, extends: str | None = None,
+                 concepts: dict[str, Any] | None = None, vocabulary=None):
         self.reg, self.extends = registry, extends
+        self.mapped = {k: v for k, v in (concepts or {}).items() if v is not None}
+        self.vocabulary = vocabulary
 
     def __str__(self) -> str:
         return self.render()
@@ -137,89 +151,185 @@ class ProfileDraft:
         ]
         if self.extends:
             lines.append(f"extends: {self.extends}")
-        lines += self._canonical()
-        lines += self._fields()
+        lines += self._concepts()
         lines += self._constants()
         return "\n".join(lines) + "\n"
 
-    def _candidates(self, pred, limit: int = 6) -> str:
-        c = [f"{kw}" + (f" ({sc})" if sc != "primary" else "")
-             for sc, kw, e in self.reg.keywords() if pred(e)]
-        return ", ".join(c[:limit]) + (" ..." if len(c) > limit else "") if c else "none found"
+    # -- concepts ---------------------------------------------------------------------------
 
-    @staticmethod
-    def _related(e: dict, kinds: set[str]) -> bool:
-        return any(v in kinds for v in e.get("filename_relations", {}).values())
-
-    def _canonical(self) -> list[str]:
-        cands, rel, n = self._candidates, self._related, self.reg.files
-        return [
-            "",
-            "# Canonical core: pick one source per item (keyword or filename field). Candidates are",
-            "# generic hints from types, units and filename relations; they are not decisions.",
-            "canonical:",
-            f"  device: null          # one_to_one with a filename field: "
-            f"{cands(lambda e: e['type'] == 'str' and rel(e, {'one_to_one', 'equals'}))}",
-            f"  image_type: null      # str/bool related to a filename field: "
-            f"{cands(lambda e: e['type'] in ('str', 'bool') and rel(e, {'one_to_one', 'equals', 'determined_by'}))}",
-            f"  exposure_time: null   # time unit: "
-            f"{cands(lambda e: e.get('unit_guess') in ('s', 'ms', 'us', 'ns') and e['varies'] != 'constant')}",
-            f"  timestamp: null       # datetime-typed: {cands(lambda e: e['type'] == 'datetime')}",
-            f"  detector_temp: null   # continuous float telemetry: "
-            f"{cands(lambda e: e['type'] == 'float' and e['varies'] in ('per_file', 'per_hdu') and isinstance(e['cardinality'], int) and e['cardinality'] > 0.2 * n)}",
-            "  test_run: directory   # default grouping used by discovery",
-        ]
-
-    def _fields(self) -> list[str]:
-        reg = self.reg
+    def _concepts(self) -> list[str]:
+        used = self._used()
         lines = [
             "",
-            "# Varying keywords -> typed columns. level: run|file|hdu says where the value lives.",
-            f"# Keywords identical to an earlier one are commented out (only with >= {MIN_ALIAS_FILES} files).",
-            "fields:",
+            "# Mapped concepts are the profile's current mappings for these files: check them",
+            "# against the data with `labcatalog check`. Unmapped vocabulary concepts are null; a",
+            "# comment names keywords whose unit fits, as a hint only.",
+            "concepts:",
         ]
-        varying = [(sc, kw, e) for sc, kw, e in reg.keywords() if e["varies"] != "constant"]
-        taken: set[str] = set()
-        names: dict[tuple, str] = {}
-        for sc, kw, e in varying:
-            n = field_name(kw)
-            if n in taken:
-                n = f"{field_name(sc)}_{n}"
-            taken.add(n); names[(sc, kw)] = n
-        emitted: set[tuple] = set()
-        for sc, kw, e in varying:
-            alias_of = next((a for a in e.get("same_values_as", []) if (sc, a) in emitted), None)
-            entry = {"scope": sc, "keyword": kw, "type": e["type"]}
-            if e.get("stored_as"):
-                entry["coerce"] = True
-            if e.get("unit_guess"):
-                entry["unit"] = e["unit_guess"]
-            entry["level"] = {"per_run": "run", "per_file": "file", "per_hdu": "hdu"}[e["varies"]]
-            notes = [f"card={e['cardinality']}"]
-            if "min" in e:
-                notes.append(f"range {e['min']}..{e['max']}")
-            if e.get("filename_relations"):
-                notes.append(" ".join(f"{r} {f}" for f, r in e["filename_relations"].items()))
-            if e.get("duplicates", {}).get("conflicting"):
-                notes.append(f"CONFLICTING duplicates in {e['duplicates']['conflicting']} HDUs")
-            if e["presence"] < 1:
-                notes.append(f"presence {e['presence']}")
-            prefix = "  "
-            n_alias = reg.sample_files or reg.files
-            if alias_of and n_alias >= MIN_ALIAS_FILES:
-                prefix = "  # "
-                notes.insert(0, f"same values as {alias_of}")
-            else:
-                if alias_of:
-                    notes.insert(0, f"same values as {alias_of} in {n_alias} files (weak)")
-                emitted.add((sc, kw))
-            lines.append(f"{prefix}{names[(sc, kw)]}: {_flow(entry)}  # {'; '.join(notes)}")
-        if not varying:
-            lines.append("  {}")
+        vocab = list(self.vocabulary.values()) if self.vocabulary is not None else []
+        names = [c.name for c in vocab if c.origin == "vocabulary"]
+        for n in names + [n for n in self.mapped if n not in names]:
+            if n in self.mapped:
+                lines.append(f"  {n}: {_flow(self.mapped[n])}")
+                continue
+            c = self.vocabulary[n]
+            desc = c.type + (f" {c.unit}" if c.unit else "") + (", per qualifier" if c.qualified else "")
+            hint = self._fits(c, used)
+            lines.append(f"  {n}: null  # {desc}" + (f"; unit fits: {hint}" if hint else ""))
+
+        families, in_family = self._families(used)
+        taken = set(self.mapped) | set(names)
+        singles = []
+        for sc, kw, e in self.reg.keywords():
+            if (sc, kw) in used or (sc, kw) in in_family or sc.endswith(".rows") \
+                    or e["varies"] == "constant":
+                continue
+            singles.append((sc, kw, e))
+        if singles:
+            lines += ["  # Varying keywords no mapping reads, as concepts of the profile's own:"]
+            for sc, kw, e in singles:
+                m = {"keyword": kw}
+                if sc != "primary":
+                    m["scope"] = _scope_regex(sc)
+                m["type"] = _ctype(e)
+                if e.get("unit_guess") and m["type"] in ("float", "int"):
+                    m["unit"] = e["unit_guess"]
+                if sc != "primary":
+                    m["qualified"] = True   # one value per HDU of the scope
+                name = _unique(field_name(kw), taken, sc)
+                lines.append(f"  # {name}: {_flow(m)}  # {_notes(e)}")
+        if families:
+            lines += ["  # Numbered keyword families, one value per number:"]
+            for (sc, rx), kws in families:
+                es = [self.reg.scopes[sc]["keywords"][k] for k in kws]
+                m = {"pattern": rx}
+                if sc != "primary":
+                    m["scope"] = _scope_regex(sc)
+                m |= {"type": _ctype(es[0]), "qualified": True}
+                unit = es[0].get("unit_guess")
+                if unit and all(x.get("unit_guess") == unit for x in es):
+                    m["unit"] = unit
+                varies = sorted({x["varies"] for x in es})
+                base = re.sub(r"\W+", "_", rx.replace("(?P<q>\\d+)", "n")).strip("_").lower()
+                name = _unique(base or "family", taken, sc)
+                lines.append(f"  # {name}: {_flow(m)}  # {len(kws)} keywords "
+                             f"{kws[0]}..{kws[-1]}; {'/'.join(varies)}")
+        tables = self._table_columns(used)
+        if tables:
+            lines += ["  # Declared table columns, one value per row (row key = qualifier):"]
+            for ext, col, n_rows, ctype, varies in tables:
+                m = {"table": ext, "column": col, "type": ctype, "qualified": True}
+                name = _unique(field_name(f"{ext}_{col}"), taken, ext)
+                lines.append(f"  # {name}: {_flow(m)}  # {n_rows} rows; {'/'.join(varies)}")
         return lines
 
+    def _used(self) -> set[tuple[str, str]]:
+        """(scope, keyword) pairs the profile's current mappings read (fallbacks included)."""
+        from ..concepts.expr import ExprError, compile_expr
+        used: set[tuple[str, str]] = set()
+
+        def scopes_of(scope: str | None) -> list[str]:
+            if not scope:
+                return ["primary"]
+            rx = re.compile(scope)
+            return [sc for sc in self.reg.scopes if not sc.endswith(".rows") and sc != "primary"
+                    and any(rx.fullmatch(part) for part in sc.split("|"))]
+
+        def visit(m: Any) -> None:
+            if not isinstance(m, dict):
+                return
+            if "keyword" in m:
+                used.update((sc, m["keyword"]) for sc in scopes_of(m.get("scope")))
+            if "expr" in m:
+                try:
+                    _, names = compile_expr(str(m["expr"]))
+                except ExprError:
+                    names = set()
+                used.update(("primary", n) for ns, n in names if ns == "")
+            if "pattern" in m:
+                try:
+                    rx = re.compile(m["pattern"])
+                except re.error:
+                    rx = None
+                for sc in scopes_of(m.get("scope")):
+                    for kw in self.reg.scopes.get(sc, {}).get("keywords", {}):
+                        if rx and rx.fullmatch(kw):
+                            used.add((sc, kw))
+            if "table" in m and m.get("column"):
+                sc = f"{m['table']}.rows"
+                for kw in self.reg.scopes.get(sc, {}).get("keywords", {}):
+                    if kw.rsplit(".", 1)[-1] == m["column"]:
+                        used.add((sc, kw))
+            visit(m.get("fallback"))
+
+        for m in self.mapped.values():
+            visit(m)
+        return used
+
+    def _fits(self, c, used: set[tuple[str, str]]) -> str:
+        """Keywords whose guessed unit converts to the concept's (or datetimes for a datetime
+        concept): a hint from units alone, not from names."""
+        from ..concepts.units import UnitError, check
+        hits = []
+        for sc, kw, e in self.reg.keywords():
+            if sc.endswith(".rows") or e["varies"] == "constant":
+                continue
+            if c.type == "datetime":
+                ok = e["type"] == "datetime"
+            elif c.unit and e.get("unit_guess") and e["type"] in ("int", "float"):
+                try:
+                    check(e["unit_guess"], c.unit)
+                    ok = True
+                except UnitError:
+                    ok = False
+            else:
+                ok = False
+            if ok:
+                hits.append(kw + (f" ({sc})" if sc != "primary" else ""))
+        return ", ".join(hits[:5]) + (" ..." if len(hits) > 5 else "")
+
+    def _families(self, used: set[tuple[str, str]]):
+        """Keywords of one scope that differ only in one number, >= 3 of them, all numeric.
+        Returns ([((scope, regex), [keywords])], {(scope, keyword) in a family})."""
+        groups: dict[tuple[str, str], list[str]] = {}
+        for sc, kw, e in self.reg.keywords():
+            if sc.endswith(".rows") or (sc, kw) in used or e["type"] not in ("int", "float"):
+                continue
+            for m in re.finditer(r"\d+", kw):
+                rx = re.escape(kw[:m.start()]) + r"(?P<q>\d+)" + re.escape(kw[m.end():])
+                groups.setdefault((sc, rx), []).append(kw)
+        best: dict[tuple[str, str], tuple[str, str]] = {}
+        for key, kws in sorted(groups.items(), key=lambda kv: -len(kv[1])):
+            if len(kws) < 3:
+                continue
+            for kw in kws:
+                best.setdefault((key[0], kw), key)
+        fams: dict[tuple[str, str], list[str]] = {}
+        for (sc, kw), key in best.items():
+            fams.setdefault(key, []).append(kw)
+        out = [(k, sorted(v, key=natural_key)) for k, v in fams.items() if len(v) >= 3]
+        return out, {(k[0], kw) for k, v in out for kw in v}
+
+    def _table_columns(self, used: set[tuple[str, str]]):
+        out = []
+        for sc, sr in self.reg.scopes.items():
+            if not sc.endswith(".rows"):
+                continue
+            cols: dict[str, list[dict]] = {}
+            for kw, e in sr["keywords"].items():
+                if (sc, kw) in used or "." not in kw:
+                    continue
+                cols.setdefault(kw.rsplit(".", 1)[1], []).append(e)
+            for col, es in cols.items():
+                types = {_ctype(e) for e in es}
+                ctype = types.pop() if len(types) == 1 else "str"
+                out.append((sc[:-len(".rows")], col, len(es), ctype,
+                            sorted({e["varies"] for e in es})))
+        return out
+
     def _constants(self) -> list[str]:
-        lines = ["", "# Identical in every file seen. Run-level metadata, not columns (yet).",
+        lines = ["", "# Identical in every file seen (not proposed above: a value that never varies",
+                 "# here may still be worth a concept, e.g. a run's back bias). For reference only.",
                  "constants:"]
         for sc, sr in self.reg.scopes.items():
             consts = {kw: e["examples"][0][0] for kw, e in sr["keywords"].items()
@@ -229,3 +339,38 @@ class ProfileDraft:
                 for kw, v in consts.items():
                     lines.append(f"    {_flow({kw: v})[1:-1]}")
         return lines
+
+
+def _ctype(e: dict) -> str:
+    """A concept type for a discovered keyword type."""
+    return {"int": "int", "float": "float", "bool": "bool", "datetime": "datetime"}.get(
+        e["type"], "str")
+
+
+def _scope_regex(scope: str) -> str:
+    """A `scope:` regex for a registry scope ('AMPE|AMPF' = the HDUs merged into it)."""
+    return "|".join(re.escape(p) for p in scope.split("|"))
+
+
+def _unique(name: str, taken: set[str], scope: str) -> str:
+    if name in taken:
+        name = f"{field_name(scope.split('|')[0])}_{name}"
+    while name in taken:
+        name += "_"
+    taken.add(name)
+    return name
+
+
+def _notes(e: dict) -> str:
+    notes = [e["varies"], f"card={e['cardinality']}"]
+    if "min" in e:
+        notes.append(f"range {e['min']}..{e['max']}")
+    if e.get("filename_relations"):
+        notes.append(" ".join(f"{r} {f}" for f, r in e["filename_relations"].items()))
+    if e.get("same_values_as"):
+        notes.append("same values as " + ", ".join(e["same_values_as"]))
+    if e.get("duplicates", {}).get("conflicting"):
+        notes.append(f"CONFLICTING duplicates in {e['duplicates']['conflicting']} HDUs")
+    if e["presence"] < 1:
+        notes.append(f"presence {e['presence']}")
+    return "; ".join(notes)

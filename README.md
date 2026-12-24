@@ -35,7 +35,8 @@ OPMD) is next. See [Status](#status).
    and writes a draft profile for a human to review.
 4. **resolve** turns headers, filename fields and sidecars into **concepts** with units
    (`exposure_time` in s, `detector_temp` in K, `bias_voltage` per bias line, ...) and builds
-   per-profile tables of files, exposures and runs.
+   per-profile tables of files, exposures and runs. **check** then measures each mapping
+   against the data: coverage, ranges, implausible values, relations to filename fields.
 5. **datasette** writes the configuration to browse the catalog with
    [Datasette](https://datasette.io/).
 

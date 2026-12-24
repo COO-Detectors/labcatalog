@@ -7,6 +7,7 @@ from pathlib import Path
 from .backends.base import Backend
 from .browse import DatasetteMetadata
 from .concepts import Resolver, ResolveStats, Vocabulary
+from .concepts.check import MappingCheck, VariantReport
 from .config import ProfileSet, SourceConfig
 from .discover import Discoverer, Registry
 from .extract import Extractor, ExtractStats
@@ -76,6 +77,11 @@ class LabCatalog:
         return Resolver(self.catalog, self.raw, self.profiles, self.plugins,
                         self.vocabulary).run(profile, source_id, force)
 
+    def check(self, profile: str | None = None) -> list[VariantReport]:
+        """Measure each profile's concept mappings against the stored values (catalog DB only:
+        reflects the last resolve)."""
+        return MappingCheck(self.catalog, self.profiles, self.vocabulary).run(profile)
+
     def datasette_metadata(self, out: Path | str, db_name: str | None = None,
                            title: str = "labcatalog", float_digits: int = 6) -> Path:
         """Write Datasette metadata (descriptions, units, facets, sort) for this catalog DB.
@@ -92,7 +98,13 @@ class LabCatalog:
         prof = self.profiles.get(reg.profile)
         reg_path, draft_path = out / f"{reg.file_stem}.registry.yml", out / f"{reg.file_stem}.draft.yml"
         reg_path.write_text(reg.to_yaml())
-        draft_path.write_text(reg.draft(prof.extends if prof else None).render())
+        concepts, vocab = None, self.vocabulary
+        if prof is not None:
+            by = (prof.get("variants") or {}).get("by")
+            eff = prof.effective({by: reg.variant} if by and reg.variant else None)
+            concepts = eff.get("concepts") or {}
+            vocab = self.vocabulary.with_profile(prof.name, concepts)
+        draft_path.write_text(reg.draft(prof.extends if prof else None, concepts, vocab).render())
         return reg_path, draft_path
 
     # -- lifecycle --------------------------------------------------------------------------

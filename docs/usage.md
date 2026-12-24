@@ -169,13 +169,34 @@ instrument before writing its profile.
 With `--out DIR` it writes, per profile (and variant):
 
 - `<profile>.registry.yml`: the full inventory (also stored in the catalog's `attribute` table);
-- `<profile>.draft.yml`: proposals for a profile: candidate keywords for the core concepts,
-  typed fields for varying keywords, and constants. A draft is never loaded as a profile:
-  discovery proposes, a person decides.
+- `<profile>.draft.yml`: a draft in profile syntax, to copy from. A draft is never loaded as
+  a profile: discovery proposes, a person decides. Its `concepts:` section lists:
+  - the concepts the profile already maps, as mapped;
+  - the vocabulary's other concepts as `null`, with keywords whose unit fits as a hint;
+  - commented-out mappings for what no mapping reads yet: varying keywords, numbered keyword
+    families (`V_OD1ST..V_OD16ST` become one `pattern:` with the number as qualifier) and
+    declared table columns. Uncomment, rename and describe the ones you want.
 
-Note: the draft still proposes `canonical:` and `fields:` sections, which predate the concept
-layer. Profiles now say the same thing under `concepts:` (see [profiles.md](profiles.md)), so
-copy what you accept by hand.
+  Then come the constants: cards identical in every file, for reference.
+
+From a real superflat run (abridged):
+
+```yaml
+concepts:
+  device: {keyword: CCD_SERN}
+  detector_temp: {keyword: T_DET_1, unit: degC}
+  detector_temp_setpoint: null  # float K
+  wavelength: null  # float nm
+  # Varying keywords no mapping reads, as concepts of the profile's own:
+  # t_det_2: {keyword: T_DET_2, type: float}  # per_file; card=2; range -114.04299926757812..-114.04199981689453
+  # tapchan: {keyword: TAPCHAN, scope: AMPE|AMPF, type: int, qualified: true}  # per_hdu; card=16; range 37..54
+  # Declared table columns, one value per row (row key = qualifier):
+  # archon_biases_imeas: {table: ARCHON_BIASES, column: Imeas, type: float, qualified: true}  # 67 rows; constant/per_file
+```
+
+The draft does not guess what a keyword means: that stays a decision for whoever writes the
+profile, and [`labcatalog check`](#checking-the-mappings) then measures the decision against the
+data.
 
 Discovery reads the whole raw DB in one pass with bounded memory. Above 5,000 files per profile
 variant, filename relations come from a fixed sample of files (`sample_files` in the registry);
@@ -189,7 +210,8 @@ A profile lives in `profiles/<name>.yml` and grows in steps; each step is useful
    in their names (test type, slot, level, timestamp...). Check with `scan`: no `UNPARSED` or
    `OVERLAP` lines.
 2. `grouping:` the exposure key (and `complete_by` for a completeness check).
-3. `concepts:` how the instrument fills each concept, from the draft's candidates.
+3. `concepts:` how the instrument fills each concept, copied from the draft and checked with
+   `labcatalog check`.
 4. `tables:` and `sidecars:` for voltages kept in binary tables, run plans and logs.
 5. `browse:` facets, indexes and what a run's page shows.
 
@@ -225,6 +247,38 @@ with a message before any file is read.
 
 `--profile P` resolves one profile; `--force` recomputes everything; `--concepts FILE` adds
 concepts of your own to the vocabulary for this deployment.
+
+### Checking the mappings
+
+```bash
+labcatalog check --db dtu.db --profiles profiles
+```
+```
+== dtu_v0[bintest]: 240 files
+   device                 240/240 files; 8 values: 14202-02-03, 22452-03-03, 22461-17-01, 22461-18-01, 22461-18-03 ...; one-to-one field slot
+   image_type             240/240 files; 3 values: bias, flat, image; equals field imtype
+   exposure_time          240/240 files; 0 .. 0.06 s; 3 values; equals field level (in the 128 of 240 files with it)
+   detector_temp          240/240 files; 159.999 .. 160.001 K; 3 values
+   back_bias              240/240 files; -60 V; constant
+   bias_voltage           240/240 files; 67 qualifiers; -60.004 .. 29 V; 71 values
+   ...
+no problems found
+```
+
+`check` measures each mapping against the values the last `resolve` stored, per profile
+variant:
+
+- how many files have a value, with example paths of files that have none;
+- the range in the concept's unit, or the distinct values for text;
+- values outside the concept's plausible range from the vocabulary (`detector_temp` 1-400 K,
+  `exposure_time` 0-100,000 s, ...). Such values usually mean a wrong unit or keyword, e.g.
+  a Celsius card mapped as kelvin;
+- filename fields the concept equals or maps one-to-one onto, compared on the files that have
+  the field. Above, the lit time equals the filename `level` on the 128 bintest frames that carry
+  a level.
+
+Problems are printed as `!` lines under their concept. `--out FILE` also writes the report as
+YAML. `check` reads only the catalog DB.
 
 ## 7. Browse
 
@@ -262,7 +316,7 @@ Run the same commands again: each step only does what changed.
 | files were deleted or moved | `extract --scan`, `resolve` | gone paths are removed; files no path points to leave the browse tables |
 | a file's bytes changed (posix) | `extract --scan`, `resolve` | new content ID; the old one is recorded in `superseded` |
 | a sidecar changed | `extract --scan`, `resolve` | re-parsed; the files that read it are re-resolved |
-| `concepts:` changed | `resolve` | files whose mapping changed are re-resolved; tables rebuilt if their columns changed |
+| `concepts:` changed | `resolve`, then `check` | files whose mapping changed are re-resolved; tables rebuilt if their columns changed |
 | `grouping:` changed | `resolve` | files are regrouped without being re-resolved |
 | `tables:` changed | `extract` | only the tables are re-read |
 | `sidecars:` `drop:` changed | `extract`, `resolve` | sidecars re-parsed, files that read them re-resolved |
@@ -317,8 +371,9 @@ SQLite, so analysis code can also query `<profile>__files` and friends directly.
 
 ## Command reference
 
-All commands take the source options `--root DIR` or `--sources FILE` (with `--source ID`), and
-`--profiles DIR` (optional: without it, everything is zero-config).
+`scan`, `extract`, `discover` and `resolve` take the source options `--root DIR` or
+`--sources FILE` (with `--source ID`). All commands take `--profiles DIR` (optional: without it,
+everything is zero-config).
 
 | command | required | options |
 |---|---|---|
@@ -326,6 +381,7 @@ All commands take the source options `--root DIR` or `--sources FILE` (with `--s
 | `labcatalog extract` | `--db`, `--raw-db` | `--scan`, `--limit N`, `--force`, `--only-profiled` |
 | `labcatalog discover` | `--db`, `--raw-db` | `--profile P` (`_unprofiled` for unmatched files), `--out DIR` |
 | `labcatalog resolve` | `--db`, `--raw-db` | `--profile P`, `--concepts FILE`, `--force` |
+| `labcatalog check` | `--db` | `--profile P`, `--concepts FILE`, `--out FILE` |
 | `labcatalog datasette` | `--db` | `--out FILE`, `--name NAME` (database name in Datasette; default the DB file's stem), `--title TEXT`, `--digits N` |
 
 `labcatalog <command> --help` prints the same.

@@ -170,7 +170,7 @@ def browse_indexes(tmp_path, value):
 
 
 def test_indexes_default_and_declared(tmp_path):
-    lc, _ = resolved(tmp_path)
+    lc, _ = resolved(tmp_path, browse_indexes(tmp_path, None))   # dtu_v0 without its indexes
     st = lc.resolve()
     db = lc.catalog.db
     # by default only the sort column of each kind

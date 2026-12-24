@@ -97,6 +97,26 @@ def cmd_discover(args) -> int:
     return 0
 
 
+def cmd_check(args) -> int:
+    from .concepts.check import check_report
+    with _open(args) as lc:
+        try:
+            reports = lc.check(profile=args.profile)
+        except ValueError as e:
+            print(f"labcatalog: {e}", file=sys.stderr)
+            return 2
+        if not reports:
+            print("nothing to check: run `labcatalog resolve` first")
+            return 0
+        print("\n".join(check_report(reports)))
+        if args.out:
+            import yaml
+            args.out.write_text(yaml.safe_dump([r.to_dict() for r in reports], sort_keys=False,
+                                               allow_unicode=True, width=120))
+            print(f"wrote {args.out}")
+    return 0
+
+
 def cmd_resolve(args) -> int:
     with _open(args) as lc:
         try:
@@ -163,6 +183,14 @@ def main(argv=None) -> int:
     rs.add_argument("--concepts", type=Path, help="extra vocabulary file (adds concepts)")
     rs.add_argument("--force", action="store_true", help="re-resolve already resolved files")
     rs.set_defaults(func=cmd_resolve)
+
+    ck = sub.add_parser("check", help="measure concept mappings against the resolved values")
+    ck.add_argument("--db", required=True, type=Path, help="catalog DB")
+    ck.add_argument("--profiles", type=Path, help="profiles directory")
+    ck.add_argument("--profile", help="only this profile")
+    ck.add_argument("--concepts", type=Path, help="extra vocabulary file (as for resolve)")
+    ck.add_argument("--out", type=Path, help="also write the report as YAML")
+    ck.set_defaults(func=cmd_check)
 
     ds = sub.add_parser("datasette", help="write Datasette metadata (descriptions, units, facets)")
     ds.add_argument("--db", required=True, type=Path, help="catalog DB")

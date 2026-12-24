@@ -176,14 +176,9 @@ def test_discovery_on_dtu_shaped_files(tmp_path):
         "SELECT varies FROM attribute WHERE keyword='TAPCHAN'").fetchone() == ("per_hdu",)
     assert Registry.from_dict(yaml.safe_load(reg.to_yaml())) == reg
 
-    draft = yaml.safe_load(reg.draft("archon_base").render())
+    draft = yaml.safe_load(reg.draft("archon_base").render())   # drafts: test_draft_check.py
     assert draft["extends"] == "archon_base"
-    assert draft["fields"]["lamplvl"] == {"scope": "primary", "keyword": "LAMPLVL", "type": "float",
-                                          "level": "file"}
-    assert draft["fields"]["seqnum"]["coerce"] is True
-    assert draft["fields"]["tapchan"]["level"] == "hdu"
     assert draft["constants"]["AMPE|AMPF"]["TAPGAIN"] == 1.0
-    assert draft["fields"]["dtu_pos"]["keyword"] == "DTU_POS"
 
     # written drafts carry the profile's own `extends`
     _, draft_path = lc.write_discovery(reg, tmp_path / "out")

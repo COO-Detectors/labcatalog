@@ -27,6 +27,7 @@ class Concept:
     description: str | None = None
     obs_info: str | None = None
     origin: str = "vocabulary"        # 'vocabulary' or the profile that defined it
+    range: tuple[float, float] | None = None   # plausible [low, high], for `labcatalog check`
 
     @classmethod
     def from_dict(cls, name: str, d: Mapping[str, Any], origin: str = "vocabulary") -> Concept:
@@ -38,11 +39,21 @@ class Concept:
         unit = d.get("unit")
         if unit is not None and t not in ("float", "int"):
             raise ValueError(f"concept {name!r}: only numeric concepts have a unit")
+        rng = d.get("range")
+        if rng is not None:
+            if t not in ("float", "int") or not (
+                    isinstance(rng, list) and len(rng) == 2
+                    and all(isinstance(x, (int, float)) for x in rng) and rng[0] < rng[1]):
+                raise ValueError(f"concept {name!r}: range must be [low, high] of a numeric concept")
+            rng = (float(rng[0]), float(rng[1]))
         return cls(name, t, unit, bool(d.get("core")), bool(d.get("qualified")),
-                   d.get("description"), d.get("obs_info"), origin)
+                   d.get("description"), d.get("obs_info"), origin, rng)
 
     def as_dict(self) -> dict[str, Any]:
-        return {k: v for k, v in self.__dict__.items() if v not in (None, False)}
+        """What defines the concept's values (it goes into mapping hashes). `range` is left
+        out: it only feeds `labcatalog check`, so editing it re-resolves nothing."""
+        return {k: v for k, v in self.__dict__.items()
+                if v not in (None, False) and k != "range"}
 
 
 class Vocabulary(Mapping[str, Concept]):

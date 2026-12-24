@@ -5,6 +5,9 @@
 # core: true  -> a column of the generated `file_concepts` view (the small canonical core).
 # qualified   -> one value per qualifier (e.g. bias_voltage per bias line); long table only.
 # obs_info    -> the astro_metadata_translator ObservationInfo property it corresponds to.
+# range       -> [low, high] plausible for any lab detector test, in the concept's unit. Values
+#                outside are reported by `labcatalog check` (usually a wrong unit or keyword),
+#                never rejected. Deliberately wide: it catches mistakes, not unusual tests.
 version: 1
 concepts:
   device:
@@ -23,23 +26,27 @@ concepts:
     {type: datetime, core: true, obs_info: datetime_begin,
      description: "Start of the exposure (ISO 8601, UTC)"}
   exposure_time:
-    {type: float, unit: s, core: true, obs_info: exposure_time,
+    {type: float, unit: s, core: true, obs_info: exposure_time, range: [0, 100000],
      description: "Time the detector was exposed to light"}
   dark_time:
-    {type: float, unit: s, core: true, obs_info: dark_time,
+    {type: float, unit: s, core: true, obs_info: dark_time, range: [0, 100000],
      description: "Total time dark current accumulated (exposure plus any dark padding)"}
   detector_temp:
-    {type: float, unit: K, core: true,
+    {type: float, unit: K, core: true, range: [1, 400],
      description: "Detector temperature (measured)"}
   detector_temp_setpoint:
-    {type: float, unit: K, description: "Detector temperature setpoint"}
+    {type: float, unit: K, range: [1, 400], description: "Detector temperature setpoint"}
   wavelength:
-    {type: float, unit: nm, description: "Illumination wavelength (only when the light is on)"}
+    {type: float, unit: nm, range: [10, 30000],
+     description: "Illumination wavelength (only when the light is on)"}
   bias_voltage:
-    {type: float, unit: V, qualified: true, description: "Measured bias voltage, per bias line"}
+    {type: float, unit: V, qualified: true, range: [-200, 200],
+     description: "Measured bias voltage, per bias line"}
   bias_voltage_setpoint:
-    {type: float, unit: V, qualified: true, description: "Bias voltage setpoint, per bias line"}
+    {type: float, unit: V, qualified: true, range: [-200, 200],
+     description: "Bias voltage setpoint, per bias line"}
   back_bias:
-    {type: float, unit: V, description: "Substrate (back) bias voltage"}
+    {type: float, unit: V, range: [-200, 200], description: "Substrate (back) bias voltage"}
   gain:
-    {type: float, unit: electron/adu, qualified: true, description: "Gain, per amplifier"}
+    {type: float, unit: electron/adu, qualified: true, range: [0.001, 1000],
+     description: "Gain, per amplifier"}

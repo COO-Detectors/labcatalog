@@ -165,6 +165,10 @@ others as the instrument allows. The vocabulary
 | `back_bias` | V | substrate voltage |
 | `gain` | electron/adu, per amplifier | qualified |
 
+Numeric concepts also carry a plausible `range` (e.g. 1-400 K for temperatures), wide enough for
+any lab test; `labcatalog check` reports values outside it. A profile's own concepts can give one
+too (`range: [low, high]`).
+
 A **qualified** concept has one value per qualifier (bias line, amplifier). A profile maps each
 concept to exactly one **source**:
 
@@ -315,11 +319,14 @@ need it give no values, with a warning.
 
 1. `labcatalog scan`: no `OVERLAP` or `UNPARSED` lines, and `matched=` counts what you expect.
    `INCOMPLETE` lines point at runs with missing files.
-2. `labcatalog discover --out discovered/`: per variant, which cards vary and how; the draft
-   suggests keywords for the core concepts.
+2. `labcatalog discover --out discovered/`: per variant, which cards vary and how; the draft lists
+   the current mappings and, as commented-out mappings, what nothing reads yet.
 3. `labcatalog resolve`: profile errors stop it before any file is read; `no value in N files`
    and `unusable value` lines show mappings that do not fit every file.
-4. Browse the result, and compare a few values with the files' headers.
+4. `labcatalog check`: per concept, coverage, range, implausible values (outside the
+   vocabulary's `range`) and relations to filename fields. Expected relations confirm a
+   mapping (DTU: lit time equals the filename `level`).
+5. Browse the result, and compare a few values with the files' headers.
 
 Sections not used by the code yet: `grouping.independent_variable` (the swept quantity of a
 test, recorded for later analysis), `stable_keys` (placeholder).
