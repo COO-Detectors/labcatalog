@@ -152,6 +152,29 @@ def cmd_datasette(args) -> int:
     return 0
 
 
+def cmd_package(args) -> int:
+    with _open(args) as lc:
+        try:
+            res = lc.package(args.out, args.name, include_raw=args.raw_db is not None,
+                             title=args.title, float_digits=args.digits, archive=args.archive,
+                             force=args.force, full=args.full)
+        except ValueError as e:
+            print(f"labcatalog: {e}", file=sys.stderr)
+            return 2
+    for f, size in res.files.items():
+        print(f"  {f}  {size / 1e6:.1f} MB")
+    for prof, p in res.manifest["profiles"].items():
+        rows = {t["kind"]: t["rows"] for t in p["tables"].values()}
+        print(f"  {prof}: {rows.get('runs')} runs, {rows.get('exposures')} exposures, "
+              f"{rows.get('files')} files")
+    if res.manifest.get("slim"):
+        print(f"  slim: left out {', '.join(res.manifest['slim']['left_out'])} (--full keeps them)")
+    print(f"wrote {res.out_dir}; serve with: datasette {res.out_dir}")
+    if res.archive:
+        print(f"wrote {res.archive} ({res.archive.stat().st_size / 1e6:.1f} MB)")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="labcatalog")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -201,6 +224,21 @@ def main(argv=None) -> int:
     ds.add_argument("--digits", type=int, default=6,
                     help="significant digits shown for numbers (stored values are exact)")
     ds.set_defaults(func=cmd_datasette)
+
+    pk = sub.add_parser("package", help="write a self-contained, read-only copy to serve elsewhere")
+    pk.add_argument("--db", required=True, type=Path, help="catalog DB")
+    pk.add_argument("--raw-db", type=Path, help="also include this raw header DB")
+    pk.add_argument("--profiles", type=Path, help="profiles directory (browse: overrides)")
+    pk.add_argument("--out", required=True, type=Path, help="output directory")
+    pk.add_argument("--name", help="database name (default: the DB file's stem)")
+    pk.add_argument("--title", default="labcatalog", help="site title")
+    pk.add_argument("--digits", type=int, default=6,
+                    help="significant digits shown for numbers (stored values are exact)")
+    pk.add_argument("--archive", action="store_true", help="also write <out>.tar.gz")
+    pk.add_argument("--force", action="store_true", help="write into a non-empty directory")
+    pk.add_argument("--full", action="store_true",
+                    help="keep the long condition table and file_concepts view (default: left out)")
+    pk.set_defaults(func=cmd_package)
 
     args = ap.parse_args(argv)
     return args.func(args)

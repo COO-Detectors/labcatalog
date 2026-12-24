@@ -13,6 +13,7 @@ from .discover import Discoverer, Registry
 from .extract import Extractor, ExtractStats
 from .extract.extractor import Progress
 from .guide import CatalogGuide
+from .package import Packager, PackageResult
 from .plugins import PluginRegistry
 from .scan import Scanner, ScanStats
 from .sidecars import SidecarReader
@@ -96,6 +97,15 @@ class LabCatalog:
         self.catalog.commit()
         return DatasetteMetadata(self.catalog, self.profiles, float_digits).write(
             out, db_name, title)
+
+    def package(self, out_dir: Path | str, name: str | None = None, *, include_raw: bool = False,
+                title: str = "labcatalog", float_digits: int = 6, archive: bool = False,
+                force: bool = False, full: bool = False) -> PackageResult:
+        """Write a self-contained, read-only copy of this catalog to serve elsewhere (a
+        Datasette configuration directory: `datasette DIR`). See package.py."""
+        return Packager(self).write(out_dir, name, include_raw=include_raw, title=title,
+                                    float_digits=float_digits, archive=archive, force=force,
+                                    full=full)
 
     def write_discovery(self, reg: Registry, out_dir: Path | str) -> tuple[Path, Path]:
         """Write <profile>[.<variant>].registry.yml and .draft.yml; returns both paths."""

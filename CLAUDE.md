@@ -272,6 +272,21 @@ awaitables; render_cell is not called on PK link cells, and a plugin value repla
 unit rendering. Plots and analysis (PTC, QE, ...) are not part of labcatalog: they are done in the
 external analysis tool eregion, which reads the catalog. Downloads and image previews (a
 content_id -> readable path resolver) are not built.
+Packages (package.py, `labcatalog package --db X --out DIR [--name N] [--raw-db R] [--archive]
+[--full]`): a self-contained read-only copy to serve without the checkout, profiles or raw DB.
+DIR is a Datasette configuration directory (`datasette DIR`): `<name>.db`, optional
+`<name>_raw.db` (VACUUM INTO), metadata.yml and catalog_guide regenerated from the copy for
+`<name>` (metadata is keyed by DB name, so a renamed file would lose it), inspect-data.json
+(counts + sha256: Datasette serves immutable, no count scans), manifest.json (version,
+per-profile config sha256 and files per variant, generated tables + rows, sources, plugins,
+slim, file sizes/sha256), README.md; all files journal_mode=DELETE. Slim by default: leaves out
+`condition` (+ its 2 indexes) and the `file_concepts` view, copying the kept tables through an
+ATTACHed file in one read transaction (consistent snapshot, never needs room for condition;
+indexes built after the rows); `--full` = VACUUM INTO of everything. condition + indexes are
+~62% of the OPMD catalog (1.39M rows, each repeating content_id/profile/concept; text values
+only ~12 MB). OPMD master: slim 303 MB (66 MB tar.gz) in 2 s vs 786 MB full; real DTU slim 12.9 MB
+(2.2 MB tar.gz), full 38 MB. Served from the unpacked package with home and run pages intact. A package
+is a snapshot: update the live catalog and package again (it cannot be updated by itself).
 Sidecars (sidecars.py): a profile declares `sidecars: [{name, rel_path, parser, scope}]`; scope
 `run` = rel_path in the run directory (run_key), `file` = rel_path a template over the file's
 fields + `{stem}`/`{name}`; time-window joins not built. `extract` (after headers) reads each one

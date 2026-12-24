@@ -329,6 +329,63 @@ Datasette is read-only. Serve the catalog DB (`dtu.db`); the raw DB can be serve
 Rerun `labcatalog datasette` after changing a profile's `browse:` section or adding a profile;
 restart Datasette to pick up a new metadata file.
 
+### Serving the catalog somewhere else
+
+The catalog is built where the data is (a full checkout with content, the NAS), but it can be
+served from any machine without the checkout, the profiles or the raw files. `labcatalog package`
+writes a self-contained, read-only directory:
+
+```bash
+labcatalog package --db dtu.db --profiles profiles --out dtu_pkg --name dtu --archive
+```
+
+```
+  dtu.db  12.9 MB
+  metadata.yml  0.0 MB
+  inspect-data.json  0.0 MB
+  manifest.json  0.0 MB
+  README.md  0.0 MB
+  dtu_v0: 6 runs, 416 exposures, 3328 files
+  slim: left out file_concepts, condition (--full keeps them)
+wrote dtu_pkg; serve with: datasette dtu_pkg
+wrote dtu_pkg.tar.gz (2.2 MB)
+```
+
+- `dtu.db` is a copy of the catalog, taken as one consistent snapshot even while the catalog is
+  being written, in rollback-journal mode so it works on read-only media. `--raw-db FILE` adds
+  `dtu_raw.db`, the raw header cards.
+- Packages are slim by default: they leave out the long `condition` table (one row per file and
+  concept, plus its two indexes) and the `file_concepts` view on it. The per-profile tables hold
+  the same values and are what Datasette shows; `condition` is only read by `resolve`, `check`
+  and SQL across profiles, which stay with the live catalog. On OPMD (110k files) that is
+  303 MB (66 MB as tar.gz) instead of 786 MB. `--full` keeps them (a `VACUUM INTO` copy of
+  everything).
+- `metadata.yml` is generated for the package's database name (`--name`; default the DB file's
+  stem), so renaming the file does not lose descriptions, facets and run pages.
+- `inspect-data.json` holds row counts and file hashes: Datasette serves the files immutable and
+  shows counts without scanning.
+- `manifest.json` records what is inside: labcatalog version, each profile's config fingerprint
+  and file counts per variant, the generated tables and their row counts, sources, plugins, and
+  the size and sha256 of every database file. `README.md` says how to serve it.
+- `--archive` also writes `<out>.tar.gz`. An existing non-empty directory is refused unless
+  `--force`.
+
+On the serving machine, install labcatalog with the `serve` extra (Datasette and the display
+plugin) and serve the directory as a whole:
+
+```bash
+datasette dtu_pkg --host 0.0.0.0 --port 8001
+```
+
+Datasette's configuration-directory mode picks up the databases, `metadata.yml` and
+`inspect-data.json` from the directory. Without the labcatalog plugin the tables still serve,
+without the home and run pages.
+
+To update a package when new data arrives, update the live catalog where the data is
+(`extract --scan`, `resolve`: incremental) and package it again with `--force`; restart Datasette
+on the serving machine. A package cannot be updated on its own: it has no raw headers or
+`condition` table, so keep the live catalog and raw DB as the master copy.
+
 ## Keeping a catalog up to date
 
 Run the same commands again: each step only does what changed.
@@ -407,5 +464,6 @@ everything is zero-config).
 | `labcatalog resolve` | `--db`, `--raw-db` | `--profile P`, `--concepts FILE`, `--force` |
 | `labcatalog check` | `--db` | `--profile P`, `--concepts FILE`, `--out FILE` |
 | `labcatalog datasette` | `--db` | `--out FILE`, `--name NAME` (database name in Datasette; default the DB file's stem), `--title TEXT`, `--digits N` |
+| `labcatalog package` | `--db`, `--out DIR` | `--raw-db FILE` (include it), `--name NAME`, `--title TEXT`, `--digits N`, `--archive`, `--force`, `--full` (keep `condition` and `file_concepts`) |
 
 `labcatalog <command> --help` prints the same.

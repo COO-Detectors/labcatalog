@@ -88,6 +88,7 @@ arguments and prints.
 | `concepts/` | `Vocabulary`, `ConceptMapping`, `Override`, `Resolver`, `ConceptTables`, `MappingCheck` | vocabulary (`concepts.yml`), mapping sources, per-run overrides, expressions, units, `resolve`, the generated tables and indexes, `check` |
 | `guide.py` | `CatalogGuide` | the `catalog_guide` table: the catalog's own documentation for SQL, GraphQL and MCP clients |
 | `browse.py` | `DatasetteMetadata` | Datasette metadata and display-plugin settings from the catalog and profiles |
+| `package.py` | `Packager` | `labcatalog package`: compacted read-only copies, metadata, counts and manifest in a Datasette configuration directory |
 | `datasette_plugin/` | (hooks, templates) | display: numbers with units, short content IDs, home page, run pages |
 | `plugins.py` | `PluginRegistry`, `Plugin` | backends, header readers, sidecar parsers and concept functions, from the core and from entry-point plugins |
 

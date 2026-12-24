@@ -38,7 +38,8 @@ OPMD) is next. See [Status](#status).
    per-profile tables of files, exposures and runs. **check** then measures each mapping
    against the data: coverage, ranges, implausible values, relations to filename fields.
 5. **datasette** writes the configuration to browse the catalog with
-   [Datasette](https://datasette.io/).
+   [Datasette](https://datasette.io/); **package** writes a self-contained, read-only copy to
+   serve from a machine without the data.
 
 Without a profile ("zero-config"), scan, extract and discover still work, so you can see what a
 new instrument's files contain before writing anything.
@@ -93,9 +94,10 @@ external analysis tool eregion.
 ## Status
 
 Built: posix and git-annex sources, content identity, header/table/sidecar extraction, discovery,
-the concept layer with generated tables and indexes, Datasette metadata and display plugin.
+the concept layer with generated tables and indexes, Datasette metadata and display plugin,
+packages for serving elsewhere. Profiles for two instruments (DTU, Oxford OPMD).
 
-Not built yet: the OPMD profile (second instrument), time-window sidecar joins (monochromator and
+Not built yet: time-window sidecar joins (monochromator and
 photodiode logs), a background hasher, annotations, file downloads and previews, Tiled access to
 pixel data. Some settings in [`sources.example.yml`](sources.example.yml) are placeholders for
 these and marked as such.
