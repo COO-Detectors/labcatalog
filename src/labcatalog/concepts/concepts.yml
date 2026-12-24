@@ -8,14 +8,26 @@
 # range       -> [low, high] plausible for any lab detector test, in the concept's unit. Values
 #                outside are reported by `labcatalog check` (usually a wrong unit or keyword),
 #                never rejected. Deliberately wide: it catches mistakes, not unusual tests.
+# values      -> known values of a text concept and what they mean. Open: a profile maps its
+#                instrument's strings onto them (`map:`) and declares any others it needs in its
+#                mapping (`values:`); `labcatalog check` reports values neither lists. Only
+#                values a detector lab elsewhere would use with the same meaning belong here;
+#                one test stand's hardware or plans go in its profile.
 version: 1
 concepts:
   device:
     {type: str, core: true, obs_info: detector_serial,
      description: "Unique device (detector) identifier, e.g. a serial number"}
   image_type:
-    {type: str, core: true, obs_info: observation_type,
-     description: "bias, dark, flat, ..."}
+    type: str
+    core: true
+    obs_info: observation_type
+    description: "Readout kind of the frame; how it was lit is light_source"
+    values:
+      bias: "Read out with no integration"
+      exposure: "An integration, lit or dark (see light_source)"
+      ppump: "Pocket pumping: an integration followed by clocking charge back and forth to find traps"
+
   test_type:
     {type: str, core: true,
      description: "Test the file belongs to: ptc, dark, superflat, ..."}
@@ -44,17 +56,38 @@ concepts:
   # is light_source `none`, with no pattern or spectrum. Spectrum: wavelength and bandwidth when
   # reasonably known for a narrowband source, else the loose color label (or both).
   light_source:
-    {type: str,
-     description: "What emits: none, monochromator (lamp through a monochromator), led, laser, fe55 (radioactive source, named for its lines), ..."}
+    type: str
+    description: "What emits the light (or X-rays) reaching the detector"
+    values:
+      none: "No source on (dark; light leaks are still possible)"
+      monochromator: "A broadband lamp through a monochromator"
+      led: "A light-emitting diode"
+      laser: "A laser"
+      fe55: "Fe-55 X-ray source (Mn K-alpha 5.9 keV, K-beta 6.5 keV)"
   illumination_pattern:
-    {type: str,
-     description: "What the optics put on the detector: flat, spot, mtf (resolution target), speckle, ...; empty when dark"}
+    type: str
+    description: "What the optics put on the detector; empty when dark"
+    values:
+      flat: "Uniform illumination (flat field)"
+      spot: "One or more projected spots"
+      mtf: "A projected resolution target (MTF test pattern)"
+      speckle: "A laser speckle pattern"
+
   bandwidth:
     {type: float, unit: nm, range: [0, 10000],
      description: "Spectral width (FWHM) of narrowband illumination, when known"}
   color:
-    {type: str,
-     description: "Loose colour label of the illumination (red, green, blue, white, far_red, ...), for when the wavelength is not reasonably known; may be set alongside it"}
+    type: str
+    description: "Loose colour label of the illumination, for when the wavelength is not reasonably known; may be set alongside it"
+    values:
+      ultraviolet: "Below about 400 nm"
+      blue: "About 450-490 nm"
+      green: "About 500-570 nm"
+      red: "About 620-700 nm"
+      far_red: "About 700-780 nm"
+      near_infrared: "Above about 780 nm"
+      white: "Broadband visible"
+
   bias_voltage:
     {type: float, unit: V, qualified: true, range: [-200, 200],
      description: "Measured bias voltage, per bias line"}

@@ -37,7 +37,7 @@ def test_metadata_from_a_resolved_catalog(tmp_path):
     assert files["units"]["exposure_time"] == "s" and files["units"]["detector_temp"] == "K"
     assert "defined by profile dtu_v0" in files["columns"]["led"]
     assert files["sort_desc"] == "timestamp"
-    assert files["facets"] == ["test_type", "image_type", "slot", "led"]  # dtu_v0 browse:
+    assert files["facets"] == ["test_type", "image_type", "light_source", "slot", "led"]
     runs = tables["dtu_v0__runs"]
     assert runs["units"]["back_bias_min"] == "V" and "led_n" not in runs["units"]
     assert set(runs["columns"]) == {"n_files", "n_with_headers", "n_exposures"}  # convention in text

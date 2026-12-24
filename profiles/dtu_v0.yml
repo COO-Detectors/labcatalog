@@ -93,7 +93,10 @@ variants:
 # is exposure_time and dark + lit is dark_time (ObservationInfo meanings). Biases are all zeros.
 concepts:
   device: {keyword: CCD_SERN}
-  image_type: {field: imtype}
+  # Shared readout kinds; the filename's word is kept as daq_image_type. TDI/TDC frames
+  # (imtype `image`) and darks are integrations too.
+  image_type: {field: imtype, map: {flat: exposure, dark: exposure, image: exposure}}
+  daq_image_type: {field: imtype, type: str, description: "Image type as the filename names it (bias, flat, dark, image)"}
   test_type: {field: test_type}
   test_run: {field: run}
   timestamp: {keyword: TIMEUTC}
@@ -120,6 +123,27 @@ concepts:
     description: "Dark padding before the lit integration (Archon integrate_s/_ms)"
   led: {keyword: LED, type: str, description: "LED used for illumination"}
   slot: {field: slot, type: int, description: "Focal plane slot of the detector"}
+  # Illumination: one LED source (LED card: GREEN, FAR_RED, ...); no wavelengths recorded.
+  # exposure_time is the lit time (integrate_illum_*). ILLUM=1 on every flat, including the
+  # level 0.000 ones, which are darks: so the lit time decides, not ILLUM.
+  light_source:
+    cases:
+      - {when: "field.imtype == 'bias'", value: none}
+      - {when: "concept.exposure_time > 0", value: led}
+      - {when: "concept.exposure_time == 0", value: none}
+  illumination_pattern:
+    cases:
+      - {when: "concept.light_source == 'led'", value: flat}
+  color:
+    cases:
+      - when: "concept.light_source == 'led'"
+        value:
+          keyword: LED
+          map: {GREEN: green, FAR_RED: far_red, RED: red, BLUE: blue, WHITE: white}
+          fallback:
+            sidecar: run_metadata
+            path: test_metadata.LED
+            map: {GREEN: green, FAR_RED: far_red, RED: red, BLUE: blue, WHITE: white}
 
 # Small tables read into the raw store as rows, by column name (the column order differs between
 # bias and flat frames). Bias/clock voltages are rows here, not header cards. key = the column that
@@ -145,7 +169,7 @@ sidecars:
 # Datasette facets (`labcatalog datasette`): variant = test type here, so facet on the concepts.
 browse:
   facets:
-    files: [test_type, image_type, slot, led]
+    files: [test_type, image_type, light_source, slot, led]
     exposures: [test_type, image_type]
     runs: [test_type, led]
   # range-searched conditions; on exposures/runs each means its _min and _max columns

@@ -76,6 +76,7 @@ class Plan:
     sidecars: frozenset[str] = frozenset()   # sidecar names the mappings read
     presence: dict[str, SidecarSpec] = field(default_factory=dict)  # `present:` sidecars
     overrides: tuple[Override, ...] = ()
+    values: dict[str, dict[str, str | None]] = field(default_factory=dict)  # profile's extra
     _by_run: dict[str, tuple[Override, ...]] = field(default_factory=dict, repr=False)
 
     def overrides_for(self, run_key: str) -> tuple[Override, ...]:
@@ -181,12 +182,15 @@ class Resolver:
                                            "declare (`sidecars:`)")
                     presence[str(cm.arg)] = declared[str(cm.arg)]
         overrides = compile_overrides(where, ov_spec, vocab)
+        # `values:` documents values; it does not change any (left out of the hash)
+        hashed = {n: {k: v for k, v in m.items() if k != "values"} for n, m in spec.items()}
         h = hashlib.sha1(json.dumps({
-            "resolver": VERSION, "mappings": spec, "plugins": plugins,
+            "resolver": VERSION, "mappings": hashed, "plugins": plugins,
             "concepts": {n: vocab[n].as_dict() for n in mappings},
         }, sort_keys=True, default=str).encode()).hexdigest()[:16]
+        values = {n: m.known_values for n, m in mappings.items() if m.known_values}
         return Plan(prof.name, variant, vocab, {n: mappings[n] for n in order}, h, plugins,
-                    frozenset(sidecars), presence, overrides)
+                    frozenset(sidecars), presence, overrides, values=values)
 
     @staticmethod
     def _order(where: str, mappings: dict[str, ConceptMapping]) -> list[str]:
@@ -413,13 +417,11 @@ class Resolver:
         view.concept = concept
         out = []
         for name in [c for c in ov if c not in plan.mappings]:
-            v = ov[name][0]
-            got[name] = [] if v is None else [("", FILE_LEVEL, v)]
+            got[name] = [("", FILE_LEVEL, ov[name][0])]   # None = cleared: decided empty
             out.extend((name, q, idx, x) for q, idx, x in got[name])
         for name, cm in plan.mappings.items():  # dependency order: concept.X is ready
             if name in ov:
-                v = ov[name][0]
-                got[name] = [] if v is None else [("", FILE_LEVEL, v)]
+                got[name] = [("", FILE_LEVEL, ov[name][0])]
                 out.extend((name, q, idx, x) for q, idx, x in got[name])
                 continue
             errors: list[str] = []
@@ -462,3 +464,9 @@ class Resolver:
                                        f"and {c.origin}")
                 allc[n] = c
         self.catalog.store_vocabulary(allc.values())
+        rows = {(c.name, v, c.origin): d for c in allc.values() for v, d in c.values}
+        for plan in self._plans.values():
+            for n, vals in (plan.values if plan is not None else {}).items():
+                for v, d in vals.items():
+                    rows.setdefault((n, v, plan.profile), d)
+        self.catalog.store_concept_values([(*k, d) for k, d in sorted(rows.items())])

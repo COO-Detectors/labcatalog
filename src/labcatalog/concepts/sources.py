@@ -25,6 +25,8 @@ source key; the others are options.
                            see expr.py) stops the list: no value, rather than a later case's
 
 Options: unit (the source's unit, converted to the concept's), map ({raw value: value}),
+values ({value: meaning}: values of a text concept this profile uses beyond the vocabulary's
+known ones; documentation and `check` only),
 occurrence (first|last, for duplicated cards), fallback (another mapping, used when this one
 gives no value, e.g. a header card missing from some frames and the run's sidecar), and
 type/description/qualified when the profile defines the concept itself.
@@ -41,17 +43,23 @@ from ..model import Hdu, TableData
 from ..sidecars import lookup as sidecar_lookup
 from .expr import UNKNOWN, ExprError, Missing, compile_condition, compile_expr
 from .units import convert
-from .vocabulary import Concept
+from .vocabulary import Concept, known_values
 
 SOURCE_KEYS = ("keyword", "field", "expr", "pattern", "table", "plugin", "sidecar", "present",
                "cases")
 OPTION_KEYS = {"unit", "map", "occurrence", "scope", "column", "rows", "path", "fallback",
-               "type", "description", "qualified", "core"}
+               "type", "description", "qualified", "core", "values"}
 FILE_LEVEL = -1  # hdu_index of a value that belongs to the whole file
 
 
 class MappingError(ValueError):
     """A profile's concept mapping is invalid (reported at load, before any file is read)."""
+
+
+class Empty(Missing):
+    """A rule decided the file has no value (a `cases:` entry with value null, or no entry
+    matched): stored as an explicit empty value, unlike Missing (nothing to decide from), so it
+    is not reported as missing and a fallback is not tried."""
 
 
 class BadValue(ValueError):
@@ -139,6 +147,10 @@ class ConceptMapping:
         except ValueError as e:
             raise MappingError(f"{concept.name}: {e}") from None
         self.vmap = m.get("map")
+        try:
+            self.known_values = dict(known_values(concept.name, concept.type, m.get("values")))
+        except ValueError as e:
+            raise MappingError(str(e)) from None
         self.occurrence = m.get("occurrence", "first")
         scope = m.get("scope")
         self.scope = re.compile(scope) if scope else None
@@ -291,6 +303,8 @@ class ConceptMapping:
     def _values(self, view: FileView, errors: list[str] | None = None) -> list[Value]:
         try:
             raw = self._raw(view)
+        except Empty:
+            return [("", FILE_LEVEL, None)]   # decided: no value
         except Missing:
             return []
         except BadValue as e:
@@ -383,7 +397,7 @@ class ConceptMapping:
                         continue
                 if sub is None:
                     if literal is None:
-                        raise Missing("cases")   # value: null
+                        raise Empty("cases")     # value: null
                     return [("", FILE_LEVEL, literal)]
                 errs: list[str] = []
                 vals = sub.values(view, errs)
@@ -392,7 +406,7 @@ class ConceptMapping:
                         raise BadValue(errs[0])
                     raise Missing("cases")
                 return vals
-            raise Missing("cases")
+            raise Empty("cases")                 # no entry matched
         if k == "plugin":
             if self.fn is None:
                 raise Missing(self.arg)

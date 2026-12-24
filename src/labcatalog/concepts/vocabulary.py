@@ -28,6 +28,7 @@ class Concept:
     obs_info: str | None = None
     origin: str = "vocabulary"        # 'vocabulary' or the profile that defined it
     range: tuple[float, float] | None = None   # plausible [low, high], for `labcatalog check`
+    values: tuple[tuple[str, str | None], ...] = ()  # known text values and their meanings
 
     @classmethod
     def from_dict(cls, name: str, d: Mapping[str, Any], origin: str = "vocabulary") -> Concept:
@@ -47,13 +48,29 @@ class Concept:
                 raise ValueError(f"concept {name!r}: range must be [low, high] of a numeric concept")
             rng = (float(rng[0]), float(rng[1]))
         return cls(name, t, unit, bool(d.get("core")), bool(d.get("qualified")),
-                   d.get("description"), d.get("obs_info"), origin, rng)
+                   d.get("description"), d.get("obs_info"), origin, rng,
+                   known_values(name, t, d.get("values")))
 
     def as_dict(self) -> dict[str, Any]:
-        """What defines the concept's values (it goes into mapping hashes). `range` is left
-        out: it only feeds `labcatalog check`, so editing it re-resolves nothing."""
+        """What defines the concept's values (it goes into mapping hashes). `range` and
+        `values` are left out: they only feed `labcatalog check` and documentation, so editing
+        them re-resolves nothing."""
         return {k: v for k, v in self.__dict__.items()
-                if v not in (None, False) and k != "range"}
+                if v not in (None, False, ()) and k not in ("range", "values")}
+
+
+def known_values(concept: str, type_: str, spec: Any) -> tuple[tuple[str, str | None], ...]:
+    """A `values:` mapping (value -> what it means) of a text concept, checked. Known values
+    are open: other values are allowed, and `labcatalog check` reports them."""
+    if spec is None:
+        return ()
+    if type_ != "str":
+        raise ValueError(f"concept {concept!r}: only text concepts list known `values`")
+    if not isinstance(spec, Mapping) or not all(
+            isinstance(k, str) and (v is None or isinstance(v, str)) for k, v in spec.items()):
+        raise ValueError(f"concept {concept!r}: `values` maps each value to its meaning "
+                         "(text)")
+    return tuple((k, v) for k, v in spec.items())
 
 
 class Vocabulary(Mapping[str, Concept]):

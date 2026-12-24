@@ -48,7 +48,14 @@ grouping:
 
 concepts:
   device: {keyword: LSST_NUM}
-  image_type: {field: imtype}
+  # Shared readout kinds; the filename's word is kept as daq_image_type. Darks, fe55, spot and
+  # speckle frames are integrations (what lit them is light_source / illumination_pattern).
+  image_type:
+    field: imtype
+    map: {flat: exposure, dark: exposure, fe55: exposure, spot: exposure, speckle: exposure}
+    values:
+      spectrum: "A spectrum of the light source (SS_OXSPEC table: wls, amplitude); no detector image"
+  daq_image_type: {field: imtype, type: str, description: "Image type as the filename names it (bias, flat, dark, fe55, ppump, spot, speckle, spectrum)"}
   test_type: {field: test_type}
   test_run: {field: run}
   # Run plan, from the run's metadata.json. The notes are often the only record of what a run
@@ -149,9 +156,14 @@ concepts:
             field: wl_tag
             unit: nm
             fallback: {sidecar: run_metadata, path: wavelength, unit: nm}
+      # no channel recorded (the fixed green LED; 2020 CV-LS runs): not reasonably known
+      - when: "concept.light_source == 'led' and coalesce(concept.plan_led_channel, 0) == 0"
+        value: null
       - when: "concept.light_source == 'led'"
         value: {sidecar: run_metadata, path: led_channel, map: {1: 625, 2: 530, 3: 460, 4: null}, unit: nm}
   # The pre-CV-LS LED (before 2020) was a fixed green one; CV-LS channels by the order above.
+  # 2020 LED runs record no channel: their colour stays undecided (check reports it) until an
+  # override records what someone saw (flat/1/20200316-175238 looked green).
   color:
     cases:
       - when: "concept.light_source == 'led' and field.ts < 20200101000000"

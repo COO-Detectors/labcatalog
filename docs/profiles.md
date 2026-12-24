@@ -153,7 +153,7 @@ others as the instrument allows. The vocabulary
 | concept | type, unit | notes |
 |---|---|---|
 | `device` | text | detector serial |
-| `image_type` | text | bias, dark, flat, ... |
+| `image_type` | text | readout kind: bias, exposure (an integration, lit or dark), ppump |
 | `test_type` | text | ptc, dark, superflat, ... |
 | `test_run` | text | test run identifier |
 | `timestamp` | datetime | start of exposure (UTC) |
@@ -169,6 +169,15 @@ others as the instrument allows. The vocabulary
 | `bias_voltage`, `bias_voltage_setpoint` | V, per bias line | qualified |
 | `back_bias` | V | substrate voltage |
 | `gain` | electron/adu, per amplifier | qualified |
+
+Text concepts such as `image_type`, `light_source`, `illumination_pattern` and `color` list
+**known values** with their meanings (in `concepts.yml`, and in the catalog table
+`concept_value`). The lists are open: a profile maps its instrument's strings onto them with
+`map:` and declares any others it needs with `values:` (rare or instrument-specific things;
+opmd_teststand declares `spectrum`). `labcatalog check` reports values neither lists. Only
+values a detector lab elsewhere would use with the same meaning belong in the vocabulary;
+one test stand's hardware or plans go in its profile. Both profiles keep the instrument's own
+word as a profile concept (`daq_image_type`).
 
 Numeric concepts also carry a plausible `range` (e.g. 1-400 K for temperatures), wide enough for
 any lab test; `labcatalog check` reports values outside it. A profile's own concepts can give one
@@ -219,7 +228,11 @@ Options:
 
 - `unit`: the unit the source is in; converted to the concept's unit (with pint: `degC` to `K`,
   `ms` to `s`, ...). A unit that does not convert is a profile error.
-- `map`: translate raw values (`{B: bias, D: dark}`).
+- `map`: translate raw values (`{B: bias, D: exposure}`), e.g. an instrument's image-type
+  strings onto the vocabulary's known values.
+- `values`: values of a text concept this profile uses beyond the vocabulary's known ones, with
+  their meanings (`values: {spectrum: "a spectrum of the light source"}`). Documentation and
+  `check` only: editing it re-resolves nothing.
 - `occurrence: first|last`: which copy of a duplicated card to use.
 - `fallback`: another mapping, tried when this one gives no value (e.g. a card missing from some
   frames, filled from the run plan).

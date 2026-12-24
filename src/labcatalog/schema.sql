@@ -71,6 +71,17 @@ CREATE TABLE IF NOT EXISTS concept (
     obs_info    TEXT               -- matching astro_metadata_translator ObservationInfo property
 );
 
+-- Known values of text concepts and what they mean: from the vocabulary (origin 'vocabulary')
+-- or declared by a profile (`values:` in its mapping; origin = the profile). Open lists: other
+-- values are allowed, and `labcatalog check` reports them.
+CREATE TABLE IF NOT EXISTS concept_value (
+    concept     TEXT NOT NULL,
+    value       TEXT NOT NULL,
+    origin      TEXT NOT NULL,
+    description TEXT,
+    PRIMARY KEY (concept, value, origin)
+) WITHOUT ROWID;
+
 -- Long table of resolved concept values: one row per (content, profile, concept, qualifier,
 -- HDU). Numbers (and bools as 0/1) in value_num, in the concept's unit; text and datetimes
 -- (ISO 8601) in value_text. qualifier '' = unqualified; hdu_index -1 = the whole file.

@@ -179,7 +179,7 @@ def test_resolve_dtu(tmp_path):
                       "round(dark_time, 6), round(detector_temp, 2), device FROM file_concepts "
                       "ORDER BY image_type, exposure_time, device").fetchall()
     assert rows[0] == ("bias", "ptc", 0.0, 0.0, rows[0][4], "22452-03-03")
-    flats = {r[2:4] for r in rows if r[0] == "flat"}
+    flats = {r[2:4] for r in rows if r[0] == "exposure"}   # dtu_v0 maps flat -> exposure
     assert flats == {(0.0, 120.0), (1.514, 121.514)}  # lit = level; dark = padding + lit
     # profile-defined and qualified concepts live in the long table
     q = "SELECT value_num, value_text FROM condition WHERE concept=? AND qualifier=? LIMIT 1"

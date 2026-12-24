@@ -168,6 +168,16 @@ deterministic sample of <= 5,000 files (crc32 of content_id), which feeds filena
 aliases; the registry then records `sample_files`. Memory measured flat at ~37 MB from 8k to 32k
 synthetic files x 100 keywords (was ~36 KB/file). Still O(files): the file list itself (one
 FileRecord per file) and ~2.7 ms/file of Python time.
+Known values (vocabulary `values: {value: meaning}` on text concepts; mapping option `values:`
+for a profile's extras; catalog table `concept_value`; left out of hashes): open lists, `check`
+reports values neither the vocabulary nor the profile lists (all resolved files). image_type =
+readout kind: bias, exposure (integration, lit or dark), ppump; light_source, illumination_pattern
+and color have lists too. Both profiles `map:` their strings onto these and keep the raw word as
+`daq_image_type`; opmd declares `spectrum`. A `cases:` entry with value null, or no entry
+matching, stores an explicit empty value (both value columns NULL; `Empty`, a Missing subclass):
+not counted missing, no fallback tried, `check` shows "N empty by rule"; an override's null does
+the same. dtu_v0 illumination: bias none, lit time > 0 led (pattern flat, color from LED card or
+test_metadata.LED), lit time 0 none. Real DTU: check finds no problems.
 Conditions and `cases:` (concepts/expr.py, sources.py): expressions also take comparisons,
 `in (...)`, `and`/`or`/`not`, text and True/False, with three-valued logic (a missing name makes
 a condition unknown; `or` true / `and` false still decide); `coalesce(a, b, ...)` = first that
@@ -467,9 +477,8 @@ docs/architecture.md (code layout, data model, plugins). Keep them in step with 
 example outputs are real runs.
 
 Next, in order:
-1. Concept layer, rest: shared image_type values (bias, flat, ppump); DTU illumination
-   (light_source led for lit flats, color from `LED` GREEN/FAR_RED); 2020 OPMD LED colour (no
-   channel recorded: overrides from people's checks). 196 run metadata.json files (master) are
+1. Concept layer, rest: 2020 OPMD LED colour (no channel recorded; check flags it: overrides
+   from people's checks). 196 run metadata.json files (master) are
    on the main annex only (not reachable now): fetch them when it is, so all runs get notes and
    pre-2020 LED runs get their light source.
 2. Sidecars, rest: time-window joins (monochromator/photodiode logs) with per-exposure aggregates;

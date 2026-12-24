@@ -45,6 +45,9 @@ class ConceptReport:
     # filename field -> {"relation": equals|one_to_one, "files": files that have the field}
     relations: dict[str, dict[str, Any]] = field(default_factory=dict)
     relations_from: int = 0            # files compared (a sample above SAMPLE)
+    empty: int = 0                     # files a rule decided have no value (stored empty)
+    known_values: int = 0              # text: values the vocabulary and profile declare
+    unknown_values: list[list[Any]] = field(default_factory=list)   # [value, files]
 
     @property
     def problems(self) -> list[str]:
@@ -56,14 +59,20 @@ class ConceptReport:
             r = f"[{_fmt(self.range[0])}, {_fmt(self.range[1])}]" + (f" {self.unit}" if self.unit else "")
             eg = ", ".join(f"{p}: {_fmt(v)}" for p, v in self.out_of_range_examples)
             out.append(f"{self.out_of_range} values outside the plausible {r}, e.g. {eg}")
+        if self.unknown_values:
+            eg = ", ".join(f"{v!r} ({_n(k, 'file')})" for v, k in self.unknown_values[:EXAMPLES])
+            more = len(self.unknown_values) - EXAMPLES
+            out.append(f"values neither the vocabulary nor the profile's `values:` lists: {eg}"
+                       + (f" and {more} more" if more > 0 else ""))
         return out
 
     def summary(self) -> str:
         unit = f" {self.unit}" if self.unit else ""
-        bits = [f"{self.with_value}/{self.files} files"]
+        bits = [f"{self.with_value}/{self.files} files"
+                + (f" ({self.empty} empty by rule)" if self.empty else "")]
         if self.qualifiers > 1:
             bits.append(_n(self.qualifiers, "qualifier"))
-        if self.with_value:
+        if self.with_value > self.empty:
             if self.type in ("float", "int"):
                 rng = (f"{_fmt(self.min)}{unit}" if self.min == self.max
                        else f"{_fmt(self.min)} .. {_fmt(self.max)}{unit}")
@@ -159,6 +168,9 @@ class MappingCheck:
             self.db.execute(f"SELECT count(DISTINCT c.content_id), count(*), "
                             f"count(DISTINCT c.qualifier), min({col}), max({col}), "
                             f"count(DISTINCT {col}) {joined}", args).fetchone()
+        rep.empty = self.db.execute(
+            f"SELECT count(DISTINCT c.content_id) {joined} AND c.value_num IS NULL "
+            "AND c.value_text IS NULL", args).fetchone()[0]
         if rep.with_value < n:
             rep.missing_examples = [r for (r,) in self.db.execute(
                 f"SELECT r.rel_path {res} AND NOT EXISTS (SELECT 1 FROM condition c "
@@ -166,7 +178,8 @@ class MappingCheck:
                 f"ORDER BY r.rel_path LIMIT {EXAMPLES}", (p, variant, c.name))]
         if not numeric and c.type != "datetime":
             rep.examples = [v for (v,) in self.db.execute(
-                f"SELECT DISTINCT c.value_text {joined} ORDER BY c.value_text LIMIT 5", args)]
+                f"SELECT DISTINCT c.value_text {joined} AND c.value_text IS NOT NULL "
+                "ORDER BY c.value_text LIMIT 5", args)]
         if c.range and numeric:
             lo, hi = c.range
             cond = f"{joined} AND (c.value_num < ? OR c.value_num > ?)"
@@ -176,6 +189,19 @@ class MappingCheck:
                 rep.out_of_range_examples = [[r, v] for r, v in self.db.execute(
                     f"SELECT r.rel_path, c.value_num {cond} ORDER BY r.rel_path "
                     f"LIMIT {EXAMPLES}", (*args, lo, hi))]
+        known = {v for v, _ in c.values}
+        if isinstance(mapping, dict) and isinstance(mapping.get("values"), dict):
+            known |= set(mapping["values"])
+        if known and c.type == "str":
+            rep.known_values = len(known)
+            # every resolved file, with headers or not: path values can be unknown too
+            marks = ",".join("?" * len(known))
+            rep.unknown_values = [[v, k] for v, k in self.db.execute(
+                "SELECT c.value_text, count(DISTINCT c.content_id) FROM condition c "
+                "JOIN resolution r ON r.content_id=c.content_id AND r.profile=c.profile "
+                f"WHERE c.profile=? AND r.variant IS ? AND c.concept=? AND c.value_text "
+                f"NOT IN ({marks}) GROUP BY c.value_text ORDER BY 2 DESC, 1",
+                (*args, *sorted(known)))]
         if not c.qualified and rep.with_value:
             rep.relations, rep.relations_from = self._relations(p, variant, c.name, numeric)
         return rep
@@ -190,7 +216,8 @@ class MappingCheck:
             "fp.content_id=c.content_id AND fp.profile=c.profile LIMIT 1) "
             "FROM condition c JOIN resolution r ON r.content_id=c.content_id "
             "AND r.profile=c.profile WHERE c.profile=? AND r.variant IS ? AND c.concept=? "
-            f"AND c.qualifier='' AND r.headers IS NOT 0 ORDER BY c.content_id LIMIT {SAMPLE}",
+            f"AND c.qualifier='' AND r.headers IS NOT 0 AND {col} IS NOT NULL "
+            f"ORDER BY c.content_id LIMIT {SAMPLE}",
             (p, variant, concept)).fetchall()
         pairs: dict[str, list[tuple[Any, Any]]] = {}
         for v, fj in rows:

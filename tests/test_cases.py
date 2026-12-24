@@ -114,7 +114,7 @@ def test_case_value_can_be_a_mapping_with_unit_and_fallback():
     assert with_source("monochromator", {"wl": 300}, {}) == [300.0]
     assert with_source("led", {"channel": 3}, {}) == [460.0]
     assert with_source("led", {"channel": 4}, {}) == []        # white: mapped to null
-    assert with_source("none", {}, {"MONOWL": 0.55}) == []     # no case: no value
+    assert with_source("none", {}, {"MONOWL": 0.55}) == [None]  # no case: decided empty
 
 
 def test_null_value_and_dependencies():
@@ -125,7 +125,7 @@ def test_null_value_and_dependencies():
     assert m.needs == {"light_source"}
     v = view({"test_type": "spot"}, {})
     v.concept = lambda name: [("", -1, "none")]
-    assert m.values(v) == []
+    assert m.values(v) == [("", -1, None)]     # value: null = decided empty, stored as such
     v.concept = lambda name: [("", -1, "led")]
     assert [x for _, _, x in m.values(v)] == ["spot"]
 
@@ -158,10 +158,12 @@ def test_resolve_orders_cases_after_the_concepts_they_read(tmp_path):
     from test_overrides import profiles
     from test_sidecars import tree
     concepts = (
-        "  color:\n"          # listed first, but needs light_source, which needs exposure_time
+        "  my_color:\n"       # listed first, but needs my_source, which needs exposure_time
+        "    type: str\n"
         "    cases:\n"
-        "      - {when: \"concept.light_source == 'led'\", value: {keyword: LED, map: {GREEN: green}}}\n"
-        "  light_source:\n"
+        "      - {when: \"concept.my_source == 'led'\", value: {keyword: LED, map: {GREEN: green}}}\n"
+        "  my_source:\n"
+        "    type: str\n"
         "    cases:\n"
         "      - {when: \"field.imtype == 'bias'\", value: none}\n"
         "      - {when: \"concept.exposure_time > 0\", value: led}\n"
@@ -172,7 +174,15 @@ def test_resolve_orders_cases_after_the_concepts_they_read(tmp_path):
     lc.extract(src)
     lc.resolve()
     rows = lc.catalog.db.execute(
-        "SELECT image_type, exposure_time > 0, light_source, color, count(*) FROM dtu_v0__files "
-        "GROUP BY 1, 2, 3, 4 ORDER BY 1, 2").fetchall()
+        "SELECT daq_image_type, exposure_time > 0, my_source, my_color, count(*) "
+        "FROM dtu_v0__files GROUP BY 1, 2, 3, 4 ORDER BY 1, 2").fetchall()
     assert rows == [("bias", 0, "none", None, 4), ("flat", 0, "none", None, 4),
                     ("flat", 1, "led", "green", 4)]
+    # dtu_v0's own rules: the same answer in the vocabulary concepts; shared image types
+    rows = lc.catalog.db.execute(
+        "SELECT image_type, light_source, illumination_pattern, color, count(*) "
+        "FROM dtu_v0__files GROUP BY 1, 2, 3, 4 ORDER BY 1, 2").fetchall()
+    assert rows == [("bias", "none", None, None, 4), ("exposure", "led", "flat", "green", 4),
+                    ("exposure", "none", None, None, 4)]
+    st = lc.resolve(force=True)
+    assert not st.missing      # decided-empty values are not missing

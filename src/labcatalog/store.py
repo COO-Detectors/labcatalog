@@ -250,7 +250,8 @@ class Catalog(_Store):
             "value_num, value_text) VALUES (?,?,?,?,?,?,?)",
             [(content_id, profile, c, q, i,
               float(v) if isinstance(v, (int, float)) else None,
-              None if isinstance(v, (int, float)) else str(v)) for c, q, i, v in values])
+              None if v is None or isinstance(v, (int, float)) else str(v))
+             for c, q, i, v in values])   # v None: a rule decided "no value" (both NULL)
         self.db.execute(
             "INSERT INTO resolution(content_id, profile, variant, mapping_hash, plugins_json, "
             "resolved_at, n_values, rel_path, run_key, exposure_key, headers) "
@@ -356,6 +357,12 @@ class Catalog(_Store):
             "VALUES (?,?,?,?,?,?,?,?)",
             [(c.name, c.type, c.unit, int(c.core), int(c.qualified), c.origin, c.description,
               c.obs_info) for c in concepts])
+
+    def store_concept_values(self, rows: Iterable[tuple[str, str, str, str | None]]) -> None:
+        """Known values of text concepts: (concept, value, origin, description)."""
+        self.db.execute("DELETE FROM concept_value")
+        self.db.executemany("INSERT INTO concept_value(concept, value, origin, description) "
+                            "VALUES (?,?,?,?)", rows)
 
     def build_concept_view(self) -> list[str]:
         """(Re)create `file_concepts`: one row per (content, profile) with a column per core

@@ -39,6 +39,9 @@ CORE_TABLES = {
                   "keyword, its type, unit guess, presence, cardinality, range and variation."),
     "concept": ("The concept vocabulary in use: name, type, unit, description, and whether it "
                 "is qualified (one value per bias line, amplifier, ...)."),
+    "concept_value": ("Known values of text concepts (image_type, light_source, ...) and what "
+                      "they mean: from the vocabulary, or declared by a profile (origin). Other "
+                      "values can occur; `labcatalog check` reports them."),
     "condition": ("Every resolved concept value (long table): one row per content, profile, "
                   "concept, qualifier and HDU. Numbers in the concept's unit (value_num), text "
                   "and ISO datetimes in value_text. The per-profile tables are built from it."),

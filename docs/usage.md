@@ -266,11 +266,15 @@ labcatalog check --db dtu.db --profiles profiles
 ```
 == dtu_v0[bintest]: 240 files
    device                 240/240 files; 8 values: 14202-02-03, 22452-03-03, 22461-17-01, 22461-18-01, 22461-18-03 ...; one-to-one field slot
-   image_type             240/240 files; 3 values: bias, flat, image; equals field imtype
+   image_type             240/240 files; 2 values: bias, exposure
+   daq_image_type         240/240 files; 3 values: bias, flat, image; equals field imtype
    exposure_time          240/240 files; 0 .. 0.06 s; 3 values; equals field level (in the 128 of 240 files with it)
    detector_temp          240/240 files; 159.999 .. 160.001 K; 3 values
    back_bias              240/240 files; -60 V; constant
    bias_voltage           240/240 files; 67 qualifiers; -60.004 .. 29 V; 71 values
+   light_source           240/240 files; 2 values: led, none
+   illumination_pattern   240/240 files (112 empty by rule); 1 value: flat
+   color                  240/240 files (112 empty by rule); 1 value: green
    ...
 no problems found
 ```
@@ -278,8 +282,13 @@ no problems found
 `check` measures each mapping against the values the last `resolve` stored, per profile
 variant:
 
-- how many files have a value, with example paths of files that have none;
+- how many files have a value, with example paths of files that have none. "Empty by rule"
+  counts files a `cases:` rule decided have no value (a bias has no illumination pattern);
+  those are not problems, unlike files a rule could not decide;
 - the range in the concept's unit, or the distinct values for text;
+- for text concepts with known values (`image_type`, `light_source`, ...), values neither the
+  vocabulary nor the profile's `values:` lists, e.g. a DAQ string no `map:` translates. Checked
+  on every resolved file, with headers or not;
 - values outside the concept's plausible range from the vocabulary (`detector_temp` 1-400 K,
   `exposure_time` 0-100,000 s, ...). Such values usually mean a wrong unit or keyword, e.g.
   a Celsius card mapped as kelvin;
