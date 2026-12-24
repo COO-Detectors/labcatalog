@@ -490,9 +490,11 @@ example outputs are real runs.
 
 Next, in order:
 1. Concept layer, rest: 2020 OPMD LED colour (no channel recorded; check flags it: overrides
-   from people's checks). 196 run metadata.json files (master) are
-   on the main annex only (not reachable now): fetch them when it is, so all runs get notes and
-   pre-2020 LED runs get their light source.
+   from people's checks). OPMD run metadata.json: of the 196 that were on the main annex only,
+   169 fetched (2026-12-24) and 27 are lost for good (flat 2018/2019 18, fe55 2018 3, lambda 2018 2,
+   trap 2019 2, speckle 2024 2): those runs keep run_complete = 1 (the file is listed) but get no
+   notes or run plan. After the fetch: 409 of 458 runs have notes (was 240); frames with no light
+   source decided 60,743 -> 15,381 (led 31k -> 77k, from run plans `led: True`); the rest need headers.
 2. Sidecars, rest: time-window joins (monochromator/photodiode logs) with per-exposure aggregates;
    more DTU run-plan concepts (e.g. the VBB sweep); stable keys.
 3. Background hasher.
