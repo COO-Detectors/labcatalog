@@ -12,7 +12,7 @@ import json
 import posixpath
 import sqlite3
 from collections import Counter, defaultdict
-from collections.abc import Callable, Hashable, Iterable, Iterator
+from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping
 from datetime import datetime, timezone
 from importlib import resources
 from pathlib import Path
@@ -75,6 +75,8 @@ class Catalog(_Store):
             have = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
             if col not in have:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
+        # after the columns exist (an older catalog's resolution has no run_key)
+        self.db.execute("CREATE INDEX IF NOT EXISTS idx_resolution_run ON resolution(profile, run_key)")
 
     # -- paths and content ------------------------------------------------------------------
 
@@ -225,6 +227,36 @@ class Catalog(_Store):
         self.db.executemany("DELETE FROM condition WHERE content_id=? AND profile=?", keys)
         self.db.executemany("DELETE FROM resolution WHERE content_id=? AND profile=?", keys)
 
+    def store_run_conditions(self, rows: Mapping[tuple[str, str, str], list]) -> None:
+        """Replace run-level values: {(profile, run_key, variant or ''): [(concept, qualifier,
+        hdu_index, value)]}, the same for every file of that run and variant."""
+        for (p, rk, var), vals in rows.items():
+            self.db.execute("DELETE FROM run_condition WHERE profile=? AND run_key=? AND variant=?",
+                            (p, rk, var))
+            self.db.executemany(
+                "INSERT OR IGNORE INTO run_condition(profile, run_key, variant, concept, qualifier, "
+                "value_num, value_text) VALUES (?,?,?,?,?,?,?)",
+                [(p, rk, var, c, qual, float(v) if isinstance(v, (int, float)) else None,
+                  None if v is None or isinstance(v, (int, float)) else str(v))
+                 for c, qual, _, v in vals])
+
+    def copy_run_conditions(self, moves: Iterable[tuple[str, str, str, str]]) -> None:
+        """Copy run-level values to the run their files moved to: (profile, old run_key, new
+        run_key, variant). The old rows go when no file is left in the old run."""
+        for p, old, new, var in moves:
+            self.db.execute(
+                "INSERT OR REPLACE INTO run_condition(profile, run_key, variant, concept, "
+                "qualifier, value_num, value_text) SELECT profile, ?, variant, concept, qualifier, "
+                "value_num, value_text FROM run_condition WHERE profile=? AND run_key=? "
+                "AND variant=?", (new, p, old, var))
+
+    def prune_run_conditions(self) -> int:
+        """Drop run-level values of runs (and run variants) no resolved file belongs to."""
+        return self.db.execute(
+            "DELETE FROM run_condition WHERE NOT EXISTS (SELECT 1 FROM resolution r "
+            "WHERE r.profile=run_condition.profile AND r.run_key=run_condition.run_key "
+            "AND COALESCE(r.variant, '')=run_condition.variant)").rowcount
+
     def generated_profiles(self) -> set[str]:
         """Profiles that have generated tables or recorded concept columns."""
         return {p for (p,) in self.db.execute(
@@ -239,7 +271,7 @@ class Catalog(_Store):
                          mapping_hash: str, plugins: dict[str, str],
                          values: list[tuple[str, str, int, Any]],
                          keys: tuple[str, str, str] = (None, None, None),
-                         headers: bool = True) -> None:
+                         headers: bool = True, n_values: int | None = None) -> None:
         """Replace a content's concept values under a profile. values: (concept, qualifier,
         hdu_index, value); bools and numbers go to value_num, everything else to value_text.
         headers: False when the content was not extracted (path fields and sidecars only)."""
@@ -262,7 +294,7 @@ class Catalog(_Store):
             "n_values=excluded.n_values, rel_path=excluded.rel_path, run_key=excluded.run_key, "
             "exposure_key=excluded.exposure_key, headers=excluded.headers",
             (content_id, profile, variant, mapping_hash,
-             json.dumps(plugins, sort_keys=True) if plugins else None, _now(), len(values), *keys,
+             json.dumps(plugins, sort_keys=True) if plugins else None, _now(), len(values) if n_values is None else n_values, *keys,
              1 if headers else 0))
 
     def set_sidecar_links(self, source_id: str,
@@ -376,7 +408,7 @@ class Catalog(_Store):
         self.db.execute(
             "CREATE VIEW file_concepts AS SELECT r.content_id, r.profile, r.variant"
             + (",\n  " + sel if sel else "") +
-            "\nFROM resolution r LEFT JOIN condition c ON c.content_id=r.content_id "
+            "\nFROM resolution r LEFT JOIN condition_all c ON c.content_id=r.content_id "
             "AND c.profile=r.profile AND c.qualifier='' AND c.hdu_index=-1 "
             "GROUP BY r.content_id, r.profile")
         return [n for n, _ in cols]

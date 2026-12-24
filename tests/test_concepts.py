@@ -155,7 +155,11 @@ def test_vocabulary_rules(tmp_path):
 
 # -- resolve on DTU-shaped files ---------------------------------------------------------------
 
-from test_extract_discover import PROFILES, lab, make_tree, posix  # noqa: E402
+from test_extract_discover import PROFILES, RUN, lab, make_tree, posix  # noqa: E402
+
+
+def count(db, sql, *args):
+    return db.execute(sql, args).fetchone()[0]
 
 
 def resolved(tmp_path, profiles=None):
@@ -254,3 +258,34 @@ def test_plugin_version_is_recorded(tmp_path):
         [('{"dtu_extra": "1.2"}',)]
     assert {v for (v,) in db.execute(
         "SELECT value_num FROM condition WHERE concept='slot2'")} == {2.0, 4.0}
+
+
+def test_run_level_values_are_stored_once_per_run(tmp_path):
+    lc, _ = resolved(tmp_path)
+    lc.resolve()
+    db = lc.catalog.db
+    # metadata.yml (a run sidecar) gives the run plan: one row per run; header cards stay per file
+    assert db.execute("SELECT concept, value_num, value_text FROM run_condition "
+                      "ORDER BY concept").fetchall() \
+        == [("plan_max_exposure", 1.514, None), ("plan_min_exposure", 0.0, None),
+            ("plan_n_biases", 2.0, None), ("plan_n_pairs", 2.0, None),
+            ("test_run", None, "20261007-200849"), ("test_type", None, "ptc")]  # directory fields
+    assert db.execute("SELECT DISTINCT test_type, test_run FROM file_concepts").fetchall() \
+        == [("ptc", "20261007-200849")]
+    assert count(db, "SELECT count(*) FROM condition WHERE concept LIKE 'plan_%'") == 0
+    assert count(db, "SELECT count(DISTINCT content_id) FROM condition WHERE concept='led'") > 0
+    # per file, as before: condition_all, the files table, the run aggregates
+    assert count(db, "SELECT count(*) FROM condition_all WHERE concept='plan_n_pairs'") == 12
+    assert db.execute("SELECT count(*), min(plan_n_biases), max(plan_n_biases) "
+                      "FROM dtu_v0__files").fetchone() == (12, 2, 2)
+    assert db.execute("SELECT plan_n_pairs_min FROM dtu_v0__runs").fetchone() == (2,)
+    # a changed run plan rewrites the run's row
+    meta = tmp_path / "dtu" / RUN / "metadata.yml"
+    meta.write_text(meta.read_text().replace("n_pairs: 2", "n_pairs: 3"))
+    src = posix(tmp_path / "dtu")
+    lc.scan(src)
+    lc.extract(src)
+    assert lc.resolve().resolved == 12
+    assert db.execute("SELECT value_num FROM run_condition WHERE concept='plan_n_pairs'") \
+        .fetchall() == [(3.0,)]
+    assert db.execute("SELECT DISTINCT plan_n_pairs FROM dtu_v0__files").fetchall() == [(3,)]

@@ -21,6 +21,9 @@ A profile picks what its run pages show:
         sidecars: [{sidecar: run_plan, path: settings}, {sidecar: run_log}]
         exposure_columns: [image_type, exposure_time_min, exposure_time_max]
 
+Run keys are shown without the leading directories all of a profile's runs share (or the
+profile's `browse.run_prefix`); the stored keys, links and exports stay whole.
+
 Target: Datasette 0.65 metadata (`-m`). Units are rendered with pint; unit names pint does not
 know (electron, adu) are declared as their own base units (`custom_units`); offset units (degC)
 are left unrendered.
@@ -149,8 +152,32 @@ class DatasetteMetadata:
                 t["latest_by"] = "timestamp_min"
             if "timestamp_min" in exp_cols:
                 t["exposures_by"] = "timestamp_min"
+            prefix = self._run_prefix(p, t["runs"])
+            if prefix:
+                t["run_prefix"] = prefix
             out["profiles"][p] = t
         return out
+
+    def _run_prefix(self, p: str, runs: str) -> str:
+        """The leading directories shown run keys leave out (display only; stored keys and
+        links stay whole): the profile's `browse.run_prefix`, else the directories every run of
+        the profile shares (a run keeps at least its own directory name)."""
+        given = ((self.profiles[p].get("browse") or {}).get("run_prefix")
+                 if p in self.profiles else None)
+        if given is not None:
+            given = str(given).strip("/")
+            return given + "/" if given else ""
+        lo, hi = self.db.execute(f"SELECT min(run_key), max(run_key) FROM [{runs}]") \
+            .fetchone()
+        if not lo or not hi:
+            return ""
+        n = 0
+        while n < min(len(lo), len(hi)) and lo[n] == hi[n]:
+            n += 1
+        common = lo[:n]
+        if n == len(lo) == len(hi):     # one run: keep its own directory name
+            common = lo.rpartition("/")[0] + "/" if "/" in lo else ""
+        return common[:common.rfind("/") + 1]
 
     def _columns(self, table: str) -> list[str]:
         return [r[1] for r in self.db.execute(f"PRAGMA table_info({json.dumps(table)})")]

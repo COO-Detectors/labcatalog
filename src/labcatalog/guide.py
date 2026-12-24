@@ -42,9 +42,16 @@ CORE_TABLES = {
     "concept_value": ("Known values of text concepts (image_type, light_source, ...) and what "
                       "they mean: from the vocabulary, or declared by a profile (origin). Other "
                       "values can occur; `labcatalog check` reports them."),
-    "condition": ("Every resolved concept value (long table): one row per content, profile, "
-                  "concept, qualifier and HDU. Numbers in the concept's unit (value_num), text "
-                  "and ISO datetimes in value_text. The per-profile tables are built from it."),
+    "condition": ("Resolved concept values that can differ per file (long table): one row per "
+                  "content, profile, concept, qualifier and HDU. Numbers in the concept's unit "
+                  "(value_num), text and ISO datetimes in value_text. Run-level values are in "
+                  "run_condition; condition_all has both, per file. The per-profile tables are "
+                  "built from them."),
+    "run_condition": ("Run-level concept values (run notes, run plans, values set by `overrides:` "
+                      "alone), stored once per profile, run_key and variant instead of per file: "
+                      "concepts whose mapping reads only run sidecars."),
+    "condition_all": ("Every concept value per file, file-level (condition) and run-level "
+                      "(run_condition) alike, in condition's columns (view)."),
     "resolution": ("What resolved each content under a profile: mapping hash, plugin versions, "
                    "grouping keys (rel_path, run_key, exposure_key)."),
     "sidecar_link": ("Profile-declared sidecars (run plans, logs) linked to their run or file; "
@@ -55,7 +62,7 @@ CORE_TABLES = {
                      "the instrument did not record them or recorded them wrongly, with the "
                      "reason (why). These values replace the recorded ones in the profile's "
                      "tables; value_json null = cleared."),
-    "file_concepts": "Core concepts per file, across profiles (view over condition).",
+    "file_concepts": "Core concepts per file, across profiles (view over condition_all).",
 }
 BOOKKEEPING = {
     "profile_concept": "Bookkeeping: the concepts each profile maps (columns of its tables).",

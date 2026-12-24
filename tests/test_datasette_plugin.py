@@ -102,3 +102,27 @@ def test_plugin_leaves_other_databases_alone(tmp_path):
         return await ds.client.get("/")
     r = asyncio.run(go())
     assert r.status_code == 200 and "Latest" not in r.text and "exposures</a>" not in r.text
+
+
+def test_run_keys_shown_without_the_shared_prefix(tmp_path):
+    from datasette.utils import tilde_encode
+    from labcatalog.datasette_plugin import short_key
+    assert short_key("a/b/run1", "a/b/") == "run1"
+    assert short_key("a/b/", "a/b/") == "a/b/" and short_key("x/run", "a/b/") == "x/run"
+    lc, *_ = catalog(tmp_path)
+    md = DatasetteMetadata(lc.catalog, lc.profiles).build("cat")
+    prefix = md["databases"]["cat"]["plugins"]["labcatalog"]["profiles"]["dtu_v0"]["run_prefix"]
+    assert prefix == RUN.rpartition("/")[0] + "/"     # one run: everything but its own name
+    short, link = RUN.rpartition("/")[2], f"/cat/dtu_v0__runs/{tilde_encode(RUN)}"
+    get = serve(lc)
+    home = get("/")
+    assert f'title="{RUN}">{short}</a>' in home and f"run keys below <code>{prefix}" in home
+    runs = get("/cat/dtu_v0__runs")                   # the key column (Datasette's row link)
+    assert f'href="{link}" title="{RUN}">{short}</a>' in runs
+    files = get("/cat/dtu_v0__files")                 # run_key in other tables: link to the run
+    assert f'href="{link}" title="{RUN}">{short}</a>' in files
+    assert f'"run_key": "{RUN}"' in get("/cat/dtu_v0__files.json?_shape=array&_size=1")  # stored
+    # a profile's browse.run_prefix wins; "" shows whole keys
+    lc.profiles = profiles_with(tmp_path, "browse:\n", "browse:\n  run_prefix: ''\n")
+    md = DatasetteMetadata(lc.catalog, lc.profiles).build("cat")
+    assert "run_prefix" not in md["databases"]["cat"]["plugins"]["labcatalog"]["profiles"]["dtu_v0"]

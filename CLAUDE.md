@@ -201,7 +201,17 @@ names = primary keywords, `field.X`, `concept.X`, `kw('MJD-0BS')`), pattern (qua
 `q`), table (declared table rows, qualifier = row key), plugin (registered function; plugin name +
 version recorded), sidecar (a declared sidecar's key path, below). `unit:` converts to the concept's unit. A profile
 can define its own concepts by giving `type:` (it cannot redefine a vocabulary one). Output:
-`condition` long table (value_num/value_text, qualifier, hdu_index), `resolution` (mapping hash ->
+`condition` long table (value_num/value_text, qualifier, hdu_index) for values that can differ
+per file, `run_condition` once per (profile, run_key, variant) for run-level concepts (mapping
+reads only run-scope sidecars or their presence, `Profile.directory_fields` (named groups of
+`path:` patterns followed by a literal `/` at the regex top level, in no filename pattern, plus
+derive targets of them; run = directory), literals, other run-level concepts; or set only by
+overrides; the set is in the mapping hash), `condition_all` view = both per file (check,
+file_concepts, pivots read it). A file whose run key changes but hash does not (moved run,
+grouping edit) gets its run's rows copied (`copy_run_conditions`), not re-resolved; rows of runs
+no file resolves into are pruned each resolve. OPMD master: condition 1.43M -> 793k rows + 2.5k
+run rows (condition + indexes 553 -> 325 MB; catalog 888 -> 663 MB live); real DTU 77k -> 55k.
+`resolution` (mapping hash ->
 incremental), `concept` table, generated `file_concepts` wide view of the core concepts. Profile
 errors (unknown concept, two sources, unit mismatch, cycles) fail before any file is read; bad
 values are counted per concept, never crash. dtu_v0 maps the core plus back_bias, bias_voltage(_setpoint)
@@ -213,8 +223,8 @@ and sidecars only (plugins not called): `resolution.headers` = 0, `has_headers` 
 missing-value counts and `check` skip them. Needs a content_id without content (SHA256E annex
 keys: yes; MD5E/posix unhashed: no, left out). Datetimes also parse compact `YYYYMMDDhhmmss`
 (filename times; opmd timestamp falls back to the filename `ts`). OPMD master: 110,487 files,
-458 runs, 240 with notes; first resolve 35-41 s, a no-op resolve 4 s; catalog 478 MB (~4.3 KB per
-file; run-level sidecar values are repeated per file in `condition`).
+458 runs, 409 with notes; a full resolve ~60 s, a no-op resolve 4 s; catalog 663 MB live
+(~6 KB per file).
 Resolve then updates generated per-profile tables (concepts/tables.py, listed in `generated_table`):
 `<p>__files` (typed column per unqualified concept the profile maps in any variant, from
 `profile_concept`), `<p>__<concept>` pivots of qualified concepts (column per qualifier, from
@@ -284,8 +294,8 @@ slim, file sizes/sha256), README.md; all files journal_mode=DELETE. Slim by defa
 ATTACHed file in one read transaction (consistent snapshot, never needs room for condition;
 indexes built after the rows); `--full` = VACUUM INTO of everything. condition + indexes are
 ~62% of the OPMD catalog (1.39M rows, each repeating content_id/profile/concept; text values
-only ~12 MB). OPMD master: slim 303 MB (66 MB tar.gz) in 2 s vs 786 MB full; real DTU slim 12.9 MB
-(2.2 MB tar.gz), full 38 MB. Served from the unpacked package with home and run pages intact. A package
+only ~12 MB). OPMD master: slim 303 MB (66 MB tar.gz) in 2 s vs 786 MB full; real DTU slim 13.5 MB
+(2.3 MB tar.gz), full 38 MB. Served from the unpacked package with home and run pages intact. A package
 is a snapshot: update the live catalog and package again (it cannot be updated by itself).
 Sidecars (sidecars.py): a profile declares `sidecars: [{name, rel_path, parser, scope}]`; scope
 `run` = rel_path in the run directory (run_key), `file` = rel_path a template over the file's
@@ -338,7 +348,12 @@ runs without one), override illumination_pattern `mtf_usaf` for sflat_550/1/2020
 superflat, decided by the user; the USAF
 projection); illumination concepts via `cases:`, below). On the 42 local frames,
 `check` finds only era gaps (no LIGHT/LAMPCUR in 2018 lambda, no MONOWL or LED_ENABLE before 2020).
-Profile `browse.home.run_columns` picks the home page's latest-runs columns (opmd: notes). Scan reports `UNPARSED` files that match a profile but none of its
+Profile `browse.home.run_columns` picks the home page's latest-runs columns (opmd: notes). Run keys stay whole
+(full repo-relative directory: the same at every source), but Datasette shows them without
+`run_prefix` (profile `browse.run_prefix`, else the directories all the profile's runs share,
+written into the plugin block by browse.py; OPMD: `Oxford/CCD/E2V-CCD250-034/`), full key on hover;
+links/filters/exports keep the whole key. The runs table's key is Datasette's row link, so the
+plugin ships `_table.html` (0.65 copy) calling `labcatalog_pk` for pk cells. Scan reports `UNPARSED` files that match a profile but none of its
 path/filename patterns.
 Code is class-based (see the layout table in docs/architecture.md): `LabCatalog` (app.py) is the entry point and the CLI
 only parses and prints; config/storage/stages are classes (`SourceConfig`, `ProfileSet`, `Catalog`,

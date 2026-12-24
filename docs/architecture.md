@@ -30,7 +30,7 @@ How labcatalog is built, for people changing or extending it. Users start with t
    │                catalog DB: sidecar_link
  discover ───────► catalog DB: attribute; files <profile>.registry.yml / .draft.yml
    │
- resolve ────────► catalog DB: resolution, condition (long table), concept, run_sidecar, run_override,
+ resolve ────────► catalog DB: resolution, condition + run_condition (long), concept, run_sidecar, run_override,
    │                <profile>__files / __exposures / __runs / __<concept> (+ indexes)
  check ──────────► a report on each mapping (reads the catalog DB only)
  (resolve, datasette also rewrite catalog_guide: what every table and column means)
@@ -59,10 +59,19 @@ device -> campaign -> test run -> exposure -> file -> HDU (often one per amplifi
 - **Test run**: the file's directory (`run_key`, relative to the repo top).
 - **Exposure**: the files of a run sharing the profile's `exposure_key` fields (`exposure_key`
   is the `field=value` list).
-- **Concept values** live in the long `condition` table: one row per (content, concept,
-  qualifier, HDU), numbers in the concept's unit in `value_num`, text and ISO datetimes in
-  `value_text`. The per-profile tables are materialized from it for browsing; they are
-  tables, not views, because a view would pivot millions of rows per page.
+- **Concept values** live in two long tables, numbers in the concept's unit in `value_num`,
+  text and ISO datetimes in `value_text`:
+  - `condition`: values that can differ per file, one row per (content, concept, qualifier,
+    HDU);
+  - `run_condition`: run-level values, one row per (run, variant, concept, qualifier). A
+    concept is run-level when its mapping reads only run sidecars (their data or presence),
+    directory fields (`path:` pattern groups before a `/`: the run is the directory), literals
+    and other run-level concepts, or when only `overrides:` set it. Run notes, run plans,
+    `test_run` and `test_type` are; header cards never are.
+
+  The `condition_all` view gives both per file. The per-profile tables are materialized from
+  them for browsing; they are tables, not views, because a view would pivot millions of rows
+  per page.
 
 The schema is the stable interface: SQLite with Datasette now, Postgres and a custom UI possible
 later.

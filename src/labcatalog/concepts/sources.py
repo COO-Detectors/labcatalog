@@ -161,6 +161,7 @@ class ConceptMapping:
                 self.eval, names = compile_expr(str(self.arg))
             except ExprError as e:
                 raise MappingError(f"{concept.name}: {e}") from None
+            self.names = set(names)
             self.needs = {n for ns, n in names if ns == "concept"}
         elif self.kind == "pattern":
             self.rx = re.compile(self.arg)
@@ -276,6 +277,29 @@ class ConceptMapping:
         reads."""
         own = {str(self.arg)} if self.kind == "present" else set()
         return own.union(*(k.presence for k in self._children()))
+
+    def run_level(self, run_sidecars: set[str], run_concepts: set[str],
+                  run_fields: frozenset[str] = frozenset()) -> bool:
+        """True when every source here (cases and fallbacks included) reads only run-scope
+        sidecars (their data or presence), directory fields, literals and run-level concepts:
+        then every file of a run gets the same values, and they are stored once per run."""
+        def run_names(names) -> bool:
+            return all((ns == "concept" and n in run_concepts)
+                       or (ns == "field" and n in run_fields) for ns, n in names)
+        if self.kind in ("sidecar", "present"):
+            own = str(self.arg) in run_sidecars
+        elif self.kind == "field":
+            own = str(self.arg) in run_fields
+        elif self.kind == "expr":
+            own = run_names(self.names)
+        elif self.kind == "cases":
+            own = all((cond is None or run_names(cond[1]))
+                      and (sub is None or sub.run_level(run_sidecars, run_concepts, run_fields))
+                      for cond, _, sub in self.cases)
+        else:
+            own = False
+        return own and (self.fallback is None
+                        or self.fallback.run_level(run_sidecars, run_concepts, run_fields))
 
     def sources(self) -> list[ConceptMapping]:
         """This mapping, its case mappings and its fallbacks."""

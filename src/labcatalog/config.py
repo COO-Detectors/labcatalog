@@ -92,6 +92,45 @@ class FilenamePattern:
     regex: re.Pattern
 
 
+def _group_dirness(rx: re.Pattern) -> dict[str, bool]:
+    """{group name: True if the group sits before a literal `/` at the pattern's top level},
+    i.e. it always matches inside a directory name, never the filename."""
+    try:
+        import re._parser as sre
+    except ImportError:          # Python < 3.11
+        import sre_parse as sre  # type: ignore[no-redef]
+    names = {i: n for n, i in rx.groupindex.items()}
+    items = list(sre.parse(rx.pattern).data)
+
+    def groups(item) -> set[int]:
+        op, av = item
+        out = set()
+        if op is sre.SUBPATTERN:
+            out.add(av[0])
+            for sub in av[3]:
+                out |= groups(sub)
+        elif isinstance(av, (list, tuple)):
+            for a in av:
+                if isinstance(a, sre.SubPattern):
+                    for sub in a.data:
+                        out |= groups(sub)
+                elif isinstance(a, list):
+                    for b in a:
+                        if isinstance(b, sre.SubPattern):
+                            for sub in b.data:
+                                out |= groups(sub)
+        return out
+
+    slash = [i for i, (op, av) in enumerate(items) if op is sre.LITERAL and av == ord("/")]
+    out: dict[str, bool] = {}
+    for i, item in enumerate(items):
+        before = bool(slash) and slash[-1] > i
+        for g in groups(item):
+            if g in names:
+                out[names[g]] = out.get(names[g], True) and before
+    return out
+
+
 def _patterns(entries: list[dict] | None) -> list[FilenamePattern]:
     return [FilenamePattern(f.get("name", str(i)), re.compile(f["regex"]))
             for i, f in enumerate(entries or [])]
@@ -183,6 +222,29 @@ class Profile:
                 fields[target] = (rule.get("map") or {}).get(v, v)
             elif "default" in rule:
                 fields[target] = rule["default"]
+
+    @property
+    def directory_fields(self) -> frozenset[str]:
+        """Fields that come from the directory part of the path, so every file of a run (the
+        directory) has the same value: named groups of `path:` patterns that a literal `/` follows
+        in the pattern, in every path pattern naming them and in no filename pattern, plus
+        `derive:` targets of such fields."""
+        if "_dir_fields" not in self.__dict__:
+            in_dir: dict[str, bool] = {}
+            for pat in self.path_patterns:
+                for name, ok in _group_dirness(pat.regex).items():
+                    in_dir[name] = in_dir.get(name, True) and ok
+            names = {n for pat in self.patterns for n in pat.regex.groupindex}
+            out = {n for n, ok in in_dir.items() if ok and n not in names}
+            for target, rule in (self.config.get("derive") or {}).items():
+                if target in names or target in in_dir and target not in out:
+                    continue
+                if rule.get("from", target) in out:
+                    out.add(target)
+                else:
+                    out.discard(target)
+            self.__dict__["_dir_fields"] = frozenset(out)
+        return self.__dict__["_dir_fields"]
 
     # -- variants ---------------------------------------------------------------------------
 

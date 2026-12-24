@@ -369,6 +369,7 @@ browse:
       - {sidecar: run_metadata, path: test_metadata}
       - {sidecar: procedure_log}
     exposure_columns: [image_type, exposure_time_min, exposure_time_max, back_bias_min]
+  run_prefix: Oxford/CCD/E2V-CCD250-034/
 ```
 
 - `facets`: columns offered as facets. The default is `variant` plus the core text concepts.
@@ -383,9 +384,15 @@ browse:
 - `run_page.exposure_columns`: the columns of the exposures list on a run's page.
 - `home.run_columns`: the columns of the latest-runs list on the home page (default
   `variant`, `n_files`, `n_exposures`, `timestamp_min`), e.g. a run's notes.
+- `run_prefix`: leading directories left out where run keys are shown (tables, home page), so
+  `Oxford/CCD/E2V-CCD250-034/flat/1/20200316-175238` reads `flat/1/20200316-175238`. Display
+  only: the stored key, links, filters, JSON/CSV and SQL keep the whole key, and hovering shows
+  it. Default: the directories all the profile's runs share (worked out by `labcatalog
+  datasette`; a run keeps at least its own directory name); `''` shows whole keys. A key that
+  does not start with the prefix is shown whole.
 
 Names that do not exist produce a warning and are skipped. Run `resolve` (indexes, run pages)
-and `labcatalog datasette` (facets, sort, home page) after editing.
+and `labcatalog datasette` (facets, sort, home page, run prefix) after editing.
 
 ## Instrument plugins
 

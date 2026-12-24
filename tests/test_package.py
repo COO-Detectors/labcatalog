@@ -99,7 +99,8 @@ def test_slim_by_default_full_on_request(tmp_path):
     assert "condition" not in guide and "dtu_v0__files" in guide      # describes only what is there
     md = yaml.safe_load((tmp_path / "pkg" / "metadata.yml").read_text())
     assert "condition" not in md["databases"]["dtu"]["tables"]
-    assert res.manifest["slim"] == {"left_out": ["file_concepts", "condition"]}
+    assert res.manifest["slim"] == {"left_out": ["file_concepts", "condition_all", "condition",
+                                                "run_condition"]}
     assert "Slim package" in (tmp_path / "pkg" / "README.md").read_text()
     # the live catalog is untouched
     assert lc.catalog.db.execute("SELECT count(*) FROM condition").fetchone()[0] > 0

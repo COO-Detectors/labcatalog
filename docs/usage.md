@@ -340,24 +340,25 @@ labcatalog package --db dtu.db --profiles profiles --out dtu_pkg --name dtu --ar
 ```
 
 ```
-  dtu.db  12.9 MB
+  dtu.db  13.5 MB
   metadata.yml  0.0 MB
   inspect-data.json  0.0 MB
   manifest.json  0.0 MB
   README.md  0.0 MB
   dtu_v0: 6 runs, 416 exposures, 3328 files
-  slim: left out file_concepts, condition (--full keeps them)
+  slim: left out file_concepts, condition_all, condition, run_condition (--full keeps them)
 wrote dtu_pkg; serve with: datasette dtu_pkg
-wrote dtu_pkg.tar.gz (2.2 MB)
+wrote dtu_pkg.tar.gz (2.3 MB)
 ```
 
 - `dtu.db` is a copy of the catalog, taken as one consistent snapshot even while the catalog is
   being written, in rollback-journal mode so it works on read-only media. `--raw-db FILE` adds
   `dtu_raw.db`, the raw header cards.
-- Packages are slim by default: they leave out the long `condition` table (one row per file and
-  concept, plus its two indexes) and the `file_concepts` view on it. The per-profile tables hold
-  the same values and are what Datasette shows; `condition` is only read by `resolve`, `check`
-  and SQL across profiles, which stay with the live catalog. On OPMD (110k files) that is
+- Packages are slim by default: they leave out the long `condition` and `run_condition` tables
+  (one row per file, or per run, and concept; plus two indexes) and the `condition_all` and
+  `file_concepts` views on them. The per-profile tables hold the same values and are what
+  Datasette shows; the long tables are only read by `resolve`, `check` and SQL across profiles,
+  which stay with the live catalog. On OPMD (110k files) that is
   303 MB (66 MB as tar.gz) instead of 786 MB. `--full` keeps them (a `VACUUM INTO` copy of
   everything).
 - `metadata.yml` is generated for the package's database name (`--name`; default the DB file's
@@ -464,6 +465,6 @@ everything is zero-config).
 | `labcatalog resolve` | `--db`, `--raw-db` | `--profile P`, `--concepts FILE`, `--force` |
 | `labcatalog check` | `--db` | `--profile P`, `--concepts FILE`, `--out FILE` |
 | `labcatalog datasette` | `--db` | `--out FILE`, `--name NAME` (database name in Datasette; default the DB file's stem), `--title TEXT`, `--digits N` |
-| `labcatalog package` | `--db`, `--out DIR` | `--raw-db FILE` (include it), `--name NAME`, `--title TEXT`, `--digits N`, `--archive`, `--force`, `--full` (keep `condition` and `file_concepts`) |
+| `labcatalog package` | `--db`, `--out DIR` | `--raw-db FILE` (include it), `--name NAME`, `--title TEXT`, `--digits N`, `--archive`, `--force`, `--full` (keep the long tables and their views) |
 
 `labcatalog <command> --help` prints the same.

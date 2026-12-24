@@ -232,16 +232,30 @@ class ConceptTables:
         self.db.execute(f"CREATE INDEX {q(name + '_run')} ON {q(name)}(run_key, exposure_key)")
 
     def _fill_files(self, name, p, kind, concept, spec, ids) -> None:
-        sel = "".join(f",\n MAX(CASE WHEN c.concept=? THEN c.{_value(t)} END)" for _, t in spec)
-        where, args = "r.profile=?", [c for c, _ in spec] + [p]
+        # file-level values from condition (per content), run-level ones from run_condition
+        # (per run and variant); a concept is stored in one or the other
+        piv = "".join(f", MAX(CASE WHEN concept=? THEN {_value(t)} END) AS v{i}"
+                      for i, (_, t) in enumerate(spec))
+        sel = "".join(f",\n COALESCE(a.v{i}, b.v{i})" for i in range(len(spec)))
+        names = [c for c, _ in spec]
+        fwhere, rwhere, where, args_f, args_r, args = "profile=?", "profile=?", "r.profile=?", \
+            [p], [p], [p]
         if ids is not None:
-            where += f" AND r.content_id IN ({','.join('?' * len(ids))})"
-            args += ids
+            marks = ",".join("?" * len(ids))
+            fwhere += f" AND content_id IN ({marks})"
+            rwhere += (f" AND run_key IN (SELECT run_key FROM resolution WHERE profile=? "
+                       f"AND content_id IN ({marks}))")
+            where += f" AND r.content_id IN ({marks})"
+            args_f, args_r, args = args_f + ids, args_r + [p] + ids, args + ids
         self.db.execute(
             f"INSERT INTO {q(name)} SELECT r.content_id, r.variant, r.rel_path, r.run_key, "
-            f"r.exposure_key, COALESCE(r.headers, 1){sel}\nFROM resolution r LEFT JOIN condition c "
-            "ON c.content_id=r.content_id AND c.profile=r.profile AND c.qualifier='' "
-            f"AND c.hdu_index=-1 WHERE {where} GROUP BY r.content_id", args)
+            f"r.exposure_key, COALESCE(r.headers, 1){sel}\nFROM resolution r "
+            f"LEFT JOIN (SELECT content_id{piv} FROM condition WHERE {fwhere} AND qualifier='' "
+            "AND hdu_index=-1 GROUP BY content_id) a ON a.content_id=r.content_id "
+            f"LEFT JOIN (SELECT run_key, variant{piv} FROM run_condition WHERE {rwhere} "
+            "AND qualifier='' GROUP BY run_key, variant) b ON b.run_key=r.run_key "
+            f"AND b.variant=COALESCE(r.variant, '') WHERE {where}",
+            names + args_f + names + args_r + args)
 
     # -- pivots of qualified concepts -------------------------------------------------------
 
@@ -260,7 +274,7 @@ class ConceptTables:
         if ids is not None:
             where += f" AND content_id IN ({','.join('?' * len(ids))})"
             args += ids
-        self.db.execute(f"INSERT INTO {q(name)} SELECT content_id{sel} FROM condition "
+        self.db.execute(f"INSERT INTO {q(name)} SELECT content_id{sel} FROM condition_all "
                         f"WHERE {where} GROUP BY content_id", args)
 
     # -- aggregates -------------------------------------------------------------------------

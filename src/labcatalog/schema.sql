@@ -98,6 +98,29 @@ CREATE TABLE IF NOT EXISTS condition (
 CREATE INDEX IF NOT EXISTS idx_condition_num  ON condition(concept, qualifier, value_num);
 CREATE INDEX IF NOT EXISTS idx_condition_text ON condition(concept, qualifier, value_text);
 
+-- Run-level concept values, once per run: concepts whose mapping reads only run-scope sidecars,
+-- their presence, literals and other run-level concepts (run notes, run plans), plus concepts
+-- set only by overrides. The same for every file of the run and variant ('' = none), so they
+-- are stored here instead of once per file in `condition`.
+CREATE TABLE IF NOT EXISTS run_condition (
+    profile    TEXT NOT NULL,
+    run_key    TEXT NOT NULL,
+    variant    TEXT NOT NULL DEFAULT '',
+    concept    TEXT NOT NULL,
+    qualifier  TEXT NOT NULL DEFAULT '',
+    value_num  REAL,
+    value_text TEXT,
+    PRIMARY KEY (profile, run_key, variant, concept, qualifier)
+) WITHOUT ROWID;
+
+-- Every concept value per file, file-level and run-level alike (condition's columns).
+CREATE VIEW IF NOT EXISTS condition_all AS
+SELECT content_id, profile, concept, qualifier, hdu_index, value_num, value_text FROM condition
+UNION ALL
+SELECT r.content_id, rc.profile, rc.concept, rc.qualifier, -1, rc.value_num, rc.value_text
+FROM run_condition rc JOIN resolution r ON r.profile = rc.profile AND r.run_key = rc.run_key
+ AND COALESCE(r.variant, '') = rc.variant;
+
 -- What resolved a content under a profile: the mapping hash covers the effective `concepts:`
 -- (variant merged), the vocabulary entries used and the versions of plugins called, so a changed
 -- profile, vocabulary or plugin re-resolves exactly the files it affects.
@@ -117,6 +140,7 @@ CREATE TABLE IF NOT EXISTS resolution (
                                    -- sidecars only, re-resolved once extracted
     PRIMARY KEY (content_id, profile)
 ) WITHOUT ROWID;
+-- index idx_resolution_run(profile, run_key): created by Catalog after column migrations
 
 -- Concepts each profile maps (over all its variants), and the qualifiers seen for qualified ones:
 -- the column sets of the generated per-profile tables.

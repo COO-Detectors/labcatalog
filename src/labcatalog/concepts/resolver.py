@@ -77,6 +77,7 @@ class Plan:
     presence: dict[str, SidecarSpec] = field(default_factory=dict)  # `present:` sidecars
     overrides: tuple[Override, ...] = ()
     values: dict[str, dict[str, str | None]] = field(default_factory=dict)  # profile's extra
+    run_level: frozenset[str] = frozenset()  # concepts stored once per run (run_condition)
     _by_run: dict[str, tuple[Override, ...]] = field(default_factory=dict, repr=False)
 
     def overrides_for(self, run_key: str) -> tuple[Override, ...]:
@@ -182,15 +183,25 @@ class Resolver:
                                            "declare (`sidecars:`)")
                     presence[str(cm.arg)] = declared[str(cm.arg)]
         overrides = compile_overrides(where, ov_spec, vocab)
+        # stored once per run: mappings reading only run-scope inputs (run sidecars, directory
+        # fields), in dependency order, and concepts set only by overrides
+        run_sc = {n for n, sc in declared.items() if sc.scope == "run"}
+        run_level: set[str] = set()
+        for n in order:
+            if mappings[n].run_level(run_sc, run_level, prof.directory_fields):
+                run_level.add(n)
+        run_level |= {c for o in overrides for c, _ in o.values if c not in mappings}
         # `values:` documents values; it does not change any (left out of the hash)
         hashed = {n: {k: v for k, v in m.items() if k != "values"} for n, m in spec.items()}
         h = hashlib.sha1(json.dumps({
             "resolver": VERSION, "mappings": hashed, "plugins": plugins,
             "concepts": {n: vocab[n].as_dict() for n in mappings},
+            "run_level": sorted(run_level),
         }, sort_keys=True, default=str).encode()).hexdigest()[:16]
         values = {n: m.known_values for n, m in mappings.items() if m.known_values}
         return Plan(prof.name, variant, vocab, {n: mappings[n] for n in order}, h, plugins,
-                    frozenset(sidecars), presence, overrides, values=values)
+                    frozenset(sidecars), presence, overrides, values=values,
+                    run_level=frozenset(run_level))
 
     @staticmethod
     def _order(where: str, mappings: dict[str, ConceptMapping]) -> list[str]:
@@ -239,6 +250,7 @@ class Resolver:
         applied: dict[str, dict[tuple[str, str], tuple[Any, str]]] = defaultdict(dict)
         matched: dict[str, set[str]] = defaultdict(set)   # profile -> override run keys used
         seen_runs: dict[str, set[str]] = defaultdict(set)  # profile -> run keys of the files
+        moved: set[tuple[str, str, str, str]] = set()      # run-level rows to copy to a new run
         for f in files:
             prof = self.profiles[f.profile]
             plan = self.plan(prof, f.fields)
@@ -276,10 +288,14 @@ class Resolver:
                 if old_keys != keys:
                     self.catalog.set_group_keys(f.content_id, f.profile, keys)
                     st.regrouped += 1
+                    if plan.run_level and old_keys[1] is not None and old_keys[1] != keys[1]:
+                        # same inputs (same hash): the run-level values move with the file
+                        moved.add((f.profile, old_keys[1], keys[1], plan.variant or ""))
                 continue
             touched[f.profile].add(f.content_id)
             runs[f.profile].add(keys[1])
             todo.append((f, plan, keys, sc, fhash, has, present))
+        self.catalog.copy_run_conditions(moved)
         live = self.catalog.profiled_contents()
         stale = [k for k in prev if k not in live or k[1] not in self.profiles or k in unmapped]
         if stale:
@@ -302,19 +318,27 @@ class Resolver:
             for cid, t in self.raw.tables(cids):
                 tables[cid].append(t)
             quals = set()
+            run_rows: dict[tuple[str, str, str], list] = {}
             for f, plan, keys, sc, fhash, has, present in batch:
                 data = {n: self._sidecar(*sc[n][:2]) for n in plan.sidecars if n in sc}
                 vals = self.resolve_file(plan, FileView(f.fields, hdus[f.content_id],
                                                         tables[f.content_id], data, present),
                                          st, headers=has,
                                          overrides=plan.overrides_for(keys[1]))
+                per_run = plan.run_level if keys[1] is not None else frozenset()
+                if per_run:
+                    run_rows[(f.profile, keys[1], plan.variant or "")] = \
+                        [v for v in vals if v[0] in per_run]
                 self.catalog.store_conditions(f.content_id, f.profile, plan.variant, fhash,
-                                              plan.plugins, vals, keys, headers=has)
+                                              plan.plugins, [v for v in vals if v[0] not in per_run],
+                                              keys, headers=has, n_values=len(vals))
                 quals.update((f.profile, c, qual) for c, qual, _, _ in vals if qual)
                 st.resolved += 1
                 st.values += len(vals)
+            self.catalog.store_run_conditions(run_rows)
             self.catalog.add_qualifiers(quals)
             self.catalog.commit()
+        self.catalog.prune_run_conditions()   # runs (or run variants) no file resolves into
         self._store_vocabulary()
         self.catalog.build_concept_view()
         for p in sorted(scope):

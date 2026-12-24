@@ -158,7 +158,7 @@ class MappingCheck:
                             range=list(c.range) if c.range else None)
         # `IS ?` matches NULL variants too
         res = "FROM resolution r WHERE r.profile=? AND r.variant IS ? AND r.headers IS NOT 0"
-        joined = ("FROM condition c JOIN resolution r ON r.content_id=c.content_id "
+        joined = ("FROM condition_all c JOIN resolution r ON r.content_id=c.content_id "
                   "AND r.profile=c.profile WHERE c.profile=? AND r.variant IS ? AND c.concept=? "
                   "AND r.headers IS NOT 0")
         args = (p, variant, c.name)
@@ -173,7 +173,7 @@ class MappingCheck:
             "AND c.value_text IS NULL", args).fetchone()[0]
         if rep.with_value < n:
             rep.missing_examples = [r for (r,) in self.db.execute(
-                f"SELECT r.rel_path {res} AND NOT EXISTS (SELECT 1 FROM condition c "
+                f"SELECT r.rel_path {res} AND NOT EXISTS (SELECT 1 FROM condition_all c "
                 "WHERE c.content_id=r.content_id AND c.profile=r.profile AND c.concept=?) "
                 f"ORDER BY r.rel_path LIMIT {EXAMPLES}", (p, variant, c.name))]
         if not numeric and c.type != "datetime":
@@ -197,7 +197,7 @@ class MappingCheck:
             # every resolved file, with headers or not: path values can be unknown too
             marks = ",".join("?" * len(known))
             rep.unknown_values = [[v, k] for v, k in self.db.execute(
-                "SELECT c.value_text, count(DISTINCT c.content_id) FROM condition c "
+                "SELECT c.value_text, count(DISTINCT c.content_id) FROM condition_all c "
                 "JOIN resolution r ON r.content_id=c.content_id AND r.profile=c.profile "
                 f"WHERE c.profile=? AND r.variant IS ? AND c.concept=? AND c.value_text "
                 f"NOT IN ({marks}) GROUP BY c.value_text ORDER BY 2 DESC, 1",
@@ -214,7 +214,7 @@ class MappingCheck:
         rows = self.db.execute(
             f"SELECT {col}, (SELECT fp.fields_json FROM file_path fp WHERE "
             "fp.content_id=c.content_id AND fp.profile=c.profile LIMIT 1) "
-            "FROM condition c JOIN resolution r ON r.content_id=c.content_id "
+            "FROM condition_all c JOIN resolution r ON r.content_id=c.content_id "
             "AND r.profile=c.profile WHERE c.profile=? AND r.variant IS ? AND c.concept=? "
             f"AND c.qualifier='' AND r.headers IS NOT 0 AND {col} IS NOT NULL "
             f"ORDER BY c.content_id LIMIT {SAMPLE}",

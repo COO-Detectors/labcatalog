@@ -408,3 +408,13 @@ def test_zero_config_detects_annex_repos(tmp_path, mark):
                                          f"{'2' * 40} refs/remotes/origin/git-annex\n")
     want = "posix" if mark is None else "annex"
     assert SourceConfig.zero_config(run).type == want      # from a directory inside the repo
+
+
+def test_directory_fields_come_from_path_patterns_only():
+    p = Profile.from_dict({
+        "profile": "p", "match": {"rel_path_regex": r"\.fits$"},
+        "path": [{"regex": r"^(?P<campaign>[^/]+)/(?P<testdir>[^/]+)/(?P<run>[^/]+)/(?P<stem>[^/]+)$"}],
+        "filename": [{"regex": r"^(?P<imtype>[a-z]+)_(?P<campaign>\d+)\.fits$"}],
+        "derive": {"test_type": {"from": "testdir"}, "kind": {"from": "imtype"}}})
+    # stem is the filename part; campaign is also a filename field; kind derives from imtype
+    assert p.directory_fields == {"testdir", "run", "test_type"}

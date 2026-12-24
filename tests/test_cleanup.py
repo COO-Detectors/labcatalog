@@ -47,8 +47,14 @@ def test_moved_run_leaves_no_old_run_row(tmp_path):
     old.rename(old.with_name("20261008-031855"))
     st = rescan(lc, src)
     assert (st.removed, st.regrouped) == (0, 12)  # same bytes at a new path: regrouped only
-    assert [r[0].rsplit("/", 1)[-1] for r in lc.catalog.db.execute(
+    db = lc.catalog.db
+    assert [r[0].rsplit("/", 1)[-1] for r in db.execute(
         "SELECT run_key FROM dtu_v0__runs")] == ["20261008-031855"]
+    # the run-level values moved with the run, not re-resolved
+    assert {r[0].rsplit("/", 1)[-1] for r in db.execute("SELECT run_key FROM run_condition")} \
+        == {"20261008-031855"}
+    assert db.execute("SELECT count(*), min(plan_n_pairs) FROM dtu_v0__files").fetchone() \
+        == (12, 2)
 
 
 def test_emptied_source_empties_the_tables(tmp_path):
@@ -62,7 +68,8 @@ def test_emptied_source_empties_the_tables(tmp_path):
     st = rescan(lc, src)
     assert st.removed == 12
     db = lc.catalog.db
-    for t in ("resolution", "condition", "dtu_v0__files", "dtu_v0__exposures", "dtu_v0__runs"):
+    for t in ("resolution", "condition", "run_condition", "dtu_v0__files", "dtu_v0__exposures",
+              "dtu_v0__runs"):
         assert count(db, f"SELECT count(*) FROM {t}") == 0, t
 
 

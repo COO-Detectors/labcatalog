@@ -3,7 +3,8 @@ checkout, no profiles and no raw DB.
 
 The directory is a Datasette configuration directory, so `datasette DIR` serves it:
   <name>.db            compacted copy of the catalog DB (VACUUM INTO; rollback journal, not WAL).
-                       By default slim: without the long `condition` table (and its indexes and
+                       By default slim: without the long `condition` and `run_condition` tables
+                       (and the `condition_all` view, indexes and
                        the `file_concepts` view on it), which the generated per-profile tables
                        already hold and which only resolve, check and cross-profile SQL read
                        (about 60% of an OPMD catalog). `full=True` keeps everything.
@@ -37,7 +38,7 @@ if TYPE_CHECKING:
 
 
 # Left out of a slim package, with the indexes on them.
-SLIM_DROPS = ["file_concepts", "condition"]
+SLIM_DROPS = ["file_concepts", "condition_all", "condition", "run_condition"]
 _CREATE = re.compile(r"^(CREATE\s+(?:UNIQUE\s+)?(?:TABLE|INDEX|VIEW|TRIGGER)\s+"
                      r"(?:IF\s+NOT\s+EXISTS\s+)?)", re.I)
 

@@ -5,6 +5,8 @@ exports keep the stored values.
 - numbers: floats shown to `float_digits` significant digits (full value on hover), with the
   column's unit from the metadata;
 - content_id columns: cut short with CSS (the full hash is still the link / the value);
+- run keys: shown without the profile's `run_prefix` (leading directories all its runs share),
+  full key on hover; links, filters and exports use the whole key;
 - home page: per profile, counts and the latest runs;
 - run pages (`<profile>__runs` rows): the run's exposures and the sidecar excerpts the profile
   picks (`browse.run_page`, copied into `run_sidecar` by resolve).
@@ -43,12 +45,39 @@ def _config(datasette, database: str | None) -> dict | None:
     return datasette.plugin_config(NAME, database=database)
 
 
+def short_key(key: Any, prefix: str | None) -> Any:
+    """A run key without the display prefix (unchanged if it does not start with it)."""
+    if prefix and isinstance(key, str) and key.startswith(prefix) and len(key) > len(prefix):
+        return key[len(prefix):]
+    return key
+
+
+def _tables_of(cfg: dict, table: str | None) -> dict | None:
+    """The profile's table settings if `table` is one of its runs/exposures/files tables."""
+    for t in (cfg.get("profiles") or {}).values():
+        if table in (t.get("runs"), t.get("exposures"), t.get("files")):
+            return t
+    return None
+
+
+def _run_link(datasette, database: str, t: dict, key: str) -> markupsafe.Markup:
+    return markupsafe.Markup('<a href="{}" title="{}">{}</a>').format(
+        datasette.urls.row(database, t["runs"], tilde_encode(key)), key,
+        short_key(key, t.get("run_prefix")))
+
+
 @hookimpl
 def render_cell(value, column, table, database, datasette):
-    if not isinstance(value, float) or not math.isfinite(value):
-        return None
     cfg = _config(datasette, database)
     if cfg is None:
+        return None
+    if column == "run_key":     # files and exposures tables (the runs table's key is its link)
+        t = _tables_of(cfg, table)
+        key = value.get("value") if isinstance(value, dict) else value
+        if t and t.get("run_prefix") and isinstance(key, str) and table != t["runs"]:
+            return _run_link(datasette, database, t, key)
+        return None
+    if not isinstance(value, float) or not math.isfinite(value):
         return None
     unit = ((datasette.metadata("units", database=database, table=table) or {}).get(column)
             if table else None)
@@ -83,7 +112,8 @@ def extra_template_vars(template, database, table, view_name, request, datasette
                     "links": {k: datasette.urls.table(db_name, t[k])
                               for k in ("runs", "exposures", "files")},
                     "columns": cols[1:],
-                    "latest": [{"run_key": r[0],
+                    "run_prefix": t.get("run_prefix"),
+                    "latest": [{"run_key": r[0], "short": short_key(r[0], t.get("run_prefix")),
                                 "link": datasette.urls.row(db_name, t["runs"], tilde_encode(r[0])),
                                 "values": [fmt(v, digits) for v in r[1:]]} for r in rows],
                 })
@@ -126,6 +156,7 @@ def extra_template_vars(template, database, table, view_name, request, datasette
                                   "value": "(cleared)" if v is None else str(v)})
         q = f"?run_key={tilde_encode(run_key)}"
         return {
+            "run_key": run_key, "run_prefix": t.get("run_prefix"),
             "overrides": overrides,
             "profile": prof, "columns": cols, "exposures": exposures, "total": total,
             "exposures_link": datasette.urls.table(database, t["exposures"]) + q,
@@ -134,6 +165,13 @@ def extra_template_vars(template, database, table, view_name, request, datasette
         }
 
     # Datasette awaits a returned function (not values inside a dict).
+    if view_name == "table" and table:
+        cfg = _config(datasette, database)
+        t = _tables_of(cfg, table) if cfg else None
+        if t and t.get("run_prefix"):
+            async def table_vars():
+                return {"labcatalog_pk": lambda cell: _short_pk(cell, t["run_prefix"])}
+            return table_vars
     if view_name == "index":
         async def index_vars():
             return {"labcatalog_home": await home()}
@@ -145,6 +183,23 @@ def extra_template_vars(template, database, table, view_name, request, datasette
                 return {"labcatalog_run": await run_page()}
             return row_vars
     return {}
+
+
+def _short_pk(cell: dict, prefix: str) -> Any:
+    """A primary-key link cell (runs: run_key; exposures: run_key,exposure_key) with the run
+    key's display prefix left out of the link text; the link itself is unchanged."""
+    if cell.get("value_type") != "pk" or not isinstance(cell.get("raw"), str):
+        return cell["value"]
+    raw = cell["raw"]
+    if not raw.startswith(prefix) or len(raw) <= len(prefix):
+        return cell["value"]
+    full = str(markupsafe.escape(raw))
+    text = str(cell["value"])
+    end = f">{full}</a>"
+    if not text.endswith(end):
+        return cell["value"]
+    return markupsafe.Markup(text[:-len(end)] + f' title="{full}">'
+                             + str(markupsafe.escape(raw[len(prefix):])) + "</a>")
 
 
 def _present(value: Any) -> dict[str, Any]:
