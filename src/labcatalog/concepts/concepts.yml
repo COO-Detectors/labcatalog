@@ -38,7 +38,23 @@ concepts:
     {type: float, unit: K, range: [1, 400], description: "Detector temperature setpoint"}
   wavelength:
     {type: float, unit: nm, range: [10, 30000],
-     description: "Wavelength of monochromated illumination (the monochromator setting); empty for unmonochromated sources and dark frames"}
+     description: "Centre wavelength of narrowband illumination when reasonably known (monochromator setting, laser line, LED nominal peak); empty for broadband or unknown sources and dark frames (see color)"}
+  # Illumination: what emits (light_source) and what the optics put on the detector
+  # (illumination_pattern) vary independently, e.g. a lamp through a spot projector. A dark frame
+  # is light_source `none`, with no pattern or spectrum. Spectrum: wavelength and bandwidth when
+  # reasonably known for a narrowband source, else the loose color label (or both).
+  light_source:
+    {type: str,
+     description: "What emits: none, monochromator (lamp through a monochromator), led, laser, fe55 (radioactive source, named for its lines), ..."}
+  illumination_pattern:
+    {type: str,
+     description: "What the optics put on the detector: flat, spot, mtf (resolution target), speckle, ...; empty when dark"}
+  bandwidth:
+    {type: float, unit: nm, range: [0, 10000],
+     description: "Spectral width (FWHM) of narrowband illumination, when known"}
+  color:
+    {type: str,
+     description: "Loose colour label of the illumination (red, green, blue, white, far_red, ...), for when the wavelength is not reasonably known; may be set alongside it"}
   bias_voltage:
     {type: float, unit: V, qualified: true, range: [-200, 200],
      description: "Measured bias voltage, per bias line"}

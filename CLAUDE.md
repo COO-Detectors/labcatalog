@@ -168,6 +168,20 @@ deterministic sample of <= 5,000 files (crc32 of content_id), which feeds filena
 aliases; the registry then records `sample_files`. Memory measured flat at ~37 MB from 8k to 32k
 synthetic files x 100 keywords (was ~36 KB/file). Still O(files): the file list itself (one
 FileRecord per file) and ~2.7 ms/file of Python time.
+Conditions and `cases:` (concepts/expr.py, sources.py): expressions also take comparisons,
+`in (...)`, `and`/`or`/`not`, text and True/False, with three-valued logic (a missing name makes
+a condition unknown; `or` true / `and` false still decide); `coalesce(a, b, ...)` = first that
+has a value, the explicit way to say what "not recorded" counts as. `cases: [{when, value}]`:
+first true condition gives the value (literal, null, or a nested mapping with its own unit and
+fallback); an unknown condition stops the list (no value, never a later default); `when`-less
+entry last only; `unit` not allowed on the cases mapping itself. `concept.X` in conditions and
+case mappings orders resolution. opmd_teststand: light_source (bias none, fe55, speckle laser,
+lambda monochromator, LED from LED_ENABLE / metadata.json led / led_channel, lamp = LIGHT and
+LAMPCUR > 0, else none), illumination_pattern (spot/speckle by test type, else flat when lit;
+override mtf for the USAF run), wavelength (MONOWL, filename, run plan for the lamp; CV-LS
+nominal 625/530/460 by led_channel), color (green before 2020, CV-LS by channel; 1-based R,G,B,W
+inferred). On master: the 42 extracted frames all decided; ~50k header-less frames decided from
+paths and run plans, ~60k wait for headers.
 Concept layer (`resolve`, package `concepts/`): vocabulary `concepts/concepts.yml` (core concepts
 device, image_type, test_type, test_run, timestamp, exposure_time, dark_time, detector_temp, plus
 shared qualified ones such as bias_voltage; names follow ObservationInfo where they overlap) and
@@ -291,7 +305,7 @@ core concepts, OD/RD/OG voltages as `pattern:` sources (48 qualifiers), back bia
 measured, raw light flags (MONOWL, LIGHT, LED_ENABLE, LAMPCUR) as profile concepts, metadata.json
 `name`/`notes` as run_name/run_notes, `run_complete` = metadata.json present (master: 23 of 458
 runs without one), override test_type `mtf` for sflat_550/1/20201118-163730 (the USAF
-projection); no illumination concepts yet). On the 42 local frames,
+projection); illumination concepts via `cases:`, below). On the 42 local frames,
 `check` finds only era gaps (no LIGHT/LAMPCUR in 2018 lambda, no MONOWL or LED_ENABLE before 2020).
 Profile `browse.home.run_columns` picks the home page's latest-runs columns (opmd: notes). Scan reports `UNPARSED` files that match a profile but none of its
 path/filename patterns.
@@ -397,16 +411,22 @@ runs (2018-2024, one per test type) extracted zero-config; what they show:
 - LED source: SCHOTT ColdVision CV-LS RGBW, four channels: red 625 nm, green 530 nm, blue 460 nm,
   white (6300 K). Vendor sheets order them R, G, B, W; `led_channel: 3` + notes "color blue" fits
   1-based R,G,B,W order (inferred, unconfirmed). Directory names say 460/525/550, not 530.
-- **Illumination model (decided with the user, not built):** two axes. `light_source` = what emits
+- **Illumination model (decided with the user; built: vocabulary light_source,
+  illumination_pattern, wavelength, bandwidth, color; the OPMD rules in opmd_teststand.yml agree
+  with all 9 frames checked by eye):** two axes. `light_source` = what emits
   (text: `none`, `monochromator` (QTH lamp through the monochromator), `led`, `laser` (OPMD
   speckle), `fe55` (name the radioactive source so its X-ray lines are known); profiles may add
   values; which LED (pre-2020 fixed green vs CV-LS channel) is a profile field) and
   `illumination_pattern` = the structure on the detector (text: `flat`, `spot`, `mtf` (USAF target),
   `speckle`, ...; empty when dark), set by the optical path (flat field, spot projector, pattern
   projector). E.g. the 2020 spot run = monochromator + spot; the 2020 "sflat_550" = projector
-  pattern mtf. `wavelength` (nm, **monochromated sources only**: the
-  monochromator setting; empty for LEDs and dark frames) and `bandwidth` (nm, monochromated sources;
-  OPMD does not record it). LED colour/channel/power and lamp current stay profile fields. A dark is
+  pattern mtf. Spectrum (revised by the user 2026-12-24): `wavelength` (nm) = the centre of
+  any narrowband source **when it is reasonably known**: the monochromator setting, a laser line,
+  an LED's nominal peak (e.g. CV-LS 625/530/460 nm); `bandwidth` (nm, FWHM) likewise when known
+  (OPMD records none). `color` (text: `red`, `green`, `blue`, `white`, `far_red`, ...) = a loose
+  label for when the wavelength is not reasonably known (the pre-2020 fixed green LED; DTU
+  LED='GREEN'/'FAR_RED'); it may be set alongside a wavelength too. All three empty for dark
+  frames and fe55. LED channel/power and lamp current stay profile fields. A dark is
   `image_type` FLAT + `light_source` none. OPMD light_source rule: led if LED_ENABLE=1 or
   metadata.json `led`/`led_channel` (pre-2020 only there); monochromator if LIGHT=1 and LAMPCUR>0;
   fe55 for fe55 test frames; else none. Draft: the image check shows header flags alone cannot
@@ -447,12 +467,11 @@ docs/architecture.md (code layout, data model, plugins). Keep them in step with 
 example outputs are real runs.
 
 Next, in order:
-1. Concept layer, rest: opmd_teststand beyond its first version: the illumination model above
-   (`light_source`, `illumination_pattern`, `wavelength` only for monochromated light,
-   `bandwidth`; needs a generic `cases:` source (ordered conditions) plus overrides for what no
-   rule can tell); shared image_type values (bias, flat, ppump). 196 run metadata.json files
-   (master) are on the main annex only (not reachable now): fetch them when it is, so all runs
-   get notes.
+1. Concept layer, rest: shared image_type values (bias, flat, ppump); DTU illumination
+   (light_source led for lit flats, color from `LED` GREEN/FAR_RED); 2020 OPMD LED colour (no
+   channel recorded: overrides from people's checks). 196 run metadata.json files (master) are
+   on the main annex only (not reachable now): fetch them when it is, so all runs get notes and
+   pre-2020 LED runs get their light source.
 2. Sidecars, rest: time-window joins (monochromator/photodiode logs) with per-exposure aggregates;
    more DTU run-plan concepts (e.g. the VBB sweep); stable keys.
 3. Background hasher.

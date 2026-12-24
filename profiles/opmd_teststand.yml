@@ -80,8 +80,8 @@ concepts:
     type: float
     unit: V
     description: "Measured back bias (V_BSS); back_bias is the setpoint"
-  # Light-source flags, raw. Their meaning changed over the years (see CLAUDE.md), so they are
-  # kept as recorded until the illumination concepts are built.
+  # Light-source flags, raw. Their meaning changed over the years (see CLAUDE.md); the
+  # illumination concepts below interpret them.
   monochromator_setting:
     keyword: MONOWL
     type: float
@@ -103,6 +103,61 @@ concepts:
     type: float
     unit: A
     description: "QTH lamp current setting (LAMPCUR); 0 = lamp off"
+  # The run plan's light-source entries (metadata.json). Before 2020 an LED run is recorded only
+  # here (`led`); 2024 runs give the CV-LS channel instead.
+  plan_led: {sidecar: run_metadata, path: led, type: bool, description: "metadata.json led (the run plan says the LED was used)"}
+  plan_led_channel: {sidecar: run_metadata, path: led_channel, type: int, description: "metadata.json led_channel: CV-LS channel (2024 runs)"}
+  plan_led_power: {sidecar: run_metadata, path: led_power, type: float, description: "metadata.json led_power (2024 runs; unit not recorded)"}
+
+  # Illumination (vocabulary concepts). Two light sources: a QTH lamp through the monochromator
+  # (LIGHT + LAMPCUR, MONOWL) and an LED: a fixed green LED before the SCHOTT ColdVision CV-LS,
+  # then the CV-LS (LED_ENABLE from 2020; channel in metadata.json from 2024, when LIGHT=1 is also
+  # set for LED frames). Speckle runs use a laser. Checked against 9 frames opened by eye
+  # (2026-12-24, see CLAUDE.md). coalesce(..., 0/False) = "not recorded counts as not used",
+  # for the LED entries only: a frame with no lamp record stays undecided (no value), never
+  # `none`.
+  light_source:
+    cases:
+      - {when: "field.imtype == 'bias'", value: none}         # no integration
+      - {when: "field.test_type == 'fe55'", value: fe55}
+      - {when: "field.test_type == 'speckle'", value: laser}
+      - {when: "field.test_type == 'lambda'", value: monochromator}   # QE scans (2018: no LIGHT card)
+      - when: >-
+          coalesce(concept.led_flag, 0) == 1 or coalesce(concept.plan_led, False)
+          or coalesce(concept.plan_led_channel, 0) > 0
+        value: led
+      - {when: "concept.lamp_flag == 1 and concept.lamp_current > 0", value: monochromator}
+      - {value: none}                                         # incl. LIGHT=1 with no current
+  # Spot and speckle runs have their own optics; everything else lit is a flat field unless an
+  # override says otherwise (the USAF pattern run).
+  illumination_pattern:
+    cases:
+      - {when: "concept.light_source in ('none', 'fe55')", value: null}
+      - {when: "field.test_type == 'spot'", value: spot}
+      - {when: "field.test_type == 'speckle'", value: speckle}
+      - {value: flat}
+  # Monochromator: MONOWL (2018 lambda: the filename's wavelength; 2018 superflat: the run plan).
+  # CV-LS channels: vendor nominal peaks R 625, G 530, B 460 nm; white has none. The channel
+  # order (1-based R, G, B, W) is inferred from one run's notes ("color blue" = 3), unconfirmed.
+  wavelength:
+    cases:
+      - when: "concept.light_source == 'monochromator'"
+        value:
+          expr: concept.monochromator_setting
+          unit: nm
+          fallback:
+            field: wl_tag
+            unit: nm
+            fallback: {sidecar: run_metadata, path: wavelength, unit: nm}
+      - when: "concept.light_source == 'led'"
+        value: {sidecar: run_metadata, path: led_channel, map: {1: 625, 2: 530, 3: 460, 4: null}, unit: nm}
+  # The pre-CV-LS LED (before 2020) was a fixed green one; CV-LS channels by the order above.
+  color:
+    cases:
+      - when: "concept.light_source == 'led' and field.ts < 20200101000000"
+        value: green
+      - when: "concept.light_source == 'led'"
+        value: {sidecar: run_metadata, path: led_channel, map: {1: red, 2: green, 3: blue, 4: white}}
 
 # metadata.json: run plan written at the end of a run (a run without one usually did not finish).
 # Kept whole except `files` (the run's file list, which the scan has). git_repo_patch.patch: the
@@ -115,15 +170,15 @@ sidecars:
 # allowed), concept values, and why (shown on the run page next to the value).
 overrides:
   - runs: [Oxford/CCD/E2V-CCD250-034/sflat_550/1/20201118-163730]
-    set: {test_type: mtf}
+    set: {test_type: mtf, illumination_pattern: mtf}
     why: >-
       Not a superflat: an MTF test pattern (USAF target) projected through the projection
       system. Seen in the frames (2026-12-24); metadata.json notes "gate width USAF".
 
 browse:
   facets:
-    files: [test_type, image_type, has_headers]
-    exposures: [test_type, image_type]
+    files: [test_type, image_type, light_source, illumination_pattern, has_headers]
+    exposures: [test_type, image_type, light_source, illumination_pattern]
     runs: [test_type, run_name, run_complete_min]
   indexes: [exposure_time, detector_temp, back_bias]
   home:                                      # latest runs on the home page
@@ -131,4 +186,4 @@ browse:
   run_page:
     sidecars:
       - {sidecar: run_metadata}
-    exposure_columns: [image_type, exposure_time_min, monochromator_setting_min, lamp_flag_min, led_flag_min]
+    exposure_columns: [image_type, exposure_time_min, light_source, illumination_pattern, wavelength_min, color]

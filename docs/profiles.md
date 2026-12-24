@@ -161,7 +161,11 @@ others as the instrument allows. The vocabulary
 | `dark_time` | s | total time accumulating dark current |
 | `detector_temp` | K | measured |
 | `detector_temp_setpoint` | K | |
-| `wavelength` | nm | only when the light is on |
+| `light_source` | text | what emits: none, monochromator, led, laser, fe55, ... |
+| `illumination_pattern` | text | what the optics put on the detector: flat, spot, mtf, speckle, ...; empty when dark |
+| `wavelength` | nm | centre of narrowband light when reasonably known (monochromator setting, laser line, LED nominal peak) |
+| `bandwidth` | nm | FWHM of narrowband light, when known |
+| `color` | text | loose colour label (red, green, blue, white, ...) when the wavelength is not known; may be set alongside it |
 | `bias_voltage`, `bias_voltage_setpoint` | V, per bias line | qualified |
 | `back_bias` | V | substrate voltage |
 | `gain` | electron/adu, per amplifier | qualified |
@@ -196,14 +200,16 @@ Sources:
 |---|---|
 | `keyword: NAME` | a header card of the primary HDU; with `scope: REGEX`, of the HDUs whose EXTNAME matches (for a qualified concept, one value per HDU, qualified by EXTNAME) |
 | `field: NAME` | a path/filename field |
-| `expr: "..."` | arithmetic: numbers, `+ - * /`, parentheses, `min max abs round`; names are primary-header keywords, `field.NAME`, `concept.NAME`, and `kw("MJD-0BS")` for keywords that are not valid names |
+| `expr: "..."` | arithmetic: numbers, `+ - * /`, parentheses, `min max abs round`; names are primary-header keywords, `field.NAME`, `concept.NAME`, and `kw("MJD-0BS")` for keywords that are not valid names. Also conditions (see [Conditions](#conditions)), which give a bool |
+| `cases: [...]` | an ordered list of `{when: CONDITION, value: V}`: the first entry whose condition holds gives the value. `V` is a literal in the concept's unit, `null`, or another mapping (with its own `unit:`, `fallback:`...). An entry without `when` (last only) is the default. See [Conditions](#conditions) |
 | `pattern: REGEX` | every card whose keyword matches (in `scope`); the qualifier is the group named `q` (else group 1, else the keyword) |
 | `table: EXTNAME` | rows of a table declared under `tables:`; `column:` picks the value, the row key is the qualifier, `rows: REGEX` filters rows |
 | `sidecar: NAME` | the value at `path:` (dotted keys; integers index lists) in a sidecar declared under `sidecars:`; for a qualified concept a mapping or list there gives one value per key |
 | `present: NAME` | whether the file of a sidecar declared under `sidecars:` exists for this file (true/false; the concept must be `bool`). Taken from the scan's file list, so a git-annex sidecar whose content is not fetched counts as present, and a declaration with `drop: all` is enough |
 | `plugin: NAME` | a function an instrument plugin registered |
 
-`field`, `sidecar` and `present` need no headers, so they fill files whose content is not here yet (see
+`field`, `sidecar` and `present` need no headers (nor does a `cases:` or `expr:` that only
+reads them), so they fill files whose content is not here yet (see
 [Usage: resolve](usage.md#6-resolve)); the others wait for the file to be extracted (plugins
 are not called without headers). A `datetime` value may be ISO 8601 or a compact
 `YYYYMMDDhhmmss` (common in filenames), so a filename time can stand in for a header time:
@@ -225,6 +231,39 @@ Options:
 
 Values that cannot be used (text in a number card, a unit that does not apply) are counted per
 concept in the `resolve` report, never fatal.
+
+### Conditions
+
+`when:` in `cases:`, and `expr:` for a bool concept, take conditions: comparisons
+(`== != < <= > >=`, chains like `0 < x <= 5`), `in` / `not in` with a literal list
+(`field.test_type in ('fe55', 'dark')`), `and` / `or` / `not`, quoted text and `True`/`False`.
+Text compares as text (stripped); a number against text that reads as a number (a padded DAQ
+string such as `' 1'`) compares as numbers. A bare name is true when it is a non-zero number,
+`true`/`T`/`yes`, or other non-empty text.
+
+A condition that needs a name the file does not have is **unknown**, not false:
+`x or unknown` is true when `x` is, `x and unknown` is false when `x` is, and otherwise the
+result stays unknown. In `cases:` an unknown condition **stops the list**: the concept gets no
+value, rather than a later entry's (often a default like `none`, which would claim more than
+the file records). Where a missing name should count as a value, say so with
+`coalesce(a, b, ...)`, the first argument that has a value:
+
+```yaml
+light_source:
+  cases:
+    - {when: "field.imtype == 'bias'", value: none}
+    - when: "coalesce(concept.led_flag, 0) == 1 or coalesce(concept.plan_led, False)"
+      value: led                        # an LED card that did not exist yet counts as off
+    - {when: "concept.lamp_flag == 1 and concept.lamp_current > 0", value: monochromator}
+    - {value: none}                     # reached only when the lamp record says off
+wavelength:
+  cases:
+    - when: "concept.light_source == 'monochromator'"
+      value: {keyword: MONOWL, unit: nm, fallback: {field: wl_tag, unit: nm}}
+```
+
+Concepts used through `concept.X` (in conditions and in case mappings) are computed first;
+a cycle is a profile error.
 
 ## Small tables: `tables`
 

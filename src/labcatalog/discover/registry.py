@@ -246,6 +246,15 @@ class ProfileDraft:
                 except ExprError:
                     names = set()
                 used.update(("primary", n) for ns, n in names if ns == "")
+            for case in m.get("cases") or [] if isinstance(m.get("cases"), list) else []:
+                if not isinstance(case, dict):
+                    continue
+                try:
+                    _, names = compile_expr(str(case.get("when", "True")))
+                except ExprError:
+                    names = set()
+                used.update(("primary", n) for ns, n in names if ns == "")
+                visit(case.get("value"))
             if "pattern" in m:
                 try:
                     rx = re.compile(m["pattern"])

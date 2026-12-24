@@ -18,6 +18,11 @@ source key; the others are options.
                            false; a bool concept). Found in the scan's file list, so it works
                            when the sidecar's content is not fetched, and a sidecar declared
                            with `drop: all` is enough
+  cases: [...]             an ordered list of {when: CONDITION, value: V}; the first entry whose
+                           condition holds gives the value (V = a literal in the concept's unit,
+                           or another mapping); an entry without `when` (last only) is the
+                           default. A condition that cannot be decided (it needs a missing name,
+                           see expr.py) stops the list: no value, rather than a later case's
 
 Options: unit (the source's unit, converted to the concept's), map ({raw value: value}),
 occurrence (first|last, for duplicated cards), fallback (another mapping, used when this one
@@ -34,11 +39,12 @@ from typing import Any
 
 from ..model import Hdu, TableData
 from ..sidecars import lookup as sidecar_lookup
-from .expr import ExprError, Missing, compile_expr
+from .expr import UNKNOWN, ExprError, Missing, compile_condition, compile_expr
 from .units import convert
 from .vocabulary import Concept
 
-SOURCE_KEYS = ("keyword", "field", "expr", "pattern", "table", "plugin", "sidecar", "present")
+SOURCE_KEYS = ("keyword", "field", "expr", "pattern", "table", "plugin", "sidecar", "present",
+               "cases")
 OPTION_KEYS = {"unit", "map", "occurrence", "scope", "column", "rows", "path", "fallback",
                "type", "description", "qualified", "core"}
 FILE_LEVEL = -1  # hdu_index of a value that belongs to the whole file
@@ -164,6 +170,13 @@ class ConceptMapping:
             if concept.type != "bool" or concept.qualified:
                 raise MappingError(f"{concept.name}: a present source needs an unqualified "
                                    "bool concept")
+        elif self.kind == "cases":
+            if "unit" in m:
+                raise MappingError(f"{concept.name}: give `unit` inside a case's mapping; "
+                                   "literal case values are in the concept's unit")
+            self.cases = self._compile_cases(concept, self.arg, functions)
+            self.needs = {n for cond, _, _ in self.cases if cond
+                          for ns, n in cond[1] if ns == "concept"}
         if "path" in m and self.kind != "sidecar":
             raise MappingError(f"{concept.name}: `path` only applies to sidecar")
         self.fallback: ConceptMapping | None = None
@@ -176,31 +189,85 @@ class ConceptMapping:
                 raise MappingError(f"{concept.name}: a fallback cannot define the concept "
                                    f"({', '.join(defining)})")
             self.fallback = ConceptMapping(concept, fb, functions)
-            self.needs |= self.fallback.needs
         if self.kind not in ("keyword", "pattern") and self.scope is not None:
             raise MappingError(f"{concept.name}: `scope` only applies to keyword and pattern")
+
+    @staticmethod
+    def _compile_cases(concept: Concept, spec: Any, functions: Mapping[str, Any]) -> list:
+        """[(condition or None, literal, mapping or None)], checked at load."""
+        if not isinstance(spec, list) or not spec:
+            raise MappingError(f"{concept.name}: `cases` must be a non-empty list")
+        out = []
+        for i, e in enumerate(spec):
+            at = f"{concept.name}: cases[{i}]"
+            if not isinstance(e, Mapping) or "value" not in e or set(e) - {"when", "value"}:
+                raise MappingError(f"{at}: an entry is {{when: CONDITION, value: V}} "
+                                   "(when optional on the last)")
+            cond = None
+            if "when" in e:
+                try:
+                    cond = compile_condition(str(e["when"]))
+                except ExprError as err:
+                    raise MappingError(f"{at}: {err}") from None
+            elif i != len(spec) - 1:
+                raise MappingError(f"{at}: only the last entry may leave out `when`")
+            v, sub = e["value"], None
+            if isinstance(v, Mapping):
+                defining = sorted({"type", "description", "qualified", "core"} & set(v))
+                if defining:
+                    raise MappingError(f"{at}: a case's mapping cannot define the concept "
+                                       f"({', '.join(defining)})")
+                try:
+                    sub = ConceptMapping(concept, v, functions)
+                except MappingError as err:
+                    raise MappingError(f"{at}: {err}") from None
+                v = None
+            elif v is not None:
+                try:
+                    v = _typed(concept, v)
+                except (BadValue, Missing) as err:
+                    raise MappingError(f"{at}: {err}") from None
+            out.append((cond, v, sub))
+        return out
+
+    def _children(self) -> list[ConceptMapping]:
+        """The case mappings and the fallback (what this mapping can hand over to)."""
+        kids = [sub for _, _, sub in getattr(self, "cases", []) if sub is not None]
+        return kids + ([self.fallback] if self.fallback else [])
+
+    @property
+    def needs(self) -> set[str]:
+        return self._needs | {n for k in self._children() for n in k.needs}
+
+    @needs.setter
+    def needs(self, value: set[str]) -> None:
+        self._needs = set(value)
 
     @property
     def available(self) -> bool:
         """False when no source here can give values (a plugin not installed)."""
-        own = not (self.kind == "plugin" and self.fn is None)
+        if self.kind == "cases":
+            own = any(sub is None or sub.available for _, _, sub in self.cases)
+        else:
+            own = not (self.kind == "plugin" and self.fn is None)
         return own or (self.fallback is not None and self.fallback.available)
 
     @property
     def sidecars(self) -> set[str]:
-        """Names of the sidecars this mapping (with its fallbacks) reads."""
+        """Names of the sidecars this mapping (with its cases and fallbacks) reads."""
         own = {str(self.arg)} if self.kind == "sidecar" else set()
-        return own | (self.fallback.sidecars if self.fallback else set())
+        return own.union(*(k.sidecars for k in self._children()))
 
     @property
     def presence(self) -> set[str]:
-        """Names of the sidecars whose presence this mapping (with its fallbacks) reads."""
+        """Names of the sidecars whose presence this mapping (with its cases and fallbacks)
+        reads."""
         own = {str(self.arg)} if self.kind == "present" else set()
-        return own | (self.fallback.presence if self.fallback else set())
+        return own.union(*(k.presence for k in self._children()))
 
     def sources(self) -> list[ConceptMapping]:
-        """This mapping and its fallbacks, in order."""
-        return [self] + (self.fallback.sources() if self.fallback else [])
+        """This mapping, its case mappings and its fallbacks."""
+        return [self] + [s for k in self._children() for s in k.sources()]
 
     # -- evaluation -------------------------------------------------------------------------
 
@@ -298,21 +365,34 @@ class ConceptMapping:
                     out.append((q, FILE_LEVEL, row[j]))
             return out
         if k == "expr":
-            def lookup(ns: str, name: str) -> Any:
-                if ns == "field":
-                    if name not in view.fields:
-                        raise Missing(name)
-                    return view.fields[name]
-                if ns == "concept":
-                    vals = view.concept(name) if view.concept else []
-                    if not vals:
-                        raise Missing(name)
-                    return vals[0][2]
-                return view.card(view.hdus[0], name) if view.hdus else _missing(name)
             try:
-                return [("", FILE_LEVEL, self.eval(lookup))]
+                v = self.eval(_lookup(view))
             except (TypeError, ZeroDivisionError) as e:
                 raise BadValue(f"{c.name}: {e}") from None
+            if v is UNKNOWN:      # a condition used as a value, depending on a missing name
+                raise Missing(str(self.arg))
+            return [("", FILE_LEVEL, v)]
+        if k == "cases":
+            lk = _lookup(view)
+            for cond, literal, sub in self.cases:
+                if cond is not None:
+                    r = cond[0](lk)
+                    if r is UNKNOWN:
+                        raise Missing("cases")  # undecided: no value, not a later case's
+                    if not r:
+                        continue
+                if sub is None:
+                    if literal is None:
+                        raise Missing("cases")   # value: null
+                    return [("", FILE_LEVEL, literal)]
+                errs: list[str] = []
+                vals = sub.values(view, errs)
+                if not vals:
+                    if errs:
+                        raise BadValue(errs[0])
+                    raise Missing("cases")
+                return vals
+            raise Missing("cases")
         if k == "plugin":
             if self.fn is None:
                 raise Missing(self.arg)
@@ -352,3 +432,19 @@ class ConceptMapping:
 
 def _missing(name: str):
     raise Missing(name)
+
+
+def _lookup(view: FileView) -> Callable[[str, str], Any]:
+    """Name lookup for expressions and conditions: primary keyword, field.X, concept.X."""
+    def lookup(ns: str, name: str) -> Any:
+        if ns == "field":
+            if name not in view.fields:
+                raise Missing(name)
+            return view.fields[name]
+        if ns == "concept":
+            vals = view.concept(name) if view.concept else []
+            if not vals:
+                raise Missing(name)
+            return vals[0][2]
+        return view.card(view.hdus[0], name) if view.hdus else _missing(name)
+    return lookup
