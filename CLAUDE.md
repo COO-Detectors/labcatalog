@@ -442,7 +442,8 @@ Stateless value helpers (discover/values.py, identity.py) stay plain functions.
 Tests: `pytest` (synthetic DTU-shaped FITS; the POSIX symlink test skips on Windows without privilege).
 CI: GitHub Actions (.github/workflows/tests.yml; repo github.com/COO-Detectors/labcatalog,
 remote `github`): `uv sync --locked`, Ubuntu Python 3.12/3.13/3.14 + Windows 3.13
-(continue-on-error until seen passing). Python >= 3.12 required (decided by the user,
+(continue-on-error; passing since 281527c, kept optional by the user: Windows support is
+nice to have, the server never runs there). Python >= 3.12 required (decided by the user,
 2026-12-24). Version from git tags via setuptools-scm (`_version.py` generated, gitignored;
 fallback 0.0.0); first tag v0.1.0a1 (alpha). Re-run `uv lock` after
 changing dependencies, or `--locked` fails in CI.
