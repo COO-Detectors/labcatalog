@@ -44,7 +44,7 @@ from .concepts.tables import table_name
 from .concepts.units import _UNITS
 from .config import ProfileSet
 from .guide import CORE_TABLES, FIXED
-from .store import Catalog
+from .store import Catalog, DbView
 
 HIDDEN = ("profile_concept", "concept_qualifier", "generated_table", "content_alias")
 SORT = {"files": "timestamp", "exposures": "timestamp_min", "runs": "timestamp_min"}
@@ -71,7 +71,7 @@ def datasette_unit(unit: str | None, custom: set[str]) -> str | None:
 
 
 class DatasetteMetadata:
-    def __init__(self, catalog: Catalog, profiles: ProfileSet | None = None,
+    def __init__(self, catalog: Catalog | DbView, profiles: ProfileSet | None = None,
                  float_digits: int = 6, tiled_url: str | None = None,
                  data_urls: Mapping[str, str] | None = None):
         """tiled_url: base URL of a `labcatalog tiled` server for this catalog; file and run
@@ -86,7 +86,7 @@ class DatasetteMetadata:
         self.warnings: list[str] = []
 
     def build(self, db_name: str, title: str = "labcatalog") -> dict[str, Any]:
-        concepts = {n: dict(zip(("type", "unit", "description", "origin"), r)) for n, *r in
+        concepts = {n: dict(zip(("type", "unit", "description", "origin"), r, strict=True)) for n, *r in
                     self.db.execute("SELECT name, type, unit, description, origin FROM concept")}
         custom: set[str] = set()
         tables: dict[str, Any] = {}
@@ -147,7 +147,7 @@ class DatasetteMetadata:
                 self.warnings.append(f"--data-url for unknown profile(s): {sorted(unknown)}")
             out["data_urls"] = dict(self.data_urls)
         for p in profiles:
-            t = {k: table_name(p, k) for k in ("runs", "exposures", "files")}
+            t: dict[str, Any] = {k: table_name(p, k) for k in ("runs", "exposures", "files")}
             if not set(t.values()) <= existing:
                 continue
             run_cols, exp_cols = self._columns(t["runs"]), self._columns(t["exposures"])
@@ -234,9 +234,9 @@ class DatasetteMetadata:
                     if col.endswith(suffix) and col[:-len(suffix)] in concepts:
                         base, how = col[:-len(suffix)], suffix
                         break
-            c = concepts.get(base)
-            if c is None:
+            if base not in concepts:
                 continue
+            c = concepts[base]
             if how != "_n":
                 unit = datasette_unit(c["unit"], custom)
                 if unit:

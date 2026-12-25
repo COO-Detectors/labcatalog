@@ -31,7 +31,7 @@ import json
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from ..store import Catalog
 
@@ -208,7 +208,7 @@ class ConceptTables:
                 "INSERT OR REPLACE INTO generated_table(name, profile, kind, concept, columns_json, "
                 "built_at) VALUES (?,?,?,?,?,?)",
                 (name, p, kind, concept, spec_json,
-                 datetime.now(timezone.utc).isoformat(timespec="seconds")))
+                 datetime.now(UTC).isoformat(timespec="seconds")))
             st.rebuilt.append(name)
             return True
         if keys:
@@ -227,9 +227,9 @@ class ConceptTables:
     def _create_files(self, name: str, p: str, kind: str, spec: list) -> None:
         cols = ", ".join(f"{q(c)} {SQLTYPE[t]}" for c, t in spec)
         runs = q(table_name(p, "runs"))
-        self.db.execute(f"CREATE TABLE {q(name)} ({_doc(name, p, kind)}content_id TEXT PRIMARY KEY, variant TEXT, "
-                        f"rel_path TEXT, run_key TEXT REFERENCES {runs}(run_key), exposure_key TEXT, "
-                        "has_headers INTEGER, content_present INTEGER"
+        self.db.execute(f"CREATE TABLE {q(name)} ({_doc(name, p, kind)}content_id TEXT PRIMARY KEY, "
+                        f"variant TEXT, rel_path TEXT, run_key TEXT REFERENCES {runs}(run_key), "
+                        "exposure_key TEXT, has_headers INTEGER, content_present INTEGER"
                         + (", " + cols if cols else "") + ")")
         self.db.execute(f"CREATE INDEX {q(name + '_run')} ON {q(name)}(run_key, exposure_key)")
 

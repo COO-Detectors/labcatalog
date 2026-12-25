@@ -1,7 +1,6 @@
 """Discovery in one bounded pass: sampling, and variation detected without per-file state."""
-from labcatalog.discover import Discoverer
+from labcatalog.discover import Discoverer, stats
 from labcatalog.discover import discoverer as disc
-from labcatalog.discover import stats
 from labcatalog.model import Card, FileRecord, Hdu
 
 

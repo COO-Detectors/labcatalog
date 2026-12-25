@@ -1,14 +1,13 @@
 """Known values of text concepts: the vocabulary's open lists, profile-declared extras, the
 `concept_value` table and what `labcatalog check` reports."""
 import pytest
-
-from labcatalog.concepts import MappingError
-from labcatalog.concepts.vocabulary import Concept
-
 from test_concepts import VOCAB, mapping
 from test_extract_discover import lab, posix
 from test_overrides import profiles
 from test_sidecars import profiles_with, tree
+
+from labcatalog.concepts import MappingError
+from labcatalog.concepts.vocabulary import Concept
 
 pytestmark = pytest.mark.filterwarnings("ignore::astropy.io.fits.verify.VerifyWarning")
 
@@ -81,5 +80,6 @@ def test_unmapped_daq_strings_are_reported_until_declared(tmp_path):
                                 "  image_type: {field: imtype, values: {flat: 'DTU flat'}}\n")
     assert lc.resolve().skipped_done == 12
     assert report(lc, "image_type").unknown_values == []
-    assert lc.catalog.db.execute("SELECT origin FROM concept_value WHERE concept='image_type' AND value='flat'"
+    assert lc.catalog.db.execute("SELECT origin FROM concept_value "
+                                 "WHERE concept='image_type' AND value='flat'"
                                  ).fetchall() == [("dtu_v0",)]

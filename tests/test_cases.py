@@ -1,11 +1,10 @@
 """Conditions in expressions (comparisons, three-valued and/or, coalesce) and the `cases:`
 concept source."""
 import pytest
+from test_concepts import VOCAB, hdu, mapping
 
 from labcatalog.concepts import FileView, MappingError
 from labcatalog.concepts.expr import UNKNOWN, ExprError, Missing, compile_condition, compile_expr
-
-from test_concepts import VOCAB, hdu, mapping
 
 pytestmark = pytest.mark.filterwarnings("ignore::astropy.io.fits.verify.VerifyWarning")
 

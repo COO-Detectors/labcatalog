@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 
 from .concepts.tables import table_name
-from .store import Catalog
+from .store import Catalog, DbView
 
 FIXED = {
     "content_id": ("File identity: sha256 of its bytes, or until they are read a provisional "
@@ -109,7 +109,7 @@ TABLE_WHAT = {
 
 
 class CatalogGuide:
-    def __init__(self, catalog: Catalog):
+    def __init__(self, catalog: Catalog | DbView):
         self.catalog, self.db = catalog, catalog.db
 
     def rows(self) -> list[tuple[str, str, str, str | None, str]]:
@@ -119,7 +119,7 @@ class CatalogGuide:
                         "SELECT name, type, unit, description, origin FROM concept")}
         existing = {n for (n,) in self.db.execute(
             "SELECT name FROM sqlite_master WHERE type IN ('table', 'view')")}
-        out = [("", "", "overview", None, OVERVIEW)]
+        out: list[tuple[str, str, str, str | None, str]] = [("", "", "overview", None, OVERVIEW)]
         for name, desc in CORE_TABLES.items():
             if name in existing:
                 out.append((name, "", "core", None, desc))
@@ -173,9 +173,9 @@ class CatalogGuide:
                     if col.endswith(suffix) and col[:-len(suffix)] in concepts:
                         base, how = col[:-len(suffix)], suffix
                         break
-            c = concepts.get(base)
-            if c is None:
+            if base not in concepts:
                 continue
+            c = concepts[base]
             d = c["description"] or base
             if c["origin"] != "vocabulary":
                 d += f" (defined by profile {c['origin']})"

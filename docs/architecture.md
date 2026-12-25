@@ -137,3 +137,15 @@ uv run --extra fits --extra dev --extra serve pytest -q
 The tests build small synthetic FITS trees shaped like the DTU data (`tests/test_extract_discover.py`
 has the builders), so no real data is needed. Tests that serve pages skip without Datasette;
 the POSIX symlink test skips on Windows without the privilege to create symlinks.
+
+## Static checks
+
+```bash
+uv run --no-sync ruff check .
+uv run --no-sync mypy
+```
+
+Both are configured in `pyproject.toml`, pinned by `uv.lock` (extra `dev`) and required in CI.
+ruff only lints; the code is not auto-formatted. `contrib/magis` is excluded, because the exporter
+there must stay byte-identical to the copy on the DAQ machine. mypy checks `src` at its default
+strictness, so functions without annotations are not checked inside.

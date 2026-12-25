@@ -3,14 +3,13 @@ source and `fallback:`."""
 import shutil
 
 import pytest
+from test_concepts import mapping
+from test_extract_discover import PROFILES, RUN, lab, make_tree, posix
 
 from labcatalog import PluginRegistry, ProfileSet
 from labcatalog.concepts import FileView, MappingError
 from labcatalog.config import Profile
 from labcatalog.sidecars import SidecarSpec, lookup, sidecar_specs
-
-from test_concepts import mapping
-from test_extract_discover import PROFILES, RUN, lab, make_tree, posix
 
 pytestmark = pytest.mark.filterwarnings("ignore::astropy.io.fits.verify.VerifyWarning")
 

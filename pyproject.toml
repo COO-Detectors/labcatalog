@@ -12,7 +12,7 @@ dependencies = ["pyyaml>=6"]
 [project.optional-dependencies]
 fits = ["astropy>=5.3"]
 hdf5 = ["h5py>=3.8"]
-dev = ["pytest>=7"]
+dev = ["pytest>=7", "ruff>=0.17", "mypy>=2.5", "types-PyYAML"]
 serve = ["datasette>=0.65,<1"]
 charts = ["datasette>=0.65,<1", "datasette-vega>=0.7", "datasette-dashboards>=0.8"]
 tiled = ["tiled[server,client]>=0.2.25", "astropy>=5.3"]
@@ -37,3 +37,24 @@ fallback_version = "0.0.0"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.mypy]
+files = ["src"]
+python_version = "3.12"
+warn_unused_ignores = true
+
+# Installed, but without type information.
+[[tool.mypy.overrides]]
+module = ["astropy.*", "datasette.*", "h5py.*", "tiled.*", "re._parser"]
+ignore_missing_imports = true
+
+[tool.ruff]
+line-length = 110
+# The MAGIS exporter must stay byte-identical to the copy on the DAQ machine.
+extend-exclude = ["contrib/magis"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["tiled.ndslice.NDSlice"]

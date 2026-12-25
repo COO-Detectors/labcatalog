@@ -95,10 +95,8 @@ class FilenamePattern:
 def _group_dirness(rx: re.Pattern) -> dict[str, bool]:
     """{group name: True if the group sits before a literal `/` at the pattern's top level},
     i.e. it always matches inside a directory name, never the filename."""
-    try:
-        import re._parser as sre
-    except ImportError:          # Python < 3.11
-        import sre_parse as sre  # type: ignore[no-redef]
+    import re._parser as sre
+
     names = {i: n for n, i in rx.groupindex.items()}
     items = list(sre.parse(rx.pattern).data)
 
@@ -203,12 +201,14 @@ class Profile:
             hit = self._first(self.path_patterns, rel_path, search=True)
             if hit is None:
                 return None
-            fields.update(hit[1]); fields["_path"] = hit[0]
+            fields.update(hit[1])
+            fields["_path"] = hit[0]
         if self.patterns:
             hit = self._first(self.patterns, rel_path.rsplit("/", 1)[-1], search=False)
             if hit is None:
                 return None
-            fields.update(hit[1]); fields["_pattern"] = hit[0]
+            fields.update(hit[1])
+            fields["_pattern"] = hit[0]
         self._derive(fields)
         return fields
 
@@ -248,14 +248,14 @@ class Profile:
 
     # -- variants ---------------------------------------------------------------------------
 
-    def variant(self, fields: dict[str, Any] | None) -> str | None:
+    def variant(self, fields: Mapping[str, Any] | None) -> str | None:
         """Value of the `variants.by` field for these fields (e.g. the test type), if any."""
         by = (self.config.get("variants") or {}).get("by")
         if not by or not fields or fields.get(by) is None:
             return None
         return str(fields[by])
 
-    def effective(self, fields: dict[str, Any] | None) -> dict[str, Any]:
+    def effective(self, fields: Mapping[str, Any] | None) -> dict[str, Any]:
         """The profile config with `variants.cases.<variant>` merged over it (as `extends` merges).
         Variants without a case get the profile's defaults."""
         v = self.variant(fields)

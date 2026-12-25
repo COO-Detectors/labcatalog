@@ -60,7 +60,6 @@ class FitsHeaderReader(HeaderReader):
             hdul.close(closed=False)
 
     def read(self, f: BinaryIO) -> list[Hdu]:
-        from astropy.io import fits
 
         out = []
         with self._open(f) as hdul:

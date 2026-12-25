@@ -21,17 +21,17 @@ from __future__ import annotations
 import hashlib
 import json
 import warnings
-from fnmatch import fnmatchcase
 from collections import Counter, defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 from typing import Any
 
 from ..config import Profile, ProfileSet
 from ..model import UNPROFILED, FileRecord
 from ..plugins import PluginRegistry
-from ..sidecars import lookup as sidecar_lookup
 from ..sidecars import SidecarSpec, sidecar_specs
+from ..sidecars import lookup as sidecar_lookup
 from ..store import Catalog, RawHeaderStore
 from .overrides import Override, compile_overrides, merged
 from .sources import FILE_LEVEL, ConceptMapping, FileView, MappingError
@@ -243,7 +243,8 @@ class Resolver:
         extracted = self.raw.extracted()
         files = [f for f in self.catalog.files(profile, source_id)
                  if f.profile != UNPROFILED and f.profile in self.profiles]
-        todo: list[tuple[FileRecord, Plan, tuple]] = []
+        todo: list[tuple[FileRecord, Plan, tuple[str, str, str], dict[str, tuple[str, str, str]],
+                         str, bool, dict[str, bool]]] = []
         touched: dict[str, set[str]] = defaultdict(set)   # profile -> content_ids
         runs: dict[str, set[str]] = defaultdict(set)      # profile -> run_keys
         scope: set[str] = set()
@@ -319,7 +320,7 @@ class Resolver:
                 hdus[cid].append(h)
             for cid, t in self.raw.tables(cids):
                 tables[cid].append(t)
-            quals = set()
+            quals: set[tuple[str, str, str]] = set()   # (profile, concept, qualifier)
             run_rows: dict[tuple[str, str, str], list] = {}
             for f, plan, keys, sc, fhash, has, present in batch:
                 data = {n: self._sidecar(*sc[n][:2]) for n in plan.sidecars if n in sc}
@@ -352,7 +353,7 @@ class Resolver:
                 changed.append((now, cid, p))
         if changed:
             self.catalog.set_presence(changed)
-            for now, cid, p in changed:
+            for _now, cid, p in changed:
                 scope.add(p)
                 touched[p].add(cid)
                 run = prev.get((cid, p), (None, (None, None, None)))[1][1]
@@ -370,12 +371,12 @@ class Resolver:
                                            None if source_id is None else seen_runs[p])
             if source_id is None:
                 self._warn_unmatched(self.profiles[p], matched[p])
-        tables = ConceptTables(self.catalog)
-        st.tables = tables.update(
+        generated = ConceptTables(self.catalog)
+        st.tables = generated.update(
             scope, touched, runs, full=force,
             indexes={p: (self.profiles[p].get("browse") or {}).get("indexes") for p in scope})
         for p in sorted(self.catalog.generated_profiles() - set(self.profiles)):
-            st.tables.dropped += tables.drop_profile(p)  # the profile is gone
+            st.tables.dropped += generated.drop_profile(p)  # the profile is gone
         self.catalog.commit()
         st.warnings = sorted(self._warned) + st.tables.warnings
         return st
@@ -385,10 +386,10 @@ class Resolver:
         sidecars: [{sidecar: NAME, path: a.b}]`, path optional) into `run_sidecar`, for every run
         that has the sidecar. Unchanged sidecars (same content and form) are not re-read."""
         wanted = ((prof.get("browse") or {}).get("run_page") or {}).get("sidecars") or []
-        specs = {}
+        specs: dict[str, SidecarSpec] = {}
         for fields in prof.variant_fields():
-            for sc in sidecar_specs(prof, fields):
-                specs.setdefault(sc.name, sc)
+            for spec in sidecar_specs(prof, fields):
+                specs.setdefault(spec.name, spec)
         items = []
         for w in wanted:
             name, path = str(w.get("sidecar", "")), str(w.get("path") or "")
@@ -460,7 +461,7 @@ class Resolver:
             return got.get(name, [])
 
         view.concept = concept
-        out = []
+        out: list[tuple[str, str, int, Any]] = []
         for name in [c for c in ov if c not in plan.mappings]:
             got[name] = [("", FILE_LEVEL, ov[name][0])]   # None = cleared: decided empty
             out.extend((name, q, idx, x) for q, idx, x in got[name])
@@ -511,7 +512,9 @@ class Resolver:
         self.catalog.store_vocabulary(allc.values())
         rows = {(c.name, v, c.origin): d for c in allc.values() for v, d in c.values}
         for plan in self._plans.values():
-            for n, vals in (plan.values if plan is not None else {}).items():
+            if plan is None:
+                continue
+            for n, vals in plan.values.items():
                 for v, d in vals.items():
                     rows.setdefault((n, v, plan.profile), d)
         self.catalog.store_concept_values([(*k, d) for k, d in sorted(rows.items())])

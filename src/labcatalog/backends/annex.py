@@ -3,11 +3,15 @@ from __future__ import annotations
 import os
 import posixpath
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
-from typing import BinaryIO, Iterator
+from typing import TYPE_CHECKING, BinaryIO
 
 from ..identity import annex_key_info, hash_file, parse_annex_key, provisional_id
 from .base import Backend, Entry
+
+if TYPE_CHECKING:
+    from ..config import SourceConfig
 
 _POINTER_MAX = 1024  # annex pointers are one short line; anything larger is content
 # Symlinks made by WSL (or Cygwin-style LX links) on an NTFS volume: Windows cannot follow or
@@ -53,7 +57,7 @@ class AnnexBackend(Backend):
 
     type = "annex"
 
-    def __init__(self, source):
+    def __init__(self, source: SourceConfig):
         super().__init__(source)
         self.root = Path(source.root).absolute()
         self.top = next((d for d in (self.root, *self.root.parents) if (d / ".git").exists()),
@@ -75,7 +79,7 @@ class AnnexBackend(Backend):
             except (OSError, subprocess.CalledProcessError):
                 return None
             objs = Path(gd) / "annex" / "objects"
-            for dirpath, dirs, files in os.walk(objs):
+            for dirpath, _dirs, files in os.walk(objs):
                 for f in files:  # .../<key>/<key>
                     if f == os.path.basename(dirpath):
                         self._objects[f] = Path(dirpath) / f

@@ -55,7 +55,7 @@ class ConceptReport:
         if self.with_value < self.files:
             out.append(f"no value in {self.files - self.with_value} of {self.files} files, "
                        f"e.g. {', '.join(self.missing_examples)}")
-        if self.out_of_range:
+        if self.out_of_range and self.range:
             r = f"[{_fmt(self.range[0])}, {_fmt(self.range[1])}]" + (f" {self.unit}" if self.unit else "")
             eg = ", ".join(f"{p}: {_fmt(v)}" for p, v in self.out_of_range_examples)
             out.append(f"{self.out_of_range} values outside the plausible {r}, e.g. {eg}")

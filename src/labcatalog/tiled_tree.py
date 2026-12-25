@@ -89,6 +89,15 @@ class _Container(Mapping):
     def structure(self):
         return None
 
+    def _count(self) -> int:
+        raise NotImplementedError
+
+    def _keys(self, offset: int, limit: int) -> list[str]:
+        raise NotImplementedError
+
+    def _get(self, key: str) -> Any:
+        raise NotImplementedError
+
     # Mapping protocol, over the lazy methods
     def __len__(self) -> int:
         return self._count()
@@ -122,13 +131,13 @@ class _Container(Mapping):
     def _items_slice(self, start, stop, direction, page_size=None):
         return ((k, self[k]) for k in self._slice(start, stop, direction))
 
-    def keys(self):  # type: ignore[override]
+    def keys(self):
         return KeysView(lambda: len(self), self._keys_slice)
 
-    def values(self):  # type: ignore[override]
+    def values(self):
         return ValuesView(lambda: len(self), self._items_slice)
 
-    def items(self):  # type: ignore[override]
+    def items(self):
         return ItemsView(lambda: len(self), self._items_slice)
 
     def search(self, query):
@@ -221,7 +230,8 @@ class ProfileNode(_Container):
 
     def children(self, prefix: str) -> list[str]:
         if prefix not in self._children:
-            n, seen = len(prefix), {}
+            n = len(prefix)
+            seen: dict[str, None] = {}   # an ordered set
             for k in self.run_keys:
                 if k.startswith(prefix) and len(k) > n:
                     seen.setdefault(k[n:].split("/", 1)[0], None)

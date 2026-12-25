@@ -4,8 +4,9 @@
 Parsed once with `ast` into a closure. Allowed: numbers, quoted text, true/false (`True`,
 `False`), + - * /, unary minus, parentheses, min/max/abs/round, comparisons (== != < <= > >=,
 chains like `0 < x < 5`), `in` / `not in` with a literal tuple or list, and `and` / `or` /
-`not`, and coalesce(a, b, ...) = the first argument that has a value. Names are looked up through a callback, so what a name means (header keyword, path field,
-other concept) is decided by the caller:
+`not`, and coalesce(a, b, ...) = the first argument that has a value. Names are looked up
+through a callback, so what a name means (header keyword, path field, other concept) is decided
+by the caller:
   NAME            a header keyword of the primary HDU
   field.NAME      a path/filename field
   concept.NAME    another concept of the same file
@@ -34,7 +35,7 @@ Lookup = Callable[[str, str], Any]  # (namespace, name) -> value; raises Missing
 
 _BIN = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
         ast.Div: operator.truediv}
-_FUNCS = {"min": min, "max": max, "abs": abs, "round": round}
+_FUNCS: dict[str, Callable[..., Any]] = {"min": min, "max": max, "abs": abs, "round": round}
 NAMESPACES = ("field", "concept")
 ALLOWED = ("numbers, text, True/False, + - * /, min/max/abs/round, comparisons, in (...), "
            "and/or/not, coalesce(...), names, field.X, concept.X, kw('X')")
@@ -129,23 +130,27 @@ def compile_expr(text: str) -> tuple[Callable[[Lookup], Any], set[tuple[str, str
         if isinstance(n, (ast.Tuple, ast.List)) and all(
                 isinstance(e, ast.Constant) and isinstance(e.value, (int, float, str))
                 for e in n.elts):
-            return tuple(e.value for e in n.elts)
+            return tuple(e.value for e in n.elts if isinstance(e, ast.Constant))
         raise ExprError(f"{text!r}: `in` needs a literal tuple or list, not "
                         f"{ast.unparse(n)!r}")
 
+    def const(v: Any) -> Callable[[Lookup], Any]:
+        return lambda lk: v
+
+    def name(ns: str, k: str) -> Callable[[Lookup], Any]:
+        names.add((ns, k))
+        return lambda lk: lk(ns, k)
+
     def build(n: ast.AST) -> Callable[[Lookup], Any]:
         if isinstance(n, ast.Constant) and isinstance(n.value, (bool, int, float, str)):
-            v = n.value
-            return lambda lk: v
+            return const(n.value)
         if isinstance(n, ast.Name):
             if n.id in ("True", "False"):  # already Constants in Python 3; kept for clarity
-                return lambda lk, v=(n.id == "True"): v
-            names.add(("", n.id))
-            return lambda lk, k=n.id: lk("", k)
+                return const(n.id == "True")
+            return name("", n.id)
         if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) \
                 and n.value.id in NAMESPACES:
-            names.add((n.value.id, n.attr))
-            return lambda lk, ns=n.value.id, k=n.attr: lk(ns, k)
+            return name(n.value.id, n.attr)
         if isinstance(n, ast.BinOp) and type(n.op) in _BIN:
             f, a, b = _BIN[type(n.op)], build(n.left), build(n.right)
             return lambda lk: f(_num(a(lk)), _num(b(lk)))
@@ -174,12 +179,11 @@ def compile_expr(text: str) -> tuple[Callable[[Lookup], Any], set[tuple[str, str
             return boolop
         if isinstance(n, ast.Compare):
             ops, terms = [], [build(n.left)]
-            for op, right in zip(n.ops, n.comparators):
+            for op, right in zip(n.ops, n.comparators, strict=True):
                 if type(op) not in _CMP:
                     raise ExprError(f"{text!r}: {type(op).__name__} is not allowed")
                 if isinstance(op, (ast.In, ast.NotIn)):
-                    items = literal_items(right)
-                    terms.append(lambda lk, items=items: items)
+                    terms.append(const(literal_items(right)))
                 else:
                     terms.append(build(right))
                 ops.append(_CMP[type(op)])
@@ -196,9 +200,7 @@ def compile_expr(text: str) -> tuple[Callable[[Lookup], Any], set[tuple[str, str
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and not n.keywords:
             if n.func.id == "kw" and len(n.args) == 1 and isinstance(n.args[0], ast.Constant) \
                     and isinstance(n.args[0].value, str):
-                k = n.args[0].value
-                names.add(("", k))
-                return lambda lk: lk("", k)
+                return name("", n.args[0].value)
             if n.func.id == "coalesce" and n.args:
                 args = [build(a) for a in n.args]
 
@@ -210,8 +212,8 @@ def compile_expr(text: str) -> tuple[Callable[[Lookup], Any], set[tuple[str, str
                     raise Missing("coalesce")
                 return coalesce
             if n.func.id in _FUNCS:
-                f, args = _FUNCS[n.func.id], [build(a) for a in n.args]
-                return lambda lk: f(*(_num(a(lk)) for a in args))
+                fn, args = _FUNCS[n.func.id], [build(a) for a in n.args]
+                return lambda lk: fn(*(_num(a(lk)) for a in args))
         raise ExprError(f"{text!r}: {ast.unparse(n)!r} is not allowed ({ALLOWED})")
 
     return build(tree), names

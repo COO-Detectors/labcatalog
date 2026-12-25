@@ -4,13 +4,12 @@ import io
 
 import numpy as np
 import pytest
+from test_extract_discover import lab, posix
 
 from labcatalog.concepts import MappingError
 from labcatalog.concepts.sources import ConceptMapping
 from labcatalog.concepts.vocabulary import Vocabulary
 from labcatalog.extract.hdf5 import Hdf5HeaderReader
-
-from test_extract_discover import lab, posix
 
 h5py = pytest.importorskip("h5py")
 
@@ -182,7 +181,8 @@ def test_magis_light_source_rules(tmp_path):
                     dict(shutter=True, exposure_us=1.0)),
         "qe_shut": ("cameras/QE/230300156/2024-09-20_13-04-17/MAGISQE-001-0_2024-09-20_14-05-56.H5",
                     dict(shutter=False, exposure_us=2.0)),
-        "superflat": ("cameras/superflat/240402597/2025-09-12_10-37-22/MAGISSuperflat-000-0_2025-09-12_11-37-30.H5",
+        "superflat": ("cameras/superflat/240402597/2025-09-12_10-37-22/"
+                      "MAGISSuperflat-000-0_2025-09-12_11-37-30.H5",
                       dict(exposure_us=3.0)),
         "etalon": ("cameras/etalon/231800584/2025-05-13_09-06-40/MAGISDark-000-0_2025-05-13_10-07-00.H5",
                    dict(exposure_us=4.0)),

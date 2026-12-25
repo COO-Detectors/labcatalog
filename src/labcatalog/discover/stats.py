@@ -10,6 +10,7 @@ import json
 import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from typing import Any
 
 from ..model import FileRecord, Hdu
 from .values import DATETIME, classify, guess_unit, infer_type, is_structural, norm, tidy_number
@@ -29,17 +30,23 @@ class KeywordStats:
                  "overflow", "nmin", "nmax", "dtmin", "dtmax", "per_hdu", "per_file",
                  "cur_file", "file_val", "cur_run", "run_val", "sample_first", "sample_vals")
 
-    def __init__(self):
-        self.classes = Counter(); self.values = Counter(); self.comments = Counter()
+    def __init__(self) -> None:
+        self.classes: Counter[str] = Counter()
+        self.values: Counter[str] = Counter()     # JSON text of the value
+        self.comments: Counter[str | None] = Counter()
         self.present = self.dup = self.conflict = 0
-        self.conflict_ex = None
+        self.conflict_ex: list[Any] | None = None
         self.overflow = False
-        self.nmin = self.nmax = None       # running numeric range
-        self.dtmin = self.dtmax = None     # running datetime range (ISO strings)
+        self.nmin: float | None = None     # running numeric range
+        self.nmax: float | None = None
+        self.dtmin: str | None = None      # running datetime range (ISO strings)
+        self.dtmax: str | None = None
         self.per_hdu = False               # some file has two values across its HDUs
         self.per_file = False              # some run has two values across its files
-        self.cur_file = self.cur_run = None
-        self.file_val = self.run_val = None
+        self.cur_file: str | None = None
+        self.cur_run: str | None = None
+        self.file_val: Any = None
+        self.run_val: Any = None
         self.sample_first: dict = {}       # sampled content_id -> first value (first HDU)
         self.sample_vals: dict = {}        # sampled content_id -> set of values, only when >1
 
@@ -97,7 +104,9 @@ class KeywordStats:
             return parts[0]
         t = cls()
         for s in parts:
-            t.classes += s.classes; t.present += s.present; t.dup += s.dup
+            t.classes += s.classes
+            t.present += s.present
+            t.dup += s.dup
             t.conflict += s.conflict
             t.conflict_ex = t.conflict_ex or s.conflict_ex
             for k, v in s.values.items():
@@ -105,12 +114,13 @@ class KeywordStats:
                     t.values[k] += v
                 else:
                     t.overflow = True
-            for k, v in s.comments.items():
-                if k in t.comments or len(t.comments) < MAX_COMMENTS:
-                    t.comments[k] += v
+            for text, v in s.comments.items():
+                if text in t.comments or len(t.comments) < MAX_COMMENTS:
+                    t.comments[text] += v
             t.overflow |= s.overflow
-            t.per_hdu |= s.per_hdu; t.per_file |= s.per_file
-            for a, b, f in (("nmin", "nmax", float), ("dtmin", "dtmax", str)):
+            t.per_hdu |= s.per_hdu
+            t.per_file |= s.per_file
+            for a, b in (("nmin", "nmax"), ("dtmin", "dtmax")):
                 lo, hi = getattr(s, a), getattr(s, b)
                 if lo is not None:
                     cur = getattr(t, a)
@@ -143,7 +153,8 @@ class KeywordStats:
                      if fn in f.fields and f.content_id in self.sample_first]
             if len(pairs) < 2:
                 continue
-            fvals = {p[0] for p in pairs}; avals = {p[1] for p in pairs}
+            fvals = {p[0] for p in pairs}
+            avals = {p[1] for p in pairs}
             # A field that (nearly) identifies the file determines everything: uninformative.
             if len(fvals) < 2 or len(fvals) > 0.5 * len(pairs):
                 continue
@@ -152,7 +163,8 @@ class KeywordStats:
                 continue
             f2a, a2f = defaultdict(set), defaultdict(set)
             for fv, av in pairs:
-                f2a[fv].add(av); a2f[av].add(fv)
+                f2a[fv].add(av)
+                a2f[av].add(fv)
             fd = all(len(v) == 1 for v in f2a.values())
             rd = all(len(v) == 1 for v in a2f.values())
             if fd and all(fv == av for fv, av in pairs):
@@ -188,7 +200,7 @@ class KeywordStats:
         e["presence"] = round(self.present / n_hdus, 4) if n_hdus else 0
         e["cardinality"] = f">{MAX_DISTINCT}" if self.overflow else len(self.values)
         e["varies"] = varies
-        if typ in ("int", "float") and self.nmin is not None:
+        if typ in ("int", "float") and self.nmin is not None and self.nmax is not None:
             e["min"], e["max"] = tidy_number(self.nmin), tidy_number(self.nmax)
         elif typ == "datetime" and self.dtmin is not None:
             e["min"], e["max"] = self.dtmin, self.dtmax
@@ -197,7 +209,7 @@ class KeywordStats:
         if top_comment:
             e["comment"] = top_comment
         if self.dup:
-            d = {"hdus": self.dup, "conflicting": self.conflict}
+            d: dict[str, Any] = {"hdus": self.dup, "conflicting": self.conflict}
             if self.conflict_ex:
                 d["example"] = self.conflict_ex[:4]
             e["duplicates"] = d
@@ -240,7 +252,7 @@ class ScopeStats:
         self.members[hdu.extname or f"#{hdu.index}"] += 1
         self.hdus += 1
         occ: dict[str, list] = defaultdict(list)
-        hdr = {}
+        hdr: dict[str, Any] = {}
         for kw, vtype, value, comment in hdu.cards:
             if vtype == "commentary":
                 self.commentary += 1
@@ -267,8 +279,12 @@ class ScopeStats:
         out.keywords = {kw: KeywordStats.merged([p.keywords[kw] for p in parts
                                                  if kw in p.keywords]) for kw in names}
         for p in parts:
-            out.members += p.members; out.hdus += p.hdus
-            out.shapes += p.shapes; out.columns += p.columns; out.column_orders += p.column_orders; out.commentary += p.commentary
+            out.members += p.members
+            out.hdus += p.hdus
+            out.shapes += p.shapes
+            out.columns += p.columns
+            out.column_orders += p.column_orders
+            out.commentary += p.commentary
         return out
 
     def report(self, field_names: list[str], n_files: int) -> dict:

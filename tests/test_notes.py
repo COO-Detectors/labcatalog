@@ -1,20 +1,25 @@
 """Notes: the file format, `labcatalog note` (key checks, git push), ingest, pages, packages."""
-import asyncio
 import socket
 import sqlite3
 import subprocess
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
-
-from labcatalog.cli import main
-from labcatalog.notes import (CatalogChecker, DatasetteChecker, Note, NoteError, parse_note,
-                              tilde_encode, write_note)
-
 from test_datasette_plugin import catalog, serve
 from test_extract_discover import RUN
+
+from labcatalog.cli import main
+from labcatalog.notes import (
+    CatalogChecker,
+    DatasetteChecker,
+    Note,
+    NoteError,
+    parse_note,
+    tilde_encode,
+    write_note,
+)
 
 pytestmark = pytest.mark.filterwarnings("ignore::astropy.io.fits.verify.VerifyWarning")
 
@@ -39,7 +44,7 @@ def test_write_checks_the_key_in_a_catalog_file(tmp_path):
     notes = tmp_path / "notes"
     notes.mkdir()
     chk = CatalogChecker.open(lc.catalog.path)
-    when = datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc)
+    when = datetime(2026, 12, 24, 10, 0, tzinfo=UTC)
     p = write_note(notes, RUN, "Run note.", tags=["t1"], checker=chk, author="A", now=when)
     assert p.parent == notes / "2026" and p.name.startswith("20261224-100000-run-note-")
     n = parse_note(p.read_text())
@@ -169,6 +174,7 @@ def test_check_against_a_served_catalog(tmp_path):
     """--catalog-url: Datasette's own JSON API (metadata + row URLs), over real HTTP."""
     import uvicorn
     from datasette.app import Datasette
+
     from labcatalog.browse import DatasetteMetadata
     lc, *_ = catalog(tmp_path)
     md = DatasetteMetadata(lc.catalog, lc.profiles).build("cat")

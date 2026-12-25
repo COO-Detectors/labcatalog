@@ -2,12 +2,11 @@
 import shutil
 
 import pytest
+from test_extract_discover import PROFILES, RUN, lab, posix
+from test_sidecars import tree
 
 from labcatalog import ProfileSet
 from labcatalog.concepts import MappingError
-
-from test_extract_discover import PROFILES, RUN, lab, posix
-from test_sidecars import tree
 
 pytestmark = pytest.mark.filterwarnings("ignore::astropy.io.fits.verify.VerifyWarning")
 

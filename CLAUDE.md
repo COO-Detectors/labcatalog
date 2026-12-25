@@ -447,6 +447,11 @@ nice to have, the server never runs there). Python >= 3.12 required (decided by 
 2026-12-24). Version from git tags via setuptools-scm (`_version.py` generated, gitignored;
 fallback 0.0.0); first tag v0.1.0a1 (alpha). Re-run `uv lock` after
 changing dependencies, or `--locked` fails in CI.
+Static checks (decided by the user, 2026-12-25): ruff lint (E, F, W, I, B, UP; 110 columns) and
+mypy (default strictness, `src` only), configured in pyproject.toml, tools in the `dev` extra, a
+required CI job (`static`). Run `uv run --no-sync ruff check .` and `uv run --no-sync mypy`
+before committing. No auto-formatter and no pre-commit hooks. contrib/magis is excluded from ruff
+(the exporter must stay byte-identical to the DAQ copy).
 
 Learned from real DTU data (D:/testdata/DTU_dettest2, a datalad/git-annex repo):
 - Annex keys are **MD5E**, so content_id needs hashing (`on_other_backend: compute`). On Windows

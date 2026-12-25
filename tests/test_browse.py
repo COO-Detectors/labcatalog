@@ -3,13 +3,12 @@ import shutil
 
 import pytest
 import yaml
+from test_concepts import resolved
+from test_extract_discover import PROFILES
 
 from labcatalog import ProfileSet
 from labcatalog.browse import DatasetteMetadata, datasette_unit
 from labcatalog.cli import main
-
-from test_concepts import resolved
-from test_extract_discover import PROFILES
 
 pytestmark = pytest.mark.filterwarnings("ignore::astropy.io.fits.verify.VerifyWarning")
 
@@ -41,7 +40,8 @@ def test_metadata_from_a_resolved_catalog(tmp_path):
                               "content_present"]
     runs = tables["dtu_v0__runs"]
     assert runs["units"]["back_bias_min"] == "V" and "led_n" not in runs["units"]
-    assert set(runs["columns"]) == {"n_files", "n_with_headers", "n_present", "n_exposures"}  # convention in text
+    # convention in text
+    assert set(runs["columns"]) == {"n_files", "n_with_headers", "n_present", "n_exposures"}
     assert "<c>_min" in runs["description"] and runs["sort_desc"] == "timestamp_min"
     piv = tables["dtu_v0__bias_voltage"]
     assert piv["units"] == {"XVN1": "V", "XVP2": "V"}
@@ -95,8 +95,7 @@ def test_dashboards_generated_from_the_catalog(tmp_path):
     """datasette-dashboards config per profile: one run (numeric core concepts per file, run
     key filter defaulting to the latest run) and all runs (SQL-binned histograms, run ranges,
     files per run, split by test type); profile `browse.plots` picks concepts or turns it off."""
-    import sqlite3
-    from test_extract_discover import lab, posix, make_tree
+    from test_extract_discover import lab, make_tree, posix
     root = tmp_path / "dtu"
     make_tree(root, slots=(1, 2), levels=(0.0, 1.514))
     lc, src = lab(tmp_path), posix(root)

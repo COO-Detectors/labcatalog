@@ -5,7 +5,7 @@ from __future__ import annotations
 import zlib
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from ..config import ProfileSet
 from ..model import Card, FileRecord, Hdu, TableData
@@ -13,7 +13,6 @@ from ..store import Catalog, RawHeaderStore
 from .registry import Registry
 from .stats import FAMILY, ScopeStats
 from .values import natural_key
-
 
 SAMPLE_FILES = 5_000  # files whose per-file values are kept (relations, aliases)
 STREAM_BATCH = 500
@@ -33,7 +32,7 @@ def table_rows_hdu(t: TableData) -> Hdu:
     for n, row in enumerate(t.rows):
         key, label, values = row[0], row[1], row[2:]
         name = str(key).strip() if key not in (None, "") else f"#{n}"
-        for col, v in zip(t.columns, values):
+        for col, v in zip(t.columns, values, strict=False):
             cards.append(Card(f"{name}.{col}", _vtype(v), v, label or None))
     return Hdu(t.hdu_index, "table_rows", f"{t.extname}.rows", None, cards)
 
@@ -58,7 +57,7 @@ class Discoverer:
         for f in files:
             groups[group(f)].append(f)
         del files
-        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        now = datetime.now(UTC).isoformat(timespec="seconds")
         regs = {}
         for (prof, variant), pf in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")):
             pf.sort(key=lambda f: (f.run, f.content_id))  # the stream must arrive run by run
@@ -97,7 +96,7 @@ class Discoverer:
         run_first: dict[tuple, dict] = defaultdict(dict)  # (family, kw) -> {scope key: first value}
         done_file: dict[tuple, set] = defaultdict(set)
         done_run: dict[tuple, set] = defaultdict(set)
-        state = {"cid": None, "run": None}
+        state: dict[str, str | None] = {"cid": None, "run": None}
         file_first: dict[tuple, dict] = {}
 
         def end_file() -> None:

@@ -35,7 +35,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -265,10 +265,10 @@ def write_note(notes: Path | str, key: str, text: str, *, tags: list[str] | None
                             + "; check the key, or use --no-check to write it anyway")
         if profile is None and len(found) == 1:
             profile = found[0]
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     note = Note(ttype, key, text.strip(), kind, list(tags or []), profile,
                 author or default_author(notes),
-                now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+                now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
     parse_note(note.render(), "the new note")          # same rules as ingest
     path = note_path(notes, now, note.body)
     path.parent.mkdir(parents=True, exist_ok=True)

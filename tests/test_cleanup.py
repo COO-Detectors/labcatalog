@@ -3,11 +3,10 @@ import shutil
 
 import pytest
 import yaml
-
-from labcatalog import ProfileSet
-
 from test_concepts import resolved
 from test_extract_discover import PROFILES, RUN
+
+from labcatalog import ProfileSet
 
 pytestmark = pytest.mark.filterwarnings("ignore::astropy.io.fits.verify.VerifyWarning")
 

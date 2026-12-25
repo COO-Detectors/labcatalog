@@ -8,9 +8,10 @@ fetched). Sources are tried in the order given, so a fast local source can be pu
 """
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO, Callable, Iterable
+from typing import BinaryIO
 
 from .backends.base import Backend
 

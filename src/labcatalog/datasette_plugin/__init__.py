@@ -77,6 +77,8 @@ def tiled_links(base: str, profile: str, run_key: str | None = None,
         return {"hdus": f"{api}/search/by_content/{cid}",
                 "metadata": f"{api}/metadata/by_content/{cid}",
                 "python": f'c["by_content"]["{content_id}"]'}
+    if run_key is None:
+        raise ValueError("tiled_links needs a run key or a content_id")
     key = quote(run_key.replace("/", "~"), safe="~")
     return {"files": f"{api}/search/{quote(profile)}/{key}",
             "metadata": f"{api}/metadata/{quote(profile)}/{key}",
@@ -193,7 +195,7 @@ def extra_template_vars(template, database, table, view_name, request, datasette
         exposures = [{
             "link": datasette.urls.row(database, t["exposures"],
                                        f"{tilde_encode(run_key)},{tilde_encode(r[0])}"),
-            "values": [fmt(v, digits, units.get(c)) for c, v in zip(cols, r)],
+            "values": [fmt(v, digits, units.get(c)) for c, v in zip(cols, r, strict=True)],
         } for r in rows]
         sidecars = []
         for name, path, vj in await db.execute(

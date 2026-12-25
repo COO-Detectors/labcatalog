@@ -4,12 +4,11 @@ import hashlib
 import shutil
 
 import pytest
+from test_extract_discover import RUN, TS, dtu_primary, fits_bytes, lab, posix
 
 from labcatalog.config import SourceConfig
 from labcatalog.identity import is_provisional, provisional_id
 from labcatalog.notes import CatalogChecker, NoteIngest, target_type_of
-
-from test_extract_discover import RUN, TS, dtu_primary, fits_bytes, lab, posix
 
 pytestmark = pytest.mark.filterwarnings("ignore::astropy.io.fits.verify.VerifyWarning")
 

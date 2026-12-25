@@ -91,7 +91,7 @@ class Extractor:
                 break
             cid, ts = row.content_id, self.table_specs(row)
 
-            def tables_due(c: str | None) -> bool:
+            def tables_due(c: str | None, ts=ts) -> bool:
                 if not ts or not tags:  # nothing declared, or no reader reads tables
                     return False
                 prev = tdone.get(c) if c else None
@@ -131,7 +131,7 @@ class Extractor:
                     except Exception as e:  # keep going; the error is recorded per file
                         err = f"{type(e).__name__}: {e}"
                         st.errors += 1
-                if tables_due(cid) and reader.tables_version:
+                if ts and tables_due(cid) and reader.tables_version:
                     specs, h = ts
                     f.seek(0)
                     try:
@@ -151,6 +151,8 @@ class Extractor:
                 st.extracted += 0 if err else 1
             work += 1
             if work % self.COMMIT_EVERY == 0:
-                self.raw.commit(); self.catalog.commit()
-        self.raw.commit(); self.catalog.commit()
+                self.raw.commit()
+                self.catalog.commit()
+        self.raw.commit()
+        self.catalog.commit()
         return st

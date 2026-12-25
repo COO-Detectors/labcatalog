@@ -6,6 +6,7 @@ import pytest
 
 pytest.importorskip("tiled.server.app")
 
+from test_extract_discover import PROFILES, RUN, make_tree, posix  # noqa: E402
 from tiled.client import Context, from_context  # noqa: E402
 from tiled.client.utils import ClientError  # noqa: E402
 from tiled.queries import Comparison, Eq, In  # noqa: E402
@@ -13,8 +14,6 @@ from tiled.server.app import build_app  # noqa: E402
 
 from labcatalog import LabCatalog, ProfileSet  # noqa: E402
 from labcatalog.tiled_tree import CatalogTree, _common_dir, _image_structure  # noqa: E402
-
-from test_extract_discover import PROFILES, RUN, make_tree, posix  # noqa: E402
 
 pytestmark = pytest.mark.filterwarnings("ignore::astropy.io.fits.verify.VerifyWarning")
 

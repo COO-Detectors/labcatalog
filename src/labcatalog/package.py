@@ -29,15 +29,15 @@ import sqlite3
 import tarfile
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from .browse import DatasetteMetadata
 from .guide import CatalogGuide
 from .notes import rebuild_search
+from .store import DbView
 
 if TYPE_CHECKING:
     from .app import LabCatalog
@@ -207,7 +207,7 @@ class Packager:
         describes a table that is not there), add planner statistics, freeze the journal."""
         c = sqlite3.connect(path)
         try:
-            view = SimpleNamespace(db=c)          # the generators only need .db
+            view = DbView(c)          # the generators only need .db
             if c.execute("SELECT 1 FROM sqlite_master WHERE name='annotation'").fetchone():
                 rebuild_search(c)
             CatalogGuide(view).write()
@@ -261,7 +261,7 @@ class Packager:
             c.close()
         return {
             "name": name,
-            "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "labcatalog_version": _labcatalog_version(),
             "last_resolved_at": last,
             "sources": sources,

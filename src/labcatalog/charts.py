@@ -103,7 +103,7 @@ class Dashboards:
         xenc = ({"field": "timestamp", "type": "temporal"} if x else
                 {"field": "frame", "type": "quantitative", "title": "file (path order)"})
         order = "timestamp" if x else "rel_path"
-        xsel = "timestamp" if x else f"ROW_NUMBER() OVER (ORDER BY rel_path) AS frame"
+        xsel = "timestamp" if x else "ROW_NUMBER() OVER (ORDER BY rel_path) AS frame"
         for c in plot:
             charts[c] = {
                 "title": f"{c} per file", "db": db_name, "library": "vega-lite",

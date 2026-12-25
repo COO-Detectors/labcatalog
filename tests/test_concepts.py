@@ -6,7 +6,7 @@ import yaml
 
 from labcatalog import PluginRegistry, ProfileSet
 from labcatalog.concepts import ConceptMapping, FileView, MappingError, Vocabulary
-from labcatalog.concepts.expr import ExprError, Missing, compile_expr
+from labcatalog.concepts.expr import ExprError, compile_expr
 from labcatalog.concepts.units import UnitError, convert
 from labcatalog.model import Card, Hdu, TableData
 

@@ -238,7 +238,8 @@ def test_completeness_flags_missing_file(tmp_path):
 def test_same_content_two_sources_share_id(tmp_path):
     """Migration: identical bytes at two sources give one file_content row, two locations."""
     a, b = tmp_path / "a", tmp_path / "b"
-    make_dtu(a, slots=[1]); make_dtu(b, slots=[1])
+    make_dtu(a, slots=[1])
+    make_dtu(b, slots=[1])
     lc = lab()
     for sid, r in (("a", a), ("b", b)):
         lc.scan(posix(r, id=sid, pending_ok=False))
@@ -302,8 +303,9 @@ def test_completeness_is_per_run(tmp_path):
     lc = lab()
     src = posix(root, pending_ok=True)
     lc.scan(src)
-    assert lc.completeness(src) == ["dtu_v0: DTU_fullfp_bringup/PTC/SCI/20260101-000000: slot 1: 1 files (expected 2)",
-                                    "dtu_v0: DTU_fullfp_bringup/PTC/SCI/20260102-000000: slot 2: 1 files (expected 2)"]
+    runs = "dtu_v0: DTU_fullfp_bringup/PTC/SCI"
+    assert lc.completeness(src) == [f"{runs}/20260101-000000: slot 1: 1 files (expected 2)",
+                                    f"{runs}/20260102-000000: slot 2: 1 files (expected 2)"]
 
 
 def test_rescan_prunes_and_supersedes(tmp_path):

@@ -2,12 +2,11 @@
 import shutil
 
 import pytest
+from test_concepts import resolved
+from test_extract_discover import PROFILES, make_tree
 
 from labcatalog.concepts.tables import _columns
 from labcatalog.config import Profile, ProfileSet
-
-from test_concepts import resolved
-from test_extract_discover import PROFILES, make_tree
 
 pytestmark = pytest.mark.filterwarnings("ignore::astropy.io.fits.verify.VerifyWarning")
 

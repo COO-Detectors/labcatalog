@@ -91,7 +91,7 @@ def cmd_discover(args) -> int:
         if not regs:
             print("nothing to discover: run `labcatalog extract` first")
             return 1
-        for name, reg in regs.items():
+        for reg in regs.values():
             print("\n".join(reg.summary()))
             if args.out:
                 reg_path, draft_path = lc.write_discovery(reg, args.out)
@@ -211,12 +211,13 @@ def cmd_tiled(args) -> int:
 
 
 def cmd_note(args) -> int:
-    from .notes import CatalogChecker, DatasetteChecker, NoteError, write_note
+    from .notes import CatalogChecker, DatasetteChecker, KeyChecker, NoteError, write_note
     text = sys.stdin.read() if args.text == "-" else args.text
     notes = args.notes or os.environ.get("LABCATALOG_NOTES")
     if not notes:
         sys.exit("labcatalog: give --notes DIR (a clone of the notes repository) or set "
                  "LABCATALOG_NOTES")
+    checker: KeyChecker | None
     try:
         if args.catalog_url:
             checker = DatasetteChecker(args.catalog_url, os.environ.get("LABCATALOG_TOKEN"))
@@ -249,7 +250,7 @@ def cmd_notes(args) -> int:
     print(f"notes={st.notes} orphans={len(st.orphans)} invalid={len(st.invalid)}")
     for nid, ttype, key in st.orphans:
         print(f"  ORPHAN {nid}: no {ttype} {key} in this catalog")
-    for path, err in st.invalid:
+    for _path, err in st.invalid:
         print(f"  INVALID {err}")
     return 0
 

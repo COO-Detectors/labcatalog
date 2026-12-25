@@ -38,7 +38,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from ..model import Hdu, TableData
@@ -134,7 +134,7 @@ def _from_epoch(v: Any, unit: str) -> str:
     the form FITS DATE-OBS values take, so timestamps from both sort together."""
     try:
         t = float(v) / EPOCH_SCALE[unit]
-        return datetime.fromtimestamp(t, timezone.utc).replace(tzinfo=None).isoformat()
+        return datetime.fromtimestamp(t, UTC).replace(tzinfo=None).isoformat()
     except (TypeError, ValueError, OverflowError, OSError) as e:
         raise BadValue(f"{v!r} is not Unix time in {unit}: {e}") from None
 
@@ -145,7 +145,7 @@ def _to_utc(iso: str, tz) -> str:
     t = datetime.fromisoformat(iso)
     if t.tzinfo is None:
         t = t.replace(tzinfo=tz)
-    return t.astimezone(timezone.utc).replace(tzinfo=None).isoformat()
+    return t.astimezone(UTC).replace(tzinfo=None).isoformat()
 
 
 class ConceptMapping:
@@ -255,7 +255,7 @@ class ConceptMapping:
         the UNDECIDED sentinel."""
         if not isinstance(spec, list) or not spec:
             raise MappingError(f"{concept.name}: `cases` must be a non-empty list")
-        out = []
+        out: list[tuple[Any, Any, ConceptMapping | None]] = []
         for i, e in enumerate(spec):
             at = f"{concept.name}: cases[{i}]"
             if (not isinstance(e, Mapping) or len({"value", "undecided"} & set(e)) != 1

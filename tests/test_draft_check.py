@@ -3,14 +3,13 @@ import shutil
 
 import pytest
 import yaml
+from test_concepts import resolved
+from test_extract_discover import PROFILES, fits_bytes, lab, make_tree, posix
 
 from labcatalog import LabCatalog, ProfileSet
 from labcatalog.cli import main
 from labcatalog.concepts import Vocabulary
 from labcatalog.concepts.vocabulary import Concept
-
-from test_concepts import resolved
-from test_extract_discover import PROFILES, fits_bytes, lab, make_tree, posix
 
 pytestmark = pytest.mark.filterwarnings("ignore::astropy.io.fits.verify.VerifyWarning")
 
@@ -31,7 +30,7 @@ def profiles_with(tmp_path, olds, news):
     shutil.copytree(PROFILES, pdir)
     y = pdir / "dtu_v0.yml"
     text = y.read_text()
-    for old, new in zip(olds, news):
+    for old, new in zip(olds, news, strict=True):
         assert old in text
         text = text.replace(old, new)
     y.write_text(text)

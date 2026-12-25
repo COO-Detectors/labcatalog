@@ -1,9 +1,8 @@
 """The catalog's own documentation table (guide.py)."""
 import pytest
+from test_concepts import resolved
 
 from labcatalog.browse import DatasetteMetadata
-
-from test_concepts import resolved
 
 pytestmark = pytest.mark.filterwarnings("ignore::astropy.io.fits.verify.VerifyWarning")
 

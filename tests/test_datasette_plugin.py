@@ -2,12 +2,11 @@
 import asyncio
 
 import pytest
+from test_extract_discover import PROFILES, RUN, posix
+from test_sidecars import METADATA, profiles_with, tree
 
 from labcatalog import LabCatalog, ProfileSet
 from labcatalog.browse import DatasetteMetadata
-
-from test_extract_discover import PROFILES, RUN, posix
-from test_sidecars import METADATA, profiles_with, tree
 
 pytestmark = pytest.mark.filterwarnings("ignore::astropy.io.fits.verify.VerifyWarning")
 
@@ -106,6 +105,7 @@ def test_plugin_leaves_other_databases_alone(tmp_path):
 
 def test_run_keys_shown_without_the_shared_prefix(tmp_path):
     from datasette.utils import tilde_encode
+
     from labcatalog.datasette_plugin import short_key
     assert short_key("a/b/run1", "a/b/") == "run1"
     assert short_key("a/b/", "a/b/") == "a/b/" and short_key("x/run", "a/b/") == "x/run"
@@ -130,6 +130,7 @@ def test_run_keys_shown_without_the_shared_prefix(tmp_path):
 
 def test_tiled_links_only_with_a_tiled_url(tmp_path):
     from datasette.utils import tilde_encode
+
     from labcatalog.datasette_plugin import tiled_links
     links = tiled_links("https://t.example", "dtu_v0", run_key="a/b/run 1")
     assert links["files"] == "https://t.example/api/v1/search/dtu_v0/a~b~run%201"
@@ -157,6 +158,7 @@ def test_presence_shown_in_files_tables_and_plot_links(tmp_path):
     """Files whose content the scan did not find are marked (column + greyed path); run pages
     link their plots when datasette-dashboards is installed."""
     import importlib.util
+
     from datasette.utils import tilde_encode
     lc, *_ = catalog(tmp_path)
     db = lc.catalog.db
@@ -177,6 +179,7 @@ def test_download_links_only_with_a_data_url(tmp_path):
     """--data-url: file paths link to the data server (same repository-relative paths); per
     profile or for all; nothing without it."""
     from datasette.utils import tilde_encode
+
     from labcatalog.datasette_plugin import data_url
     assert data_url({"data_urls": {"*": "https://d.example/repo"}}, "p", "a b/c.fits") \
         == "https://d.example/repo/a%20b/c.fits"

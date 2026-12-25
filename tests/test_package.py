@@ -6,11 +6,10 @@ import tarfile
 
 import pytest
 import yaml
-
-from labcatalog.cli import main
-
 from test_concepts import resolved
 from test_extract_discover import PROFILES
+
+from labcatalog.cli import main
 
 pytestmark = pytest.mark.filterwarnings("ignore::astropy.io.fits.verify.VerifyWarning")
 

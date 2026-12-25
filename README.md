@@ -112,11 +112,13 @@ background hashing of large plain-directory sources, image previews, and table d
 ## Development
 
 ```bash
-uv sync --extra fits --extra hdf5 --extra dev --extra serve
-uv run pytest -q
+uv sync --extra fits --extra hdf5 --extra dev --extra serve --extra tiled --extra charts
+uv run --no-sync pytest -q
+uv run --no-sync ruff check .
+uv run --no-sync mypy
 ```
 
-The tests build small synthetic data trees, so no real data is needed. GitHub Actions runs them
-on every push and pull request. Versions come from git tags (`v0.1.0a1`, `v0.1.0`) via
+The tests build small synthetic data trees, so no real data is needed. GitHub Actions runs the
+tests, ruff (lint) and mypy (types) on every push and pull request. Versions come from git tags (`v0.1.0a1`, `v0.1.0`) via
 setuptools-scm. [docs/architecture.md](docs/architecture.md) describes the code, and
 [CLAUDE.md](CLAUDE.md) holds the design rules and detailed notes.

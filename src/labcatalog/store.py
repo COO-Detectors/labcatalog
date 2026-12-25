@@ -13,7 +13,8 @@ import posixpath
 import sqlite3
 from collections import Counter, defaultdict
 from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -27,11 +28,17 @@ if TYPE_CHECKING:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _schema(name: str) -> str:
     return resources.files("labcatalog").joinpath(name).read_text()
+
+
+@dataclass
+class DbView:
+    """A bare connection, for code that only reads a catalog's `.db` (e.g. a package copy)."""
+    db: sqlite3.Connection
 
 
 class _Store:
@@ -225,8 +232,9 @@ class Catalog(_Store):
              "WHERE source_id=?")
         if only_profiled:
             q += " AND profile IS NOT NULL"
-        return [PathRow(*r[:5], json.loads(r[5]) if r[5] else None)
-                for r in self.db.execute(q + " ORDER BY rel_path", (source_id,))]
+        rows = self.db.execute(q + " ORDER BY rel_path", (source_id,))
+        return [PathRow(rel, cid, size, mtime, prof, json.loads(fj) if fj else None)
+                for rel, cid, size, mtime, prof, fj in rows]
 
     def files(self, profile: str | None = None, source_id: str | None = None,
               only: set[str] | None = None,
@@ -241,9 +249,11 @@ class Catalog(_Store):
         if profile == UNPROFILED:
             q += " AND profile IS NULL"
         elif profile:
-            q += " AND profile=?"; args.append(profile)
+            q += " AND profile=?"
+            args.append(profile)
         if source_id:
-            q += " AND source_id=?"; args.append(source_id)
+            q += " AND source_id=?"
+            args.append(source_id)
         seen, out = set(), []
         for sid, rel, cid, prof, fj in self.db.execute(q + " ORDER BY source_id, rel_path", args):
             if only is not None and cid not in only:
@@ -338,7 +348,7 @@ class Catalog(_Store):
     def store_conditions(self, content_id: str, profile: str, variant: str | None,
                          mapping_hash: str, plugins: dict[str, str],
                          values: list[tuple[str, str, int, Any]],
-                         keys: tuple[str, str, str] = (None, None, None),
+                         keys: tuple[str | None, str | None, str | None] = (None, None, None),
                          headers: bool = True, n_values: int | None = None) -> None:
         """Replace a content's concept values under a profile. values: (concept, qualifier,
         hdu_index, value); bools and numbers go to value_num, everything else to value_text.
@@ -362,11 +372,13 @@ class Catalog(_Store):
             "n_values=excluded.n_values, rel_path=excluded.rel_path, run_key=excluded.run_key, "
             "exposure_key=excluded.exposure_key, headers=excluded.headers",
             (content_id, profile, variant, mapping_hash,
-             json.dumps(plugins, sort_keys=True) if plugins else None, _now(), len(values) if n_values is None else n_values, *keys,
+             json.dumps(plugins, sort_keys=True) if plugins else None, _now(),
+             len(values) if n_values is None else n_values, *keys,
              1 if headers else 0))
 
     def set_sidecar_links(self, source_id: str,
-                          links: Iterable[tuple[str, str, str, str, str, str, str]]) -> int:
+                          links: Iterable[tuple[str, str, str, str, str, str, str, str]]
+                          ) -> int:
         """Replace a source's sidecar links with (profile, name, scope, target, rel_path,
         content_id, form, tag) rows; links the source no longer has are deleted. Returns how
         many were deleted."""
@@ -470,7 +482,8 @@ class Catalog(_Store):
         cols = [(n, t) for n, t in self.db.execute(
             "SELECT name, type FROM concept WHERE core=1 AND qualified=0 ORDER BY rowid")]
         sel = ",\n  ".join(
-            f"MAX(CASE WHEN c.concept='{n}' THEN c.{'value_text' if t in ('str', 'datetime') else 'value_num'} END) AS \"{n}\""
+            f"MAX(CASE WHEN c.concept='{n}' "
+            f"THEN c.{'value_text' if t in ('str', 'datetime') else 'value_num'} END) AS \"{n}\""
             for n, t in cols)
         self.db.execute("DROP VIEW IF EXISTS file_concepts")
         self.db.execute(

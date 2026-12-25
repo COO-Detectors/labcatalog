@@ -70,4 +70,4 @@ def provisional_id(key: str) -> str | None:
 
 
 def is_provisional(content_id: str | None) -> bool:
-    return bool(content_id) and content_id.startswith(PROVISIONAL)
+    return content_id is not None and content_id.startswith(PROVISIONAL)

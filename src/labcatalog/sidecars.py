@@ -60,6 +60,7 @@ def _plain(loader: yaml.SafeLoader, suffix: str, node: yaml.Node) -> Any:
         return loader.construct_sequence(node, deep=True)
     if isinstance(node, yaml.MappingNode):
         return loader.construct_mapping(node, deep=True)
+    assert isinstance(node, yaml.ScalarNode)   # the only other kind of node
     return loader.construct_scalar(node)
 
 
@@ -108,7 +109,7 @@ class SidecarSpec:
         if self.drop_all:
             return True
         parts = path.split(".") if isinstance(path, str) else list(path)
-        return any(len(d) <= len(parts) and all(x in ("*", y) for x, y in zip(d, parts))
+        return any(len(d) <= len(parts) and all(x in ("*", y) for x, y in zip(d, parts, strict=False))
                    for d in (dp.split(".") for dp in self.drop))
 
     @classmethod
@@ -211,7 +212,7 @@ class SidecarReader:
                 path = s.target_path(r.fields, r.rel_path, run_key)
                 if path is None:
                     continue
-                target = run_key if s.scope == "run" else r.content_id
+                target = r.content_id if s.scope == "file" and r.content_id else run_key
                 entry = wanted.setdefault(path, {}).setdefault(s.form, (s, []))
                 entry[1].append((r.profile, s.name, s.scope, target))
         out = []
@@ -220,7 +221,7 @@ class SidecarReader:
             for form, (spec, links) in wanted[path].items():
                 st.declared += 1
                 cid, tag = self._read(content, spec, force, st)
-                if cid is not None:
+                if cid is not None and tag is not None:
                     out += [(p, name, scope, target, path, cid, form, tag)
                             for p, name, scope, target in dict.fromkeys(links)]
         st.linked = len(out)
@@ -250,17 +251,18 @@ class SidecarReader:
         if not force and known and self.raw.sidecar_tag(known, form) == tag:
             st.skipped_done += 1
             return known, tag
-        if not content.load():
+        content.load()
+        cid, data = content.cid, content.data
+        if cid is None or data is None:
             st.absent += 1
             return None, None
-        cid = content.cid
         if not force and self.raw.sidecar_tag(cid, form) == tag:
             st.skipped_done += 1
             return cid, tag
         dj = err = None
         if not spec.drop_all:
             try:
-                parsed = self.plugins.parsers[spec.parser](content.data, path)
+                parsed = self.plugins.parsers[spec.parser](data, path)
                 for d in spec.drop:
                     drop_path(parsed, d)
                 dj = json.dumps(parsed, default=str, separators=(",", ":"))
@@ -283,6 +285,9 @@ class _Content:
         self._tried = False
 
     def load(self) -> bool:
+        row = self.row
+        if row is None:
+            return False
         if not self._tried:
             self._tried = True
             try:
@@ -290,7 +295,6 @@ class _Content:
                     self.data = f.read()
             except OSError:  # FileNotFoundError: annex content not present; others: unreadable
                 return False
-            row = self.row
             cid = self.backend.content_id(Entry(self.path, row.size, row.mtime))
             self.cid = cid if cid and not is_provisional(cid) \
                 else make_id(hashlib.sha256(self.data).hexdigest())

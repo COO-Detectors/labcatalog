@@ -16,7 +16,6 @@ import yaml
 from .values import field_name, natural_key
 
 
-
 def _flow(d) -> str:
     return yaml.safe_dump(d, default_flow_style=True, width=10_000, sort_keys=False).strip()
 
@@ -44,7 +43,7 @@ class Registry:
         return f"{self.profile}.{self.variant}" if self.variant else self.profile
 
     def to_dict(self) -> dict[str, Any]:
-        d = {"profile": self.profile}
+        d: dict[str, Any] = {"profile": self.profile}
         if self.variant:
             d["variant"] = self.variant
         d |= {"generated": self.generated, "extractor": self.extractor, "files": self.files}
@@ -314,7 +313,7 @@ class ProfileDraft:
             for kw in kws:
                 best.setdefault((key[0], kw), key)
         fams: dict[tuple[str, str], list[str]] = {}
-        for (sc, kw), key in best.items():
+        for (_sc, kw), key in best.items():
             fams.setdefault(key, []).append(kw)
         out = [(k, sorted(v, key=natural_key)) for k, v in fams.items() if len(v) >= 3]
         return out, {(k[0], kw) for k, v in out for kw in v}

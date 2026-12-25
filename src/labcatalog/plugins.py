@@ -38,7 +38,7 @@ class Plugin(Protocol):
 
 
 class PluginRegistry:
-    def __init__(self):
+    def __init__(self) -> None:
         self.backends: dict[str, type[Backend]] = {}
         self.readers: list[HeaderReader] = []
         self.functions: dict[str, Callable[..., Any]] = {}
