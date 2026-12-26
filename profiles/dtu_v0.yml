@@ -134,7 +134,14 @@ concepts:
   # TDI images have two exposure times (user): an ordinary flat exposure (exposure_time; 0 in the
   # headers read so far, not in the filename) and then, during readout, light for a set time at
   # each line transfer (tdi_illumination_time, variant tdi), which makes a ramp along the columns.
-  timestamp: {keyword: TIMEUTC, fallback: {field: ts}}
+  # TIMEUTC holds Pacific local time despite its name, and so do MJD-0BS, the filename, the run
+  # directory and procedure_log.txt: no run was committed to git less than 7 h after its last
+  # frame's time, and frame temperatures match Grafana only 7 h later (2026-12-26). If the DAQ is
+  # corrected, files from before and after need different time zones here.
+  timestamp:
+    keyword: TIMEUTC
+    tz: America/Los_Angeles
+    fallback: {field: ts, tz: America/Los_Angeles}
   exposure_time:
     expr: "integrate_illum_s + integrate_illum_ms / 1000"
     unit: s

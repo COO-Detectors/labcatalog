@@ -247,3 +247,19 @@ def test_dtu_tdi_images_have_a_flat_exposure_and_a_time_per_line():
     assert values("exposure_time", "image", cards) == [0]
     assert values("exposure_time", "image", {}) == []            # not in the filename
     assert prof.effective({"test_type": "ptc"})["concepts"]["tdi_illumination_time"] is None  # unmapped
+
+
+@pytest.mark.parametrize("local, utc", [
+    ("2026-10-11T01:19:05.729529", "2026-10-11T08:19:05.729529"),  # PDT
+    ("2026-12-17T11:00:06.757753", "2026-12-17T19:00:06.757753"),  # PST
+])
+def test_dtu_timestamps_are_pacific_local_time(local, utc):
+    """TIMEUTC and the filename time are both Pacific local time; the catalog stores UTC."""
+    import yaml
+    from test_extract_discover import PROFILES
+    concepts = yaml.safe_load((PROFILES / "dtu_v0.yml").read_text())["concepts"]
+    m = mapping("timestamp", concepts["timestamp"])
+    name = local[:11] + local[11:23].replace(":", "")
+    assert [t for _, _, t in m.values(view({"ts": name}, {"TIMEUTC": local}))] == [utc]
+    [(_, _, from_name)] = m.values(view({"ts": name}, {}))
+    assert from_name[:23] == utc[:23]

@@ -180,7 +180,19 @@ Tsweep, consistency), tdi (IPhisweep) 2,832, bintest 2,320, vcho 1,840, manual 3
     `ILLUM=0`; `IPHI` = the filename's VIPhi; `TEST_TYPE` FullWellTransferTest.
   - VCHO: `VRD`/`VOG` cards equal the filename; set on HVLC5/6/21/22 (VRD) and LVLC3/4/14/15 (VOG).
   - `T_DET_1` 138.5 / 162 / 175.3 K at T140 / T160 / T175, so degC is right. FCS PTC run
-    20261011-000707: 252.9 K and `CCD_SERN` None (device empty there).
+    20261011-000707 really was warm and warming: the frame read (01:19:05) has -20.3 degC and
+    `T_CP_1` -103, and the user's Grafana plot shows both at the matching time (2026-12-26); over
+    the run it climbs from about -36 to +2 degC. The cryostat went through ~20 h warm/cool cycles
+    2026-10-10..12, between about -83 and +8 degC.
+  - **`TIMEUTC`, `MJD-0BS`, filename, run directory and procedure_log times are Pacific local time,
+    not UTC** (found 2026-12-26): of 111 run/commit pairs from 2025-08 on, no git commit is less
+    than 7.04 h after the run's last frame (many 7.0-7.2 h), and the FCS temperatures match Grafana
+    only 7 h later (plot in UK time, inferred). Not seen directly: that winter times are PST (-8 h).
+    dtu_v0 reads both timestamp sources with `tz: America/Los_Angeles` (decided by the user,
+    2026-12-26), so the catalog's `timestamp` is true UTC; run keys, filenames and raw headers keep
+    the local time. If the DAQ is ever corrected, earlier and later files need different handling.
+  - FCS detectors have no serial numbers (user, 2026-12-26): `CCD_SERN` is None, so an empty
+    device is expected for them (`CCD_MPN` is 'FCS1' on FCS_1).
   - VBB sweeps have a `VBB` card and no `backbias_volts`; single-detector runs (DTU_POS 2) are
     device 22452-03-01.
 - Frames without headers: timestamp from the filename (TIMEUTC to 1 ms), exposure_time from
