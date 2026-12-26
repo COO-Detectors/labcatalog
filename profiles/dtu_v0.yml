@@ -39,7 +39,7 @@ path:
 
 # All four share fp, slot, rep, ts. `imtype` is bias|flat|dark where the name says so; `mode`
 # names a readout mode (TDI, TDC..., VCHO, linbin); `level` is the time in the name (lit time for
-# flats; for darks presumably the dark time, unconfirmed).
+# flats, planned dark time for darks).
 filename:
   - name: frame          # bias / flat / dark, optionally binned, optionally at a VBB or T setting
     regex: '^DTU_DT-(?P<fp>[A-Z]+)_(?P<slot>\d+)_(?P<imtype>bias|flat|dark)(?:bin(?P<binning>\d+x\d+))?(?:_VBB(?P<vbb>-?\d+(?:\.\d+)?))?(?:_T(?P<temp_tag>\d+(?:\.\d+)?))?(?:_(?P<level>\d+\.\d+))?_(?P<rep>\d+)_(?P<ts>\d{4}-\d{2}-\d{2}T[\d.]+)\.fits$'
@@ -55,7 +55,7 @@ field_types:
   rep: int
   level: float
   vbb: float
-  temp_tag: float       # dark/Tsweep: T<n> in the name (140-170; probably K, unconfirmed)
+  temp_tag: float       # dark/Tsweep: T<n> in the name = planned setpoint (Temp_arr, 140-175 K)
   viphi: float
   vrd: float
   vog: float
@@ -121,11 +121,29 @@ concepts:
   daq_image_type: {field: imtype, type: str, description: "Image type as the filename names it (bias, flat, dark, image)"}
   test_type: {field: test_type}
   test_run: {field: run}
-  timestamp: {keyword: TIMEUTC}
-  exposure_time: {expr: "integrate_illum_s + integrate_illum_ms / 1000", unit: s}
+  # Fallbacks for frames whose headers are not extracted (content not fetched). The filename time
+  # is TIMEUTC to 1 ms (256 frames, 2 runs); `level` is the lit time of flats and of bintest
+  # images (PTC, superflat, bintest headers). For darks `level` is the planned dark time (it equals
+  # test_metadata.etime in every dark run that has both; no dark header read yet), and whether
+  # they had any lit time is not confirmed, so their exposure_time stays undecided. A flat's dark
+  # padding is not in its name, so its dark_time does too.
+  timestamp: {keyword: TIMEUTC, fallback: {field: ts}}
+  exposure_time:
+    expr: "integrate_illum_s + integrate_illum_ms / 1000"
+    unit: s
+    fallback:
+      cases:
+        - {when: "field.imtype == 'bias'", value: 0}
+        - {when: "field.imtype in ('flat', 'image')", value: {field: level, unit: s}}
+        - {undecided: true}
   dark_time:
     expr: "integrate_s + integrate_ms / 1000 + integrate_illum_s + integrate_illum_ms / 1000"
     unit: s
+    fallback:
+      cases:
+        - {when: "field.imtype == 'bias'", value: 0}
+        - {when: "field.imtype == 'dark'", value: {field: level, unit: s}}
+        - {undecided: true}
   # T_DET_1 in degC (presumed: -108.15 and -113.15 are 165.00 K and 160.00 K exactly). Which of
   # T_DET_1/T_DET_2 is the detector sensor is not confirmed.
   detector_temp: {keyword: T_DET_1, unit: degC}

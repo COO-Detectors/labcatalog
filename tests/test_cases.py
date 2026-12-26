@@ -203,3 +203,25 @@ def test_opmd_spectrum_frames_are_the_monochromator():
     assert decide(spectrum) == ["monochromator"]
     assert decide({"imtype": "flat", "test_type": "flat"}) == []     # a flat still waits for headers
     assert decide(spectrum, source="monochromator") == [None]        # no detector image: no pattern
+
+
+@pytest.mark.parametrize("fields, exposure, dark", [
+    ({"imtype": "bias"}, [0], [0]),
+    ({"imtype": "flat", "level": 1.514}, [1.514], []),    # dark padding is not in the name
+    ({"imtype": "image", "level": 0.06}, [0.06], []),
+    ({"imtype": "image"}, [], []),                        # TDI: no time in the name
+    ({"imtype": "dark", "level": 20.0}, [], [20.0]),      # lit time of darks: not confirmed
+])
+def test_dtu_times_without_headers_come_from_the_filename(fields, exposure, dark):
+    import yaml
+    from test_extract_discover import PROFILES
+    concepts = yaml.safe_load((PROFILES / "dtu_v0.yml").read_text())["concepts"]
+    lit, total = (mapping(n, concepts[n]) for n in ("exposure_time", "dark_time"))
+    v = FileView(fields=fields, hdus=[])
+    assert [x for _, _, x in lit.values(v)] == exposure
+    assert [x for _, _, x in total.values(v)] == dark
+    # headers win over the filename when they are there
+    cards = {"integrate_s": 1, "integrate_ms": 500, "integrate_illum_s": 0, "integrate_illum_ms": 250}
+    v = view(fields, cards)
+    assert [x for _, _, x in lit.values(v)] == [0.25]
+    assert [x for _, _, x in total.values(v)] == [1.75]

@@ -164,8 +164,23 @@ Tsweep, consistency), tdi (IPhisweep) 2,832, bintest 2,320, vcho 1,840, manual 3
   Tags: bias/flat/dark (optionally `bin5x5`), `TDI<n>`/`TDIbias<n>`, `VCHOBias`, bintest modes
   `TDCser<n>[dump]`, `TDCllel`, `linbin` (with `_bias` for their biases). Frames without "bias" in
   TDI/TDC names get `imtype: image` (derive default).
-- Not yet confirmed from headers: what `level` means for darks (presumably dark time), the `T<n>` unit
-  in dark/Tsweep (140-170, probably K), and the variant settings for tdi and vcho (from filenames only).
+- `level` on darks = the planned dark time, `T<n>` = the planned setpoint: checked against
+  metadata.yml over the whole repo (2026-12-26): `level` equals `test_metadata.etime` on all 7,924
+  dark/flat frames that have both, and `T140`..`T175` are `Temp_arr` (K by its values). Not yet seen
+  in headers: any dark, tdi or vcho frame (their variant settings are from filenames and run plans),
+  and whether darks have lit time (`dark/SCI/20260527-*` plan: `dark: True`, `LED: None`, but
+  `etime_illum: 3.0`; asked the user).
+- Frames without headers: timestamp from the filename (TIMEUTC to 1 ms on 256 frames, 2 runs),
+  exposure_time from `level` (flats, bintest images; biases 0), dark_time from `level` (darks;
+  biases 0). Left undecided: lit time and light source of darks, everything timed about TDI (no
+  time in the name), dark_time of flats (padding not in the name). Device is in headers only
+  (metadata.yml has no CCD serials). Whole repo: timestamps on all 55,948 frames, light source on
+  all but the 2,563 darks and 1,408 TDI images.
+- Local checkout (~/dettest_data/DTU_dettest): branch `adjusted/main(hidemissing)`, which hides
+  unfetched files (256 raw frames visible); `main` lists all 55,948 (~1.5 TB). Keys are mixed:
+  SHA256E up to the runs of 2026-06-07, almost all MD5E since `datalad create` (2026-06-08) put
+  `* annex.backend=MD5E` in .gitattributes; some June VBBsweep files are unlocked pointers. PTC runs
+  match their plans' file counts except 20260604-165419 (272 of 1,320, looks aborted).
 - Discovered with headers so far: superflat (16 files) and bintest (240 files, run 20260722-171930),
   in discovered/dtu_v0.{superflat,bintest}.*. discovered/dtu_ptc_v0.* predate dtu_v0 (PTC run on the
   Windows checkout); regenerate as dtu_v0.ptc.* there.
