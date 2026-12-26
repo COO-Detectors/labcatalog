@@ -226,7 +226,11 @@ catalog DB only) measures mappings instead: per profile variant and concept, fil
 (+ missing examples), range/distinct values, values outside the vocabulary `range:` (plausible
 [low, high] per numeric concept, kept out of Concept.as_dict so editing it re-resolves nothing),
 and relations to filename fields over the files that have the field (equals needs 2 distinct
-field values, one_to_one 3; sample of 5,000 files by content_id). Real DTU: exposure_time
+field values, one_to_one 3; sample of 5,000 files by content_id). It lists a variant's files with
+headers in a temp table and looks up one concept's values for them at a time, so its cost follows
+the files with headers, not the catalog (full DTU, 299 of 55,948 with headers: 4 s, was minutes;
+all counted as having headers: 37 s); values not in a known list are searched over all files, one
+query per profile. Real DTU: exposure_time
 equals `level` on the 128 bintest frames with a level.
 Discovery is one streaming pass with bounded memory per keyword: files are read run by run,
 file by file; "varies within a file / run" is detected from the first value of the current file

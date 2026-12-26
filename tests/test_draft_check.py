@@ -142,6 +142,24 @@ def test_check_reports_missing_values_and_implausible_ones(tmp_path):
     assert "no value in 12 of 12 files" in c["led"].problems[0]
 
 
+def test_check_measures_only_files_with_headers_but_lists_unknown_values_of_all(tmp_path):
+    lc, _ = resolved(tmp_path)
+    lc.resolve()
+    db = lc.catalog.db
+    bare = [r for (r,) in db.execute("SELECT content_id FROM resolution ORDER BY rel_path LIMIT 5")]
+    for cid in bare:    # as if their content was never extracted
+        db.execute("UPDATE resolution SET headers=0 WHERE content_id=?", (cid,))
+        db.execute("UPDATE condition SET value_num=99 WHERE concept='exposure_time' "
+                   "AND content_id=?", (cid,))
+    db.execute("UPDATE condition SET value_text='martian' WHERE concept='light_source' "
+               "AND content_id=?", (bare[0],))
+    r, c = report(lc)
+    assert (r.files, r.without_headers) == (7, 5)
+    assert c["exposure_time"].with_value == 7 and c["exposure_time"].max == 1.514
+    assert c["light_source"].unknown_values == [["martian", 1]]
+    assert db.execute("SELECT name FROM sqlite_temp_master WHERE name LIKE 'check%'").fetchall() == []
+
+
 def test_check_cli(tmp_path, capsys):
     root = tmp_path / "dtu"
     make_tree(root, slots=(1, 2), levels=(0.0, 1.514))

@@ -128,6 +128,25 @@ class MappingCheck:
         self.profiles, self.vocabulary = profiles, vocabulary
 
     def run(self, profile: str | None = None) -> list[VariantReport]:
+        """Values are read through two temporary tables: the variant's files with headers
+        (check_file) and those files' values of one concept (check_value). Often few files have
+        headers, and every measurement of a concept reads the same values."""
+        self._drop_temp()
+        self.db.execute("CREATE TEMP TABLE check_file (content_id TEXT PRIMARY KEY, rel_path TEXT, "
+                        "run_key TEXT) WITHOUT ROWID")
+        self.db.execute("CREATE TEMP TABLE check_value (content_id TEXT, rel_path TEXT, "
+                        "qualifier TEXT, value_num REAL, value_text TEXT)")
+        try:
+            return self._run(profile)
+        finally:
+            self._drop_temp()
+
+    def _drop_temp(self) -> None:
+        for t in ("check_file", "check_value"):
+            self.db.execute(f"DROP TABLE IF EXISTS temp.{t}")
+        self.db.commit()
+
+    def _run(self, profile: str | None) -> list[VariantReport]:
         out = []
         names = [profile] if profile else sorted(self.profiles)
         for p in names:
@@ -135,6 +154,7 @@ class MappingCheck:
                 raise ValueError(f"no profile {p!r}")
             prof = self.profiles[p]
             by = (prof.get("variants") or {}).get("by")
+            checked: list[tuple[VariantReport, dict[str, Any], Any]] = []
             # files resolved without headers (content not extracted) cannot test mappings
             for variant, n, bare in self.db.execute(
                     "SELECT variant, count(*) - count(CASE WHEN headers=0 THEN 1 END), "
@@ -146,79 +166,108 @@ class MappingCheck:
                 spec = {k: v for k, v in (eff.get("concepts") or {}).items() if v is not None}
                 vocab = self.vocabulary.with_profile(p, spec)
                 rep = VariantReport(p, variant, n, without_headers=bare)
+                self.db.execute("DELETE FROM temp.check_file")
+                self.db.execute(   # `IS ?` matches NULL variants too
+                    "INSERT INTO temp.check_file SELECT content_id, rel_path, run_key "
+                    "FROM resolution WHERE profile=? AND variant IS ? AND headers IS NOT 0",
+                    (p, variant))
                 for c in spec:
                     rep.concepts.append(self._concept(p, variant, n, vocab[c], spec[c]))
+                checked.append((rep, spec, vocab))
                 out.append(rep)
+            self._unknown_values(p, checked)
         return out
 
     # -- one concept ------------------------------------------------------------------------
 
+    def _load(self, p: str, variant: str | None, concept: str) -> None:
+        """The concept's values for the files in check_file: per file, then per run (what the
+        view condition_all joins). CROSS JOIN: look the files up, never scan the concept."""
+        self.db.execute("DELETE FROM temp.check_value")
+        self.db.execute(
+            "INSERT INTO temp.check_value SELECT f.content_id, f.rel_path, c.qualifier, "
+            "c.value_num, c.value_text FROM temp.check_file f CROSS JOIN condition c "
+            "ON c.content_id=f.content_id AND c.profile=? AND c.concept=?", (p, concept))
+        self.db.execute(
+            "INSERT INTO temp.check_value SELECT f.content_id, f.rel_path, c.qualifier, "
+            "c.value_num, c.value_text FROM temp.check_file f CROSS JOIN run_condition c "
+            "ON c.profile=? AND c.run_key=f.run_key AND c.variant=? AND c.concept=?",
+            (p, variant or "", concept))
+
     def _concept(self, p: str, variant: str | None, n: int, c, mapping) -> ConceptReport:
         rep = ConceptReport(c.name, c.type, c.unit, mapping, n, 0,
                             range=list(c.range) if c.range else None)
-        # `IS ?` matches NULL variants too
-        res = "FROM resolution r WHERE r.profile=? AND r.variant IS ? AND r.headers IS NOT 0"
-        joined = ("FROM condition_all c JOIN resolution r ON r.content_id=c.content_id "
-                  "AND r.profile=c.profile WHERE c.profile=? AND r.variant IS ? AND c.concept=? "
-                  "AND r.headers IS NOT 0")
-        args = (p, variant, c.name)
+        self._load(p, variant, c.name)
         numeric = c.type in ("float", "int", "bool")
-        col = "c.value_num" if numeric else "c.value_text"
+        col = "value_num" if numeric else "value_text"
         (rep.with_value, rep.values, rep.qualifiers, rep.min, rep.max, rep.distinct) = \
-            self.db.execute(f"SELECT count(DISTINCT c.content_id), count(*), "
-                            f"count(DISTINCT c.qualifier), min({col}), max({col}), "
-                            f"count(DISTINCT {col}) {joined}", args).fetchone()
+            self.db.execute(f"SELECT count(DISTINCT content_id), count(*), "
+                            f"count(DISTINCT qualifier), min({col}), max({col}), "
+                            f"count(DISTINCT {col}) FROM temp.check_value").fetchone()
         rep.empty = self.db.execute(
-            f"SELECT count(DISTINCT c.content_id) {joined} AND c.value_num IS NULL "
-            "AND c.value_text IS NULL", args).fetchone()[0]
+            "SELECT count(DISTINCT content_id) FROM temp.check_value "
+            "WHERE value_num IS NULL AND value_text IS NULL").fetchone()[0]
         if rep.with_value < n:
             rep.missing_examples = [r for (r,) in self.db.execute(
-                f"SELECT r.rel_path {res} AND NOT EXISTS (SELECT 1 FROM condition_all c "
-                "WHERE c.content_id=r.content_id AND c.profile=r.profile AND c.concept=?) "
-                f"ORDER BY r.rel_path LIMIT {EXAMPLES}", (p, variant, c.name))]
+                "SELECT rel_path FROM temp.check_file WHERE content_id NOT IN "
+                "(SELECT content_id FROM temp.check_value) "
+                f"ORDER BY rel_path LIMIT {EXAMPLES}")]
         if not numeric and c.type != "datetime":
             rep.examples = [v for (v,) in self.db.execute(
-                f"SELECT DISTINCT c.value_text {joined} AND c.value_text IS NOT NULL "
-                "ORDER BY c.value_text LIMIT 5", args)]
+                "SELECT DISTINCT value_text FROM temp.check_value WHERE value_text IS NOT NULL "
+                "ORDER BY value_text LIMIT 5")]
         if c.range and numeric:
             lo, hi = c.range
-            cond = f"{joined} AND (c.value_num < ? OR c.value_num > ?)"
-            rep.out_of_range = self.db.execute(f"SELECT count(*) {cond}",
-                                               (*args, lo, hi)).fetchone()[0]
+            cond = "FROM temp.check_value WHERE (value_num < ? OR value_num > ?)"
+            rep.out_of_range = self.db.execute(f"SELECT count(*) {cond}", (lo, hi)).fetchone()[0]
             if rep.out_of_range:
                 rep.out_of_range_examples = [[r, v] for r, v in self.db.execute(
-                    f"SELECT r.rel_path, c.value_num {cond} ORDER BY r.rel_path "
-                    f"LIMIT {EXAMPLES}", (*args, lo, hi))]
-        known = {v for v, _ in c.values}
-        if isinstance(mapping, dict) and isinstance(mapping.get("values"), dict):
-            known |= set(mapping["values"])
-        if known and c.type == "str":
-            rep.known_values = len(known)
-            # every resolved file, with headers or not: path values can be unknown too
-            marks = ",".join("?" * len(known))
-            rep.unknown_values = [[v, k] for v, k in self.db.execute(
-                "SELECT c.value_text, count(DISTINCT c.content_id) FROM condition_all c "
-                "JOIN resolution r ON r.content_id=c.content_id AND r.profile=c.profile "
-                f"WHERE c.profile=? AND r.variant IS ? AND c.concept=? AND c.value_text "
-                f"NOT IN ({marks}) GROUP BY c.value_text ORDER BY 2 DESC, 1",
-                (*args, *sorted(known)))]
+                    f"SELECT rel_path, value_num {cond} ORDER BY rel_path LIMIT {EXAMPLES}",
+                    (lo, hi))]
         if not c.qualified and rep.with_value:
-            rep.relations, rep.relations_from = self._relations(p, variant, c.name, numeric)
+            rep.relations, rep.relations_from = self._relations(p, numeric)
         return rep
 
-    def _relations(self, p: str, variant: str | None, concept: str, numeric: bool):
-        """Filename fields the concept equals, or maps one-to-one onto, in a sample of files.
+    def _unknown_values(self, p: str,
+                        checked: list[tuple[VariantReport, dict[str, Any], Any]]) -> None:
+        """Values of text concepts with a list of known values that neither the vocabulary nor
+        the profile lists. Over every resolved file, with headers or not: path values can be
+        unknown too. One query for all variants of the profile."""
+        todo: list[tuple[str | None, ConceptReport, set[str]]] = []
+        for rep, spec, vocab in checked:
+            for cr in rep.concepts:
+                known = {v for v, _ in vocab[cr.concept].values}
+                mapping = spec[cr.concept]
+                if isinstance(mapping, dict) and isinstance(mapping.get("values"), dict):
+                    known |= set(mapping["values"])
+                if known and cr.type == "str":
+                    cr.known_values = len(known)
+                    todo.append((rep.variant, cr, known))
+        if not todo:
+            return
+        names = sorted({cr.concept for _, cr, _ in todo})
+        found: dict[tuple[str | None, str], list[list[Any]]] = {}
+        for variant, concept, value, k in self.db.execute(
+                "SELECT r.variant, c.concept, c.value_text, count(DISTINCT c.content_id) "
+                "FROM condition_all c JOIN resolution r ON r.content_id=c.content_id "
+                "AND r.profile=c.profile WHERE c.profile=? AND c.value_text IS NOT NULL "
+                f"AND c.concept IN ({','.join('?' * len(names))}) "
+                "GROUP BY 1, 2, 3 ORDER BY 4 DESC, 3", (p, *names)):
+            found.setdefault((variant, concept), []).append([value, k])
+        for variant, cr, known in todo:
+            cr.unknown_values = [vk for vk in found.get((variant, cr.concept), [])
+                                 if vk[0] not in known]
+
+    def _relations(self, p: str, numeric: bool):
+        """Filename fields the loaded concept equals, or maps one-to-one onto, in a sample of files.
         Compared over the files that have the field (e.g. `level` on flats only). `equals` needs
         2 distinct field values, `one_to_one` 3: with fewer, any two fields look related."""
-        col = "c.value_num" if numeric else "c.value_text"
+        col = "value_num" if numeric else "value_text"
         rows = self.db.execute(
-            f"SELECT {col}, (SELECT fp.fields_json FROM file_path fp WHERE "
-            "fp.content_id=c.content_id AND fp.profile=c.profile LIMIT 1) "
-            "FROM condition_all c JOIN resolution r ON r.content_id=c.content_id "
-            "AND r.profile=c.profile WHERE c.profile=? AND r.variant IS ? AND c.concept=? "
-            f"AND c.qualifier='' AND r.headers IS NOT 0 AND {col} IS NOT NULL "
-            f"ORDER BY c.content_id LIMIT {SAMPLE}",
-            (p, variant, concept)).fetchall()
+            "SELECT v, (SELECT fp.fields_json FROM file_path fp WHERE "
+            "fp.content_id=s.content_id AND fp.profile=? LIMIT 1) "
+            f"FROM (SELECT content_id, {col} AS v FROM temp.check_value WHERE qualifier='' "
+            f"AND {col} IS NOT NULL ORDER BY content_id LIMIT {SAMPLE}) s", (p,)).fetchall()
         pairs: dict[str, list[tuple[Any, Any]]] = {}
         for v, fj in rows:
             if v is None or not fj:
