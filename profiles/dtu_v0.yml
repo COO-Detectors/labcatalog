@@ -81,24 +81,28 @@ variants:
       # per CCD: N_BIASES biases and N_PAIRS levels x 2 reps, levels in shuffled order
       grouping: {exposure_key: [imtype, level, rep, ts], independent_variable: level}
       concepts: {plan_n_images: null, plan_etime: null, plan_etime_illum: null,
-                 plan_llel_bin: null, plan_ser_bin: null, plan_tdi_time: null}
+                 plan_llel_bin: null, plan_ser_bin: null, plan_tdi_time: null,
+                 tdi_illumination_time: null}
     superflat:
       # per CCD: n_biases biases then n_images flats at one level, in time order
       grouping: {exposure_key: [imtype, rep, ts]}
       concepts: {plan_n_pairs: null, plan_min_exposure: null, plan_max_exposure: null,
-                 plan_llel_bin: null, plan_ser_bin: null, plan_tdi_time: null}
+                 plan_llel_bin: null, plan_ser_bin: null, plan_tdi_time: null,
+                 tdi_illumination_time: null}
     flat:                                    # VBBsweep
       concepts: {plan_n_pairs: null, plan_min_exposure: null, plan_max_exposure: null,
-                 plan_etime_illum: null, plan_tdi_time: null}
+                 plan_etime_illum: null, plan_tdi_time: null,
+                 tdi_illumination_time: null}
     dark:                                    # plain, VBBsweep, Tsweep, consistency: keys vary
       concepts: {plan_n_pairs: null, plan_min_exposure: null, plan_max_exposure: null,
-                 plan_tdi_time: null}
+                 plan_tdi_time: null,
+                 tdi_illumination_time: null}
     bintest:
       concepts: {plan_n_pairs: null, plan_min_exposure: null, plan_max_exposure: null,
                  plan_etime: null, plan_etime_illum: null, plan_llel_bin: null,
-                 plan_ser_bin: null, plan_tdi_time: null}
-    # From filenames only (headers not inspected yet):
-    tdi:
+                 plan_ser_bin: null, plan_tdi_time: null,
+                 tdi_illumination_time: null}
+    tdi:                                     # makes a ramped image: a quick PTC from one frame
       grouping: {independent_variable: viphi}
       concepts: {plan_n_pairs: null, plan_min_exposure: null, plan_max_exposure: null,
                  plan_etime: null, plan_etime_illum: null, plan_llel_bin: null,
@@ -107,7 +111,8 @@ variants:
       grouping: {independent_variable: [vrd, vog]}
       concepts: {plan_n_images: null, plan_n_pairs: null, plan_min_exposure: null,
                  plan_max_exposure: null, plan_etime: null, plan_etime_illum: null,
-                 plan_llel_bin: null, plan_ser_bin: null, plan_tdi_time: null}
+                 plan_llel_bin: null, plan_ser_bin: null, plan_tdi_time: null,
+                 tdi_illumination_time: null}
 
 # Concepts (vocabulary: src/labcatalog/concepts/concepts.yml). Archon timing core: integration time
 # is split into whole seconds + milliseconds; integrate_illum_* = with the light on (= the filename
@@ -122,18 +127,20 @@ concepts:
   test_type: {field: test_type}
   test_run: {field: run}
   # Fallbacks for frames whose headers are not extracted (content not fetched). The filename time
-  # is TIMEUTC to 1 ms (256 frames, 2 runs); `level` is the lit time of flats and of bintest
-  # images (PTC, superflat, bintest headers). For darks `level` is the planned dark time (it equals
-  # test_metadata.etime in every dark run that has both; no dark header read yet), and whether
-  # they had any lit time is not confirmed, so their exposure_time stays undecided. A flat's dark
-  # padding is not in its name, so its dark_time does too.
+  # is TIMEUTC to 1 ms; `level` is the lit time of flats and of bintest images, and the dark time
+  # of darks, which have no lit time (integrate_illum_* = 0, ILLUM False in all 9 dark headers
+  # read, 2025-10 to 2026-06; the LED card may still name an LED, and a run plan's etime_illum is
+  # not used). A flat's dark padding is not in its name, so its dark_time stays undecided.
+  # TDI images have two exposure times (user): an ordinary flat exposure (exposure_time; 0 in the
+  # headers read so far, not in the filename) and then, during readout, light for a set time at
+  # each line transfer (tdi_illumination_time, variant tdi), which makes a ramp along the columns.
   timestamp: {keyword: TIMEUTC, fallback: {field: ts}}
   exposure_time:
     expr: "integrate_illum_s + integrate_illum_ms / 1000"
     unit: s
     fallback:
       cases:
-        - {when: "field.imtype == 'bias'", value: 0}
+        - {when: "field.imtype in ('bias', 'dark')", value: 0}
         - {when: "field.imtype in ('flat', 'image')", value: {field: level, unit: s}}
         - {undecided: true}
   dark_time:
@@ -144,8 +151,10 @@ concepts:
         - {when: "field.imtype == 'bias'", value: 0}
         - {when: "field.imtype == 'dark'", value: {field: level, unit: s}}
         - {undecided: true}
-  # T_DET_1 in degC (presumed: -108.15 and -113.15 are 165.00 K and 160.00 K exactly). Which of
-  # T_DET_1/T_DET_2 is the detector sensor is not confirmed.
+  # T_DET_1 is in degC: in a temperature sweep it reads 138.5, 162 and 175.3 K at T140, T160 and
+  # T175, and elsewhere it sits on round kelvin setpoints (160.00, 165.00, 175.00), with T_DET_2
+  # about 1 K lower. Which of the two is on the detector is not confirmed. The FCS PTC run reads
+  # 252.9 K.
   detector_temp: {keyword: T_DET_1, unit: degC}
   # backbias_volts is missing from superflat flat frames (present on their biases). VBB sweeps
   # name each frame's point in the filename (_VBB-30); other runs have one VBB in metadata.yml
@@ -186,18 +195,29 @@ concepts:
   plan_etime_illum: {sidecar: run_metadata, path: test_metadata.etime_illum, type: float, unit: s,
                      description: "Run plan: test_metadata.etime_illum as recorded (superflat lit time; darks: 3 s)"}
   plan_tdi_time: {sidecar: run_metadata, path: test_metadata.tdi_time_us, type: float, unit: us,
-                  description: "Run plan (TDI): TDI line time (test_metadata.tdi_time_us)"}
+                  description: "Run plan (TDI): time the light is on per line transfer (test_metadata.tdi_time_us)"}
   plan_llel_bin: {sidecar: run_metadata, path: test_metadata.llel_bin, type: int,
                   description: "Run plan: parallel binning (test_metadata.llel_bin)"}
   plan_ser_bin: {sidecar: run_metadata, path: test_metadata.ser_bin, type: int,
                  description: "Run plan: serial binning (test_metadata.ser_bin)"}
+  tdi_illumination_time:
+    type: float
+    unit: us
+    description: "TDI: time the light is on at each line transfer during readout (0 on TDI biases); exposure_time is the ordinary flat exposure before the readout"
+    cases:
+      - {when: "coalesce(field.mode, '') != 'TDI'", value: null}
+      - {when: "field.imtype == 'bias'", value: 0}
+      - {value: {keyword: TDI_TIME, unit: us, fallback: {field: tdi_n, unit: us}}}
   slot: {field: slot, type: int, description: "Focal plane slot of the detector"}
   # Illumination: one LED source (LED card: GREEN, FAR_RED, ...); no wavelengths recorded.
   # exposure_time is the lit time (integrate_illum_*). ILLUM=1 on every flat, including the
-  # level 0.000 ones, which are darks: so the lit time decides, not ILLUM.
+  # level 0.000 ones, which are darks: so the lit time decides, not ILLUM. TDI images are lit
+  # during readout (user; tdi_illum=1) with ILLUM=0. The light is a flat field: the ramp in the
+  # image comes from the line-by-line readout.
   light_source:
     cases:
       - {when: "field.imtype == 'bias'", value: none}
+      - {when: "coalesce(field.mode, '') == 'TDI' and field.imtype == 'image'", value: led}
       - {when: "concept.exposure_time > 0", value: led}
       - {when: "concept.exposure_time == 0", value: none}
   illumination_pattern:

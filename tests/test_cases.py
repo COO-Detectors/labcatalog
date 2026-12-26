@@ -209,8 +209,7 @@ def test_opmd_spectrum_frames_are_the_monochromator():
     ({"imtype": "bias"}, [0], [0]),
     ({"imtype": "flat", "level": 1.514}, [1.514], []),    # dark padding is not in the name
     ({"imtype": "image", "level": 0.06}, [0.06], []),
-    ({"imtype": "image"}, [], []),                        # TDI: no time in the name
-    ({"imtype": "dark", "level": 20.0}, [], [20.0]),      # lit time of darks: not confirmed
+    ({"imtype": "dark", "level": 20.0}, [0], [20.0]),     # darks have no lit time
 ])
 def test_dtu_times_without_headers_come_from_the_filename(fields, exposure, dark):
     import yaml
@@ -225,3 +224,26 @@ def test_dtu_times_without_headers_come_from_the_filename(fields, exposure, dark
     v = view(fields, cards)
     assert [x for _, _, x in lit.values(v)] == [0.25]
     assert [x for _, _, x in total.values(v)] == [1.75]
+
+
+def test_dtu_tdi_images_have_a_flat_exposure_and_a_time_per_line():
+    from test_extract_discover import PROFILES
+
+    from labcatalog.config import ProfileSet
+    prof = ProfileSet.load(PROFILES)["dtu_v0"]
+    concepts = prof.effective({"test_type": "tdi"})["concepts"]
+    cards = {f"integrate_{x}": 0 for x in ("s", "ms", "illum_s", "illum_ms")} | {"TDI_TIME": "930"}
+
+    def values(name, imtype, cards):
+        v = view({"mode": "TDI", "imtype": imtype, "tdi_n": 930}, cards)
+        v.concept = lambda n: [("", -1, 0.0)] if n == "exposure_time" else []
+        return [x for _, _, x in mapping(name, concepts[name]).values(v)]
+
+    for c in (cards, {}):          # with and without headers
+        assert values("light_source", "image", c) == ["led"]     # lit in readout, exposure 0
+        assert values("light_source", "bias", c) == ["none"]
+        assert values("tdi_illumination_time", "image", c) == [930]
+        assert values("tdi_illumination_time", "bias", c) == [0]
+    assert values("exposure_time", "image", cards) == [0]
+    assert values("exposure_time", "image", {}) == []            # not in the filename
+    assert prof.effective({"test_type": "ptc"})["concepts"]["tdi_illumination_time"] is None  # unmapped

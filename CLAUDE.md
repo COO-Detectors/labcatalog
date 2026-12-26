@@ -164,18 +164,29 @@ Tsweep, consistency), tdi (IPhisweep) 2,832, bintest 2,320, vcho 1,840, manual 3
   Tags: bias/flat/dark (optionally `bin5x5`), `TDI<n>`/`TDIbias<n>`, `VCHOBias`, bintest modes
   `TDCser<n>[dump]`, `TDCllel`, `linbin` (with `_bias` for their biases). Frames without "bias" in
   TDI/TDC names get `imtype: image` (derive default).
-- `level` on darks = the planned dark time, `T<n>` = the planned setpoint: checked against
-  metadata.yml over the whole repo (2026-12-26): `level` equals `test_metadata.etime` on all 7,924
-  dark/flat frames that have both, and `T140`..`T175` are `Temp_arr` (K by its values). Not yet seen
-  in headers: any dark, tdi or vcho frame (their variant settings are from filenames and run plans),
-  and whether darks have lit time (`dark/SCI/20260527-*` plan: `dark: True`, `LED: None`, but
-  `etime_illum: 3.0`; asked the user).
-- Frames without headers: timestamp from the filename (TIMEUTC to 1 ms on 256 frames, 2 runs),
-  exposure_time from `level` (flats, bintest images; biases 0), dark_time from `level` (darks;
-  biases 0). Left undecided: lit time and light source of darks, everything timed about TDI (no
-  time in the name), dark_time of flats (padding not in the name). Device is in headers only
-  (metadata.yml has no CCD serials). Whole repo: timestamps on all 55,948 frames, light source on
-  all but the 2,563 darks and 1,408 TDI images.
+- `level` on darks = the dark time (`integrate_s/_ms`), `T<n>` = the planned setpoint in K. Whole
+  repo: `level` equals `test_metadata.etime` on all 7,924 dark/flat frames that have both.
+  Headers (43 frames over all test types, 2025-08 to 2026-10, fetched 2026-12-26 with the local
+  fixtures/fetch_dtu_headers.*):
+  - Darks have no lit time: `integrate_illum_* = 0`, `ILLUM` False in 9 of 9; the 160 s dark at
+    VBB 0 has the median level of its bias. `LED='GREEN'` on 2025 darks and `etime_illum: 3.0` in
+    the 20260527 plans mean nothing for them.
+  - TDI images have two exposure times (user, 2026-12-26): an ordinary flat exposure
+    (`integrate_illum_*` = exposure_time, 0 in the 3 read), then during readout the light is on
+    for a set time at each line transfer: `TDI_TIME` = `tdi_wait_us` (us) = the filename's TDI<n>
+    -> `tdi_illumination_time` (variant tdi; 0 on biases). The result is a ramped illumination,
+    usable as a quick PTC from one frame (analysis: eregion). Seen in the pixels: signal rises
+    ~linearly with row, then flattens near the last rows. `tdi_illum=1` (0 on TDI biases) although
+    `ILLUM=0`; `IPHI` = the filename's VIPhi; `TEST_TYPE` FullWellTransferTest.
+  - VCHO: `VRD`/`VOG` cards equal the filename; set on HVLC5/6/21/22 (VRD) and LVLC3/4/14/15 (VOG).
+  - `T_DET_1` 138.5 / 162 / 175.3 K at T140 / T160 / T175, so degC is right. FCS PTC run
+    20261011-000707: 252.9 K and `CCD_SERN` None (device empty there).
+  - VBB sweeps have a `VBB` card and no `backbias_volts`; single-detector runs (DTU_POS 2) are
+    device 22452-03-01.
+- Frames without headers: timestamp from the filename (TIMEUTC to 1 ms), exposure_time from
+  `level` (flats, bintest images; biases and darks 0), dark_time from `level` (darks; biases 0),
+  TDI images led, tdi_illumination_time from TDI<n>. Undecided: the flat exposure of TDI images
+  (not in the name), dark_time of flats (nor is the padding). Device is in headers only (metadata.yml has no CCD serials).
 - Local checkout (~/dettest_data/DTU_dettest): branch `adjusted/main(hidemissing)`, which hides
   unfetched files (256 raw frames visible); `main` lists all 55,948 (~1.5 TB). Keys are mixed:
   SHA256E up to the runs of 2026-06-07, almost all MD5E since `datalad create` (2026-06-08) put
