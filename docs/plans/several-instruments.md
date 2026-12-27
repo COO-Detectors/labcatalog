@@ -1,8 +1,8 @@
 # Plan: serving several instruments (`labcatalog site`)
 
-Status (2026-12-27): **steps 1 and 2 are built** (`site.py`, the `site` command, `data_note`, a
-shorter home page; see docs/usage.md, "Several instruments on one server"). Steps 3 to 5 (Tiled
-with several catalogs, login, first deployment) are not. Delete this file when they are.
+Status (2026-12-27): **steps 1 to 3 are built** (`site.py`, the `site` command, `data_note`, a
+shorter home page, several catalogs on one Tiled server; see docs/usage.md, "Several instruments
+on one server" and "Several catalogs"). Steps 4 and 5 (login, first deployment) are not. Delete this file when they are.
 
 ## Requirements (from the user, 2026-12-27)
 
@@ -54,7 +54,7 @@ title: Lab detector test data
 catalogs:
   dtu:                                  # database name, so also the URL: /dtu/...
     package: /srv/packages/dtu
-    tiled_url: https://tiled.example.org/dtu
+    tiled_url: https://tiled.example.org/api/v1/metadata/dtu
     data_url: https://data.example.org/dtu      # or a mapping, one URL per profile
     notes: /srv/notes/dtu               # clone of this instrument's notes (optional)
   magis:
@@ -172,9 +172,9 @@ supports OIDC, and the proxy in front of Datasette can be exchanged.
 - **Presence columns are in the database**, so `site` cannot remove them. For catalog-only
   instruments the package must be made with `--no-presence`; otherwise "present" means the machine
   that built it.
-- **Tiled links assume the catalog is at the server's root**: `tiled_links` builds
-  `<base>/api/v1/search/by_content/...`. With several catalogs on one Tiled server the tree's name
-  comes after `search/` or `metadata/`, and first in the Python snippet (`c["dtu"]["by_content"]`).
+- **`tiled_url` on a server with several catalogs is `https://HOST/api/v1/metadata/<catalog>`**
+  (Tiled's own URL, which `from_uri` opens), not `https://HOST/<catalog>`, which could be a Tiled
+  server behind a proxy path.
 - Notes show up at the next site build (a cron job: pull the notes, build, restart if anything
   changed), not at once.
 - **Notes of several instruments must not share one directory.** Ingest reads every note it finds
@@ -192,9 +192,9 @@ supports OIDC, and the proxy in front of Datasette can be exchanged.
    notes added to a slim package; version warning.
 2. **Built.** Display plugin: `data_note` on the home, run and file pages; a shorter home page (per
    instrument: name, counts, data note, a few latest runs).
-3. Tiled: check that one Tiled config with several `labcatalog.tiled_tree:from_config` trees at
-   `/dtu`, `/hispec_atc` works (**not tried yet**), then make `tiled_links` allow a tree path.
-   Needed for the first deployment: at least DTU and HISPEC-ATC have pixels on Tiled.
+3. **Built.** Several catalogs on one Tiled server: one config with a `from_config` tree per
+   catalog works (tried with DTU and OPMD: pixels, runs, searches, 401 without a key), and
+   the pages' links and snippets take the catalog's Tiled URL.
 4. Login: the Tiled htpasswd authenticator, the proxy in front of Datasette, basic auth in
    `labcatalog note`. Try them with coo_dataserver's compose file and a test password, in a browser
    and from a script. Containers for Datasette and Tiled: agree with the coo_dataserver session

@@ -460,7 +460,7 @@ title: Lab detector test data
 catalogs:
   dtu:                                 # the package's database name; its pages are under /dtu
     package: /srv/packages/dtu         # paths may be relative to this file
-    tiled_url: https://tiled.example.org
+    tiled_url: https://tiled.example.org/api/v1/metadata/dtu   # see "Several catalogs" below
     data_url: https://data.example.org/dtu       # or one per profile: {dtu_v0: https://...}
   opmd:
     package: /srv/packages/opmd
@@ -489,7 +489,7 @@ wrote site; serve with: datasette site (restart it if it is running)
 - Packages are only read, and their files are checked against the manifest's sha256.
 - It stops, and leaves an earlier site as it was, when a package is damaged, a database name does
   not match its package, two catalogs use the same profile (their dashboards would have the same
-  name), or they define a unit differently. It warns when a package was made by another labcatalog
+  name) or the same `tiled_url`, or they define a unit differently. It warns when a package was made by another labcatalog
   version.
 
 To update, package the changed catalog again, run `labcatalog site` with the same `--out`, and
@@ -552,6 +552,24 @@ labcatalog datasette --db opmd.db --profiles profiles --out metadata.yml --tiled
 
 The links carry no API key: the Tiled server checks access itself. A browser that opens any
 Tiled API URL once with `?api_key=...` gets a cookie, and later links work.
+
+**Several catalogs** on one Tiled server: run Tiled from a config file, with one tree per catalog,
+each at its own path:
+
+```yaml
+# tiled.yml; serve with: tiled serve config tiled.yml --host 0.0.0.0 --port 8000
+trees:
+  - path: /dtu
+    tree: labcatalog.tiled_tree:from_config
+    args: {db: /data/dtu.db, raw_db: /data/dtu_raw.db, sources: /data/dtu_sources.yml}
+  - path: /opmd
+    tree: labcatalog.tiled_tree:from_config
+    args: {db: /data/opmd.db, raw_db: /data/opmd_raw.db, sources: /data/opmd_sources.yml}
+```
+
+The address of one catalog, for `--tiled-url`, for `tiled_url` in a site config and for
+`from_uri` in Python, is then Tiled's own: `https://tiled.example.org/api/v1/metadata/dtu`. Not
+`https://tiled.example.org/dtu`: that would mean a Tiled server behind the path `/dtu`.
 
 **A public install.** `labcatalog tiled` knows two modes: one shared API key, or `--public`
 (anonymous). For an install on the internet, where anonymous reads would cost too much

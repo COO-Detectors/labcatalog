@@ -165,6 +165,9 @@ def test_site_collisions_and_warnings(tmp_path):
         build(tmp_path, dtu={"package": "dtu_pkg"}, dtu2={"package": "dtu2_pkg"})
     with pytest.raises(SiteError, match="database is called 'dtu'.*--name other"):
         build(tmp_path, other={"package": "dtu_pkg"})
+    same = {"tiled_url": "https://tiled.example"}
+    with pytest.raises(SiteError, match="same tiled_url.*api/v1/metadata/CATALOG"):
+        build(tmp_path, dtu={"package": "dtu_pkg"} | same, dtu2={"package": "dtu2_pkg"} | same)
     with pytest.raises(SiteError, match="unknown profile.*nope"):
         build(tmp_path, dtu={"package": "dtu_pkg", "data_url": {"nope": "https://x.example"}})
     assert any("--no-presence" in w for w in build(tmp_path, dtu={"package": "dtu_pkg"}).warnings)

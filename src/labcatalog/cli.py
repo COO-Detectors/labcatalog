@@ -322,8 +322,9 @@ def main(argv=None) -> int:
     ds.add_argument("--out", type=Path, default=Path("metadata.yml"), help="output file")
     ds.add_argument("--name", help="database name in Datasette (default: the DB file's stem)")
     ds.add_argument("--title", default="labcatalog", help="site title")
-    ds.add_argument("--tiled-url", help="base URL of a `labcatalog tiled` server: file and run "
-                    "pages link to it (no links without this)")
+    ds.add_argument("--tiled-url", help="base URL of a `labcatalog tiled` server (with several "
+                    "catalogs: URL/api/v1/metadata/CATALOG): file and run pages link to it (no links "
+                    "without this)")
     ds.add_argument("--data-url", action="append", default=[], metavar="[PROFILE=]URL",
                     help="base URL serving the files at their repository-relative paths: file "
                     "paths become download links (repeatable; PROFILE=URL for one profile)")
@@ -341,8 +342,9 @@ def main(argv=None) -> int:
     pk.add_argument("--digits", type=int, default=6,
                     help="significant digits shown for numbers (stored values are exact)")
     pk.add_argument("--archive", action="store_true", help="also write <out>.tar.gz")
-    pk.add_argument("--tiled-url", help="base URL of a `labcatalog tiled` server: file and run "
-                    "pages link to it (no links without this)")
+    pk.add_argument("--tiled-url", help="base URL of a `labcatalog tiled` server (with several "
+                    "catalogs: URL/api/v1/metadata/CATALOG): file and run pages link to it (no links "
+                    "without this)")
     pk.add_argument("--data-url", action="append", default=[], metavar="[PROFILE=]URL",
                     help="base URL serving the files at their repository-relative paths: file "
                     "paths become download links (repeatable; PROFILE=URL for one profile)")

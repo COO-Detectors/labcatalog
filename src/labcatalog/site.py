@@ -7,7 +7,8 @@ configuration directory, which `datasette DIR` serves:
     catalogs:
       mycam:                               # database name = the package's name; the URL is /mycam
         package: /srv/packages/mycam       # paths may be relative to the config file
-        tiled_url: https://...             # pixel links (optional)
+        tiled_url: https://...             # pixel links (optional): the Tiled server, or if it has
+                                           # several catalogs https://SERVER/api/v1/metadata/mycam
         data_url: https://...              # download links: one URL, or {profile: URL}
         data_note: "Catalog only: ..."     # shown on the catalog's pages (optional)
         notes: /srv/notes/mycam            # notes directory, read into the site's copy (optional)
@@ -194,12 +195,17 @@ class SiteBuilder:
         dashboards: dict[str, Any] = {}
         dash_of: dict[str, str] = {}
         file_of: dict[str, str] = {}
+        tiled_of: dict[str, str] = {}
         for i, p in enumerate(packages):
             e = p.entry
             for f in p.manifest["files"]:
                 if f in file_of:
                     raise SiteError(f"catalogs {file_of[f]} and {e.name} both have a file {f}")
                 file_of[f] = e.name
+            if e.tiled_url and tiled_of.setdefault(e.tiled_url, e.name) != e.name:
+                raise SiteError(f"catalogs {tiled_of[e.tiled_url]} and {e.name} have the same "
+                                "tiled_url; for several catalogs on one Tiled server give each its "
+                                "own, https://SERVER/api/v1/metadata/CATALOG")
             db = dict(p.metadata["databases"][e.name])
             block = self._links(e, db["plugins"]["labcatalog"])
             block["order"] = i      # the home page's; Datasette itself lists files as found on disk

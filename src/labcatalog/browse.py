@@ -74,7 +74,8 @@ class DatasetteMetadata:
     def __init__(self, catalog: Catalog | DbView, profiles: ProfileSet | None = None,
                  float_digits: int = 6, tiled_url: str | None = None,
                  data_urls: Mapping[str, str] | None = None):
-        """tiled_url: base URL of a `labcatalog tiled` server for this catalog; file and run
+        """tiled_url: base URL of a `labcatalog tiled` server for this catalog, or the
+        catalog's own Tiled URL (.../api/v1/metadata/NAME) on a server with several; file and run
         pages then link to it (no links without it)."""
         self.db = catalog.db
         self.profiles = profiles or ProfileSet()

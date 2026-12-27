@@ -33,6 +33,7 @@ from datasette.utils import tilde_encode, urlsafe_components
 
 NAME = "labcatalog"
 MAX_EXPOSURES = 500       # rows listed on a run page; the rest via the exposures table link
+TILED_NODE = "/api/v1/metadata/"
 LATEST_RUNS = 10          # per profile on the home page
 LATEST_RUNS_SHARED = 3    # the same when the server has several catalogs
 
@@ -71,18 +72,21 @@ def _tables_of(cfg: dict, table: str | None) -> dict | None:
 def tiled_links(base: str, profile: str, run_key: str | None = None,
                 content_id: str | None = None) -> dict[str, str]:
     """URLs on a `labcatalog tiled` server: a file by content_id (its HDUs, each linking to
-    its pixels), a run by its whole key ("/" written "~")."""
-    api = f"{base}/api/v1"
+    its pixels), a run by its whole key ("/" written "~"). base: the server, or on a server
+    with several catalogs Tiled's own URL of this one (<server>/api/v1/metadata/<catalog>), which
+    `from_uri` opens as well. A plain <server>/<catalog> could be a server behind a path."""
+    server, _, node = base.partition(TILED_NODE)
+    api, node = f"{server}/api/v1", f"{node}/" if node else ""
     if content_id:
         cid = quote(content_id, safe=":")
-        return {"hdus": f"{api}/search/by_content/{cid}",
-                "metadata": f"{api}/metadata/by_content/{cid}",
+        return {"hdus": f"{api}/search/{node}by_content/{cid}",
+                "metadata": f"{api}/metadata/{node}by_content/{cid}",
                 "python": f'c["by_content"]["{content_id}"]'}
     if run_key is None:
         raise ValueError("tiled_links needs a run key or a content_id")
     key = quote(run_key.replace("/", "~"), safe="~")
-    return {"files": f"{api}/search/{quote(profile)}/{key}",
-            "metadata": f"{api}/metadata/{quote(profile)}/{key}",
+    return {"files": f"{api}/search/{node}{quote(profile)}/{key}",
+            "metadata": f"{api}/metadata/{node}{quote(profile)}/{key}",
             "python": f'c["{profile}"]["{run_key.replace("/", "~")}"]'}
 
 

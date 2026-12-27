@@ -117,6 +117,35 @@ def test_common_dir_and_image_structure():
     assert _image_structure("bintable", img) is None
 
 
+@pytest.mark.parametrize("node", ["", "first", "group/second"])
+def test_page_links_reach_the_catalog(catalog, node):
+    """The links Datasette's pages show, on a server with one catalog or several."""
+    from fastapi.testclient import TestClient
+    from tiled.server.app import build_app_from_config
+
+    from labcatalog.datasette_plugin import tiled_links
+    tmp, root, _ = catalog
+    args = {"db": str(tmp / "cat.db"), "raw_db": str(tmp / "raw.db"), "root": str(root), "source": "lab"}
+    trees = [{"path": f"/{p}", "tree": "labcatalog.tiled_tree:from_config", "args": args}
+             for p in ([""] if not node else ["first", "group/second"])]
+    config = {"trees": trees, "authentication": {"allow_anonymous_access": True}}
+    with sqlite3.connect(tmp / "cat.db") as db:
+        cid = db.execute("SELECT content_id FROM dtu_v0__files LIMIT 1").fetchone()[0]
+    server = "http://testserver"
+    base = f"{server}/api/v1/metadata/{node}" if node else server
+    run = tiled_links(base, "dtu_v0", run_key=RUN)
+    file = tiled_links(base, "dtu_v0", content_id=cid)
+    with TestClient(build_app_from_config(config), base_url=server) as c:
+        def get(url):
+            r = c.get(url)
+            assert r.status_code == 200, (url, r.text)
+            return r.json()["data"]
+        assert get(run["metadata"])["attributes"]["metadata"]["run_key"] == RUN
+        assert len(get(run["files"])) == 12
+        assert get(file["metadata"])["attributes"]["metadata"]["content_id"] == cid
+        assert "AMPE" in [h["id"] for h in get(file["hdus"])]
+
+
 def test_tiled_config_with_logins(catalog):
     """from_config under a Tiled config with a login provider: anonymous access refused."""
     from fastapi.testclient import TestClient
