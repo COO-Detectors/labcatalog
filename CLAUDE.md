@@ -777,4 +777,12 @@ Next, in order:
    external tool eregion.
 5. Tiled, after the spike: table HDUs (ARCHON_BIASES, SS_OXSPEC) as Tiled tables, keyset paging
    for by_content; deployment for public access (provider, access policy, proxy limits).
+6. Serving several instruments from one Datasette (`labcatalog site`, merging packages): planned,
+   not built; plan, traps and open questions in docs/plans/several-instruments.md. User,
+   2026-12-27: no cross search, probably the same access rules, and the first deployment has full
+   data for some instruments (DTU, HISPEC-ATC, LRIS-2) and only catalog packages for others
+   (MAGIS-100 and OPMD_LSST_134 = `opmd_teststand`: frozen, only notes and metadata fixes). The
+   catalog pages need a login: it runs beside coo_dataserver (~/Software/coo_dataserver), whose
+   htpasswd logins we plan to reuse. DTU and HISPEC-ATC serve data by Tiled and HTTP files.
+   LRIS-2 is git-annex; HISPEC-ATC may be plain files at first.
 opmd_teststand is the second instrument: keep both fixtures passing as the concept layer is built.
