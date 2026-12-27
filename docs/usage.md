@@ -429,6 +429,8 @@ wrote dtu_pkg.tar.gz (2.3 MB)
   the size and sha256 of every database file. `README.md` says how to serve it.
 - `--archive` also writes `<out>.tar.gz`. An existing non-empty directory is refused unless
   `--force`.
+- SQLite needs temporary space of about the package's size. If packaging stops with "database or
+  disk is full" although `--out` has room, set `SQLITE_TMPDIR` to a directory on a larger disk.
 
 On the serving machine, install labcatalog with the `serve` extra (Datasette and the display
 plugin) and serve the directory as a whole:
@@ -445,6 +447,54 @@ To update a package when new data arrives, update the live catalog where the dat
 (`extract --scan`, `resolve`: incremental) and package it again with `--force`; restart Datasette
 on the serving machine. A package cannot be updated on its own: it has no raw headers or
 `condition` table, so keep the live catalog and raw DB as the master copy.
+
+### Several instruments on one server
+
+`labcatalog site` merges packages into one directory for one Datasette server, with one database
+per catalog. The catalogs stay independent: nothing searches across them. A site config says
+which packages, and what this server adds to each:
+
+```yaml
+# site.yml
+title: Lab detector test data
+catalogs:
+  dtu:                                 # the package's database name; its pages are under /dtu
+    package: /srv/packages/dtu         # paths may be relative to this file
+    tiled_url: https://tiled.example.org
+    data_url: https://data.example.org/dtu       # or one per profile: {dtu_v0: https://...}
+  opmd:
+    package: /srv/packages/opmd
+    notes: /srv/notes/opmd
+    data_note: "Catalog only: the data is not on this server"
+```
+
+```bash
+labcatalog site --config site.yml --out site
+```
+
+```
+  dtu  dtu_v0: 110 runs, 55948 files; links: Tiled, downloads
+  opmd  opmd_teststand: 458 runs, 110479 files; links: none; 1 notes
+wrote site; serve with: datasette site (restart it if it is running)
+```
+
+- **Links** (`tiled_url`, `data_url`: as `--tiled-url` and `--data-url`) come only from the site
+  config. Links a package was built with are dropped, because they may point at another server.
+- **`data_note`** is shown on the home page and on every run and file page of that catalog, for
+  instruments whose data is somewhere else. Build their packages with `--no-presence`; `site` warns
+  about it otherwise.
+- **`notes`** is a directory of [notes](#notes-on-runs-and-files), read into the site's copy of the
+  catalog, so new notes need a new site but no new package. Use one directory per catalog: every
+  note in it that the catalog has no run or file for is reported as an orphan.
+- Packages are only read, and their files are checked against the manifest's sha256.
+- It stops, and leaves an earlier site as it was, when a package is damaged, a database name does
+  not match its package, two catalogs use the same profile (their dashboards would have the same
+  name), or they define a unit differently. It warns when a package was made by another labcatalog
+  version.
+
+To update, package the changed catalog again, run `labcatalog site` with the same `--out`, and
+restart Datasette. Files you added to the site directory (`settings.json`, `static/`, ...) are
+kept. `site.json` in it lists what the site was built from.
 
 ### Pixels for scripts: Tiled (spike)
 
@@ -690,6 +740,7 @@ everything is zero-config).
 | `labcatalog check` | `--db` | `--profile P`, `--concepts FILE`, `--out FILE` |
 | `labcatalog datasette` | `--db` | `--out FILE`, `--name NAME` (database name in Datasette; default the DB file's stem), `--title TEXT`, `--digits N`, `--tiled-url URL` (link pages to a Tiled server), `--data-url [PROFILE=]URL` (download links; repeatable) |
 | `labcatalog package` | `--db`, `--out DIR` | `--raw-db FILE` (include it), `--name NAME`, `--title TEXT`, `--digits N`, `--archive`, `--force`, `--full` (keep the long tables and their views), `--no-presence` (leave out content presence), `--tiled-url URL`, `--data-url [PROFILE=]URL` |
+| `labcatalog site` | `--config FILE`, `--out DIR` | |
 | `labcatalog note` | key, text (`-` = stdin), one of `--catalog-url URL` / `--db FILE` / `--no-check` | `--notes DIR` (default `$LABCATALOG_NOTES`), `--tag T` (repeatable), `--kind note\|tag`, `--profile P`, `--author A`, `--push` |
 | `labcatalog notes` | `--db`, `--notes DIR` | |
 | `labcatalog tiled` | `--db` | `--raw-db FILE` (HDU names and shapes), `--sources FILE` / `--root DIR` (content readable here), `--host`, `--port`, `--public`, `--api-key KEY` |

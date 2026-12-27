@@ -53,7 +53,7 @@ _CREATE = re.compile(r"^(CREATE\s+(?:UNIQUE\s+)?(?:TABLE|INDEX|VIEW|TRIGGER)\s+"
                      r"(?:IF\s+NOT\s+EXISTS\s+)?)", re.I)
 
 
-def _sha256(path: Path) -> str:
+def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as fp:
         for block in iter(lambda: fp.read(1 << 20), b""):
@@ -61,11 +61,25 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def _labcatalog_version() -> str:
+def installed_version() -> str:
     try:
         return version("labcatalog")
     except PackageNotFoundError:
         return "unknown"
+
+
+def inspect_db(path: Path) -> dict[str, Any]:
+    """Datasette's `inspect` record for one immutable file (row counts per table)."""
+    c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        tables = [r[0] for r in c.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
+        counts = {t: {"count": c.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0]}
+                  for t in tables}
+    finally:
+        c.close()
+    return {"hash": sha256_file(path), "size": path.stat().st_size, "file": path.name,
+            "tables": counts}
 
 
 @dataclass
@@ -113,7 +127,7 @@ class Packager:
             self._freeze(raw)
             db_files.append(raw)
 
-        inspect = {p.stem: self._inspect(p) for p in db_files}
+        inspect = {p.stem: inspect_db(p) for p in db_files}
         (out / "inspect-data.json").write_text(json.dumps(inspect, indent=2) + "\n")
         res.manifest = self._manifest(name, cat, inspect)
         res.manifest["slim"] = {"left_out": left_out} if left_out else None
@@ -221,20 +235,6 @@ class Packager:
         finally:
             c.close()
 
-    @staticmethod
-    def _inspect(path: Path) -> dict[str, Any]:
-        """Datasette's `inspect` record for one immutable file (row counts per table)."""
-        c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-        try:
-            tables = [r[0] for r in c.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
-            counts = {t: {"count": c.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0]}
-                      for t in tables}
-        finally:
-            c.close()
-        return {"hash": _sha256(path), "size": path.stat().st_size, "file": path.name,
-                "tables": counts}
-
     def _manifest(self, name: str, db_path: Path, inspect: dict[str, Any]) -> dict[str, Any]:
         c = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
         try:
@@ -262,7 +262,7 @@ class Packager:
         return {
             "name": name,
             "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
-            "labcatalog_version": _labcatalog_version(),
+            "labcatalog_version": installed_version(),
             "last_resolved_at": last,
             "sources": sources,
             "profiles": profiles,

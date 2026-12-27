@@ -777,8 +777,11 @@ Next, in order:
    external tool eregion.
 5. Tiled, after the spike: table HDUs (ARCHON_BIASES, SS_OXSPEC) as Tiled tables, keyset paging
    for by_content; deployment for public access (provider, access policy, proxy limits).
-6. Serving several instruments from one Datasette (`labcatalog site`, merging packages): planned,
-   not built; plan, traps and open questions in docs/plans/several-instruments.md. User,
+6. Serving several instruments from one Datasette (`labcatalog site --config site.yml --out DIR`,
+   site.py): the site builder and its pages are built (steps 1 and 2 of
+   docs/plans/several-instruments.md, which keeps the traps and open questions); several catalogs
+   on one Tiled server, the login and the real deployment are not. Tried on real DTU + MAGIS +
+   OPMD packages: 3 s to build, home page 0.6 s. User,
    2026-12-27: no cross search, probably the same access rules, and the first deployment has full
    data for some instruments (DTU, HISPEC-ATC, LRIS-2) and only catalog packages for others
    (MAGIS-100 and OPMD_LSST_134 = `opmd_teststand`: frozen, only notes and metadata fixes). The

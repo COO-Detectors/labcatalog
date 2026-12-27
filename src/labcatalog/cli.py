@@ -195,6 +195,25 @@ def cmd_package(args) -> int:
     return 0
 
 
+def cmd_site(args) -> int:
+    from .site import SiteBuilder, SiteConfig, SiteError
+    try:
+        res = SiteBuilder(SiteConfig.load(args.config)).write(args.out)
+    except SiteError as e:
+        print(f"labcatalog: {e}", file=sys.stderr)
+        return 2
+    for name, c in res.manifest["catalogs"].items():
+        counts = "; ".join(f"{p}: {k.get('runs')} runs, {k.get('files')} files"
+                           for p, k in c["profiles"].items())
+        links = [w for w, on in (("Tiled", c["tiled_url"]), ("downloads", c["data_urls"])) if on]
+        print(f"  {name}  {counts}; links: {', '.join(links) or 'none'}"
+              + (f"; {c['notes']} notes" if "notes" in c else ""))
+    for w in res.warnings:
+        print(f"  WARNING {w}")
+    print(f"wrote {res.out_dir}; serve with: datasette {res.out_dir} (restart it if it is running)")
+    return 0
+
+
 def cmd_tiled(args) -> int:
     try:
         from .tiled_tree import serve
@@ -334,6 +353,13 @@ def main(argv=None) -> int:
                     help="leave out which files had their content here (content_present, "
                     "n_present): for a package served on its own, with no file content")
     pk.set_defaults(func=cmd_package)
+
+    st = sub.add_parser("site", help="merge packages into one Datasette site, one database each")
+    st.add_argument("--config", required=True, type=Path, help="site config (YAML): the packages, "
+                    "their links, data notes and notes directories")
+    st.add_argument("--out", required=True, type=Path,
+                    help="output directory (an earlier site there is replaced)")
+    st.set_defaults(func=cmd_site)
 
     tl = sub.add_parser("tiled", help="serve the catalog and file pixels with Tiled (spike)")
     tl.add_argument("--db", required=True, type=Path, help="catalog DB")

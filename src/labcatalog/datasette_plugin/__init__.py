@@ -33,7 +33,8 @@ from datasette.utils import tilde_encode, urlsafe_components
 
 NAME = "labcatalog"
 MAX_EXPOSURES = 500       # rows listed on a run page; the rest via the exposures table link
-LATEST_RUNS = 10
+LATEST_RUNS = 10          # per profile on the home page
+LATEST_RUNS_SHARED = 3    # the same when the server has several catalogs
 
 
 def fmt(value: Any, digits: int, unit: str | None = None) -> str:
@@ -145,10 +146,11 @@ def render_cell(row, value, column, table, database, datasette):
 def extra_template_vars(template, database, table, view_name, request, datasette):
     async def home():
         out = []
-        for db_name in datasette.databases:
-            cfg = _config(datasette, db_name)
-            if cfg is None:
-                continue
+        catalogs = [(n, cfg) for n in datasette.databases
+                    if (cfg := _config(datasette, n)) is not None]
+        catalogs.sort(key=lambda c: c[1].get("order", 0))
+        latest = LATEST_RUNS if len(catalogs) == 1 else LATEST_RUNS_SHARED
+        for db_name, cfg in catalogs:
             db = datasette.get_database(db_name)
             for prof, t in (cfg.get("profiles") or {}).items():
                 counts = {}
@@ -160,10 +162,11 @@ def extra_template_vars(template, database, table, view_name, request, datasette
                 rows = await db.execute(
                     f"SELECT {', '.join(f'[{c}]' for c in cols)} FROM [{t['runs']}] "
                     + (f"ORDER BY [{order}] DESC " if order else "ORDER BY rowid DESC ")
-                    + f"LIMIT {LATEST_RUNS}")
+                    + f"LIMIT {latest}")
                 digits = int(cfg.get("float_digits", 6))
                 out.append({
                     "profile": prof, "database": db_name, "counts": counts,
+                    "data_note": cfg.get("data_note"), "several": len(catalogs) > 1,
                     "plots": (datasette.urls.path(f"/-/dashboards/{t['dashboards']['runs']}")
                               if t.get("dashboards") and _dashboards_installed() else None),
                     "links": {k: datasette.urls.table(db_name, t[k])
@@ -222,7 +225,7 @@ def extra_template_vars(template, database, table, view_name, request, datasette
                  if cfg.get("tiled_url") else None)
         return {
             "tiled": tiled, "tiled_url": cfg.get("tiled_url"), "plots": plots,
-            "run_dir": run_dir,
+            "run_dir": run_dir, "data_note": cfg.get("data_note"),
             "run_key": run_key, "run_prefix": t.get("run_prefix"),
             "overrides": overrides,
             "profile": prof, "columns": cols, "exposures": exposures, "total": total,
@@ -239,7 +242,8 @@ def extra_template_vars(template, database, table, view_name, request, datasette
         run = (await db.execute(f"SELECT run_key FROM [{table}] WHERE content_id=?",
                                 [cid])).first()
         out = {"tiled": tiled_links(cfg["tiled_url"], prof, content_id=cid)
-               if cfg.get("tiled_url") else None, "tiled_url": cfg.get("tiled_url")}
+               if cfg.get("tiled_url") else None, "tiled_url": cfg.get("tiled_url"),
+               "data_note": cfg.get("data_note")}
         if cfg.get("data_urls"):
             paths = [r[0] for r in await db.execute(
                 "SELECT DISTINCT rel_path FROM file_path WHERE content_id=? ORDER BY rel_path",

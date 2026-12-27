@@ -24,7 +24,8 @@ c = from_uri("{{ base }}")   # api_key=... if the server needs one
   <pre class="sidecar">{{ page.note_command }}</pre></details>
 {% endmacro %}
 {% if labcatalog_file %}
-<div class="labcatalog">{% if labcatalog_file.downloads %}
+<div class="labcatalog">{% if labcatalog_file.data_note %}
+  <p class="lc-data-note">{{ labcatalog_file.data_note }}</p>{% endif %}{% if labcatalog_file.downloads %}
   <h2>Download</h2>
   <p class="counts">From the data server:{% for d in labcatalog_file.downloads %} <a href="{{ d.url }}">{{ d.path }}</a>{% if not loop.last %},{% endif %}{% endfor %}</p>
 {% endif %}{{ notes_section(labcatalog_file, "file") }}
@@ -32,6 +33,7 @@ c = from_uri("{{ base }}")   # api_key=... if the server needs one
 {% endif %}
 {% if labcatalog_run %}{% set run = labcatalog_run %}
 <div class="labcatalog">
+  {% if run.data_note %}<p class="lc-data-note">{{ run.data_note }}</p>{% endif %}
   {{ notes_section(run, "run") }}
   {% if run.overrides %}
   <h2>Set by the profile</h2>

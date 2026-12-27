@@ -1,7 +1,8 @@
 # Plan: serving several instruments (`labcatalog site`)
 
-Status: **planned, nothing built** (written 2026-12-27). Delete this file once it is built and
-described in docs/usage.md.
+Status (2026-12-27): **steps 1 and 2 are built** (`site.py`, the `site` command, `data_note`, a
+shorter home page; see docs/usage.md, "Several instruments on one server"). Steps 3 to 5 (Tiled
+with several catalogs, login, first deployment) are not. Delete this file when they are.
 
 ## Requirements (from the user, 2026-12-27)
 
@@ -25,7 +26,7 @@ described in docs/usage.md.
   "At least" these: more may follow. Frozen = no new data: packaged once, then only for new notes
   and metadata fixes.
 
-## Design (proposed, not yet approved in detail)
+## Design
 
 One Datasette server with one database file per instrument. Each catalog is still scanned,
 resolved and packaged on its own; only the serving is shared. One Tiled server, for the
@@ -179,20 +180,17 @@ supports OIDC, and the proxy in front of Datasette can be exchanged.
 - **Notes of several instruments must not share one directory.** Ingest reads every note it finds
   and flags those whose target the catalog lacks, so each catalog would show the others' notes as
   orphans. One repository or one subdirectory per instrument.
-- `NoteIngest` on a slim package's database looks possible (it uses a plain connection and the
-  generated tables), but has **not been tried**.
 - **Frozen is not finished**: a metadata fix (profile edit, override) needs a new `resolve`, which
   needs the working catalog **and the raw header DB**, not only the package. Keep both, backed up,
   for MAGIS and LSST; with them no FITS or HDF5 file has to be read again.
-- The home page shows every profile's latest runs in full, which gets long with many instruments.
 - No instrument knowledge in core code: `data_note` is free text from the site config.
 
 ## Steps
 
-1. `site.py` (class `SiteBuilder`), the `site` command, the merge rules and `notes:`. Tests: two
+1. **Built.** `site.py` (class `SiteBuilder`), the `site` command, the merge rules and `notes:`. Tests: two
    synthetic packages with different profiles; the collisions; links set, replaced and removed;
    notes added to a slim package; version warning.
-2. Display plugin: `data_note` on the home, run and file pages; a shorter home page (per
+2. **Built.** Display plugin: `data_note` on the home, run and file pages; a shorter home page (per
    instrument: name, counts, data note, a few latest runs).
 3. Tiled: check that one Tiled config with several `labcatalog.tiled_tree:from_config` trees at
    `/dtu`, `/hispec_atc` works (**not tried yet**), then make `tiled_links` allow a tree path.
@@ -202,7 +200,8 @@ supports OIDC, and the proxy in front of Datasette can be exchanged.
    and from a script. Containers for Datasette and Tiled: agree with the coo_dataserver session
    whether they go in its compose file or in one of ours that mounts its `data/www` and
    `data/auth` read-only (proposed: ours, so the two can be released separately).
-5. Try it on real packages: DTU with links, MAGIS and LSST as catalog only.
+5. First deployment. Tried so far on this machine: DTU with links, MAGIS and OPMD as catalog only
+   (home, run and file pages, dashboards, the `labcatalog note` key check, a note ingested).
 6. Docs: usage.md (building, updating and restarting a site; login), architecture.md, CLAUDE.md.
 
 Separately, HISPEC-ATC and LRIS-2 need profiles. Both can be catalogued without one, but then
