@@ -1,8 +1,9 @@
 # Plan: serving several instruments (`labcatalog site`)
 
-Status (2026-12-27): **steps 1 to 3 are built** (`site.py`, the `site` command, `data_note`, a
+Status (2026-12-27): **steps 1 to 3, and the code of step 4, are built** (`site.py`, the `site` command, `data_note`, a
 shorter home page, several catalogs on one Tiled server; see docs/usage.md, "Several instruments
-on one server" and "Several catalogs"). Steps 4 and 5 (login, first deployment) are not. Delete this file when they are.
+on one server" and "Several catalogs", "Logins from an htpasswd file"). The login has not been tried beside
+coo_dataserver, and nothing is deployed (step 5). Delete this file when they are.
 
 ## Requirements (from the user, 2026-12-27)
 
@@ -140,9 +141,10 @@ mounted read-only. No identity provider, no new accounts.
 
 Traps:
 
-- **Removing a user**: deleting the htpasswd line stops downloads and the catalog, but Tiled
-  sessions and API keys made earlier stay valid until revoked in Tiled. Removing a user must cover
-  both (or the access policy checks the file on every request).
+- **Removing a user**: deleting the htpasswd line stops all three at once, but for Tiled only with
+  `HtpasswdAccessPolicy` configured (tested); without it, old sessions and API keys keep working.
+- **The password file is mode 0640, owned by coo_dataserver's `git` user** (its `GIT_UID:GIT_GID`,
+  default 1000:1000): our containers must run as that user or group.
 - **Addresses**: rclone serves every dataset name at the top level, so `/catalog` or `/tiled` on the
   same host name would hide a dataset of that name. Use separate host names or ports.
 - The browser asks for the password once per host name.
@@ -195,9 +197,10 @@ supports OIDC, and the proxy in front of Datasette can be exchanged.
 3. **Built.** Several catalogs on one Tiled server: one config with a `from_config` tree per
    catalog works (tried with DTU and OPMD: pixels, runs, searches, 401 without a key), and
    the pages' links and snippets take the catalog's Tiled URL.
-4. Login: the Tiled htpasswd authenticator, the proxy in front of Datasette, basic auth in
-   `labcatalog note`. Try them with coo_dataserver's compose file and a test password, in a browser
-   and from a script. Containers for Datasette and Tiled: agree with the coo_dataserver session
+4. Login. **Built:** `tiled_auth.py` (Tiled password check + access policy that looks the user up at
+   every request), `~/.netrc` in `labcatalog note`, `contrib/login/nginx.conf` for Datasette.
+   **Not tried yet:** the nginx config (run `contrib/login/test_nginx.sh`), and all of it
+   beside coo_dataserver. Containers for Datasette and Tiled: agree with the coo_dataserver session
    whether they go in its compose file or in one of ours that mounts its `data/www` and
    `data/auth` read-only (proposed: ours, so the two can be released separately).
 5. First deployment. Tried so far on this machine: DTU with links, MAGIS and OPMD as catalog only

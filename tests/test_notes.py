@@ -1,4 +1,7 @@
 """Notes: the file format, `labcatalog note` (key checks, git push), ingest, pages, packages."""
+import base64
+import http.server
+import json
 import socket
 import sqlite3
 import subprocess
@@ -205,3 +208,59 @@ def test_check_against_a_served_catalog(tmp_path):
     finally:
         server.should_exit = True
         th.join(5)
+
+
+class _Login(http.server.BaseHTTPRequestHandler):
+    """A served catalog's metadata behind basic authentication; /moved redirects elsewhere."""
+    seen: list = []
+    target = ""
+
+    def do_GET(self):
+        auth = self.headers.get("Authorization")
+        self.seen.append((self.server.server_port, self.path, auth))
+        if self.path.startswith("/moved"):
+            self.send_response(302)
+            self.send_header("Location", self.target)
+        elif auth == "Basic " + base64.b64encode(b"alice:p w:1").decode():
+            self.send_response(200)
+        else:
+            self.send_response(401)
+        self.end_headers()
+        self.wfile.write(json.dumps({"databases": {"d": {"plugins": {"labcatalog": {
+            "profiles": {"p": {"runs": "p__runs"}}}}}}}).encode())
+
+    def log_message(self, *a):
+        pass
+
+
+def test_login_from_netrc(tmp_path, monkeypatch):
+    servers = [http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Login) for _ in range(2)]
+    for s in servers:
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+    a, b = (s.server_port for s in servers)
+    monkeypatch.setattr(_Login, "seen", [])
+    monkeypatch.setattr(_Login, "target", f"http://localhost:{b}/-/metadata.json")
+    rc = tmp_path / "netrc"
+    monkeypatch.setenv("NETRC", str(rc))
+    try:
+        with pytest.raises(NoteError, match="needs a login: add `machine"):
+            DatasetteChecker(f"http://127.0.0.1:{a}")
+        rc.write_text('machine 127.0.0.1 login alice password "p w:1"\n')
+        rc.chmod(0o600)
+        assert DatasetteChecker(f"http://127.0.0.1:{a}").tables == [("d", "p", {"runs": "p__runs"})]
+        # a redirect to another host does not get the password
+        with pytest.raises(NoteError, match="refused"):
+            DatasetteChecker(f"http://127.0.0.1:{a}/moved")
+        assert [auth for port, _, auth in _Login.seen if port == b] == [None]
+        with pytest.raises(NoteError, match="refused"):
+            DatasetteChecker(f"http://127.0.0.1:{a}", token="t")       # a token comes first
+        assert _Login.seen[-1][2] == "Bearer t"
+        rc.write_text("machine lab.example login alice password x\n")
+        n = len(_Login.seen)
+        with pytest.raises(NoteError, match="without https"):
+            DatasetteChecker("http://lab.example")
+        assert len(_Login.seen) == n
+    finally:
+        for s in servers:
+            s.shutdown()
+            s.server_close()

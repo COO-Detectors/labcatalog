@@ -98,6 +98,13 @@ def test_site_pages(tmp_path):
         for kind, k in key.items():
             page[db, kind] = get(ds.urls.row(db, f"{prof}__{kind}",
                                              pytest.importorskip("datasette.utils").tilde_encode(k)))
+    assert "--catalog-url http://localhost --push" in page["dtu", "runs"]
+    (tmp_path / "site" / "settings.json").write_text('{"force_https_urls": true}')   # behind a proxy
+    ds = app(config_dir=tmp_path / "site")
+    c = sqlite3.connect(tmp_path / "site" / "dtu.db")
+    run = pytest.importorskip("datasette.utils").tilde_encode(
+        c.execute("SELECT run_key FROM dtu_v0__runs").fetchone()[0])
+    assert "--catalog-url https://localhost --push" in get(f"/dtu/dtu_v0__runs/{run}")
     for kind in ("runs", "files"):
         assert "https://tiled.example" in page["dtu", kind] and "lc-data-note\">" not in page["dtu", kind]
         assert "Catalog only: data elsewhere" in page["magis", kind]

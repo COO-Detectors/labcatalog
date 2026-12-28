@@ -384,7 +384,7 @@ def main(argv=None) -> int:
                     help="clone of the notes repository (default: $LABCATALOG_NOTES)")
     chk = nt.add_mutually_exclusive_group(required=True)
     chk.add_argument("--catalog-url", help="check the key on this served catalog (Datasette "
-                     "URL; token in $LABCATALOG_TOKEN if it needs a login)")
+                     "URL; if it needs a login: ~/.netrc, or a token in $LABCATALOG_TOKEN)")
     chk.add_argument("--db", type=Path, help="check the key in this catalog or package file")
     chk.add_argument("--no-check", action="store_true", help="write without checking the key")
     nt.add_argument("--tag", action="append", default=[], help="a tag (repeatable)")

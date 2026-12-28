@@ -110,6 +110,7 @@ arguments and prints.
 | `site.py` | `SiteConfig`, `SiteBuilder` | `labcatalog site`: packages merged into one Datasette configuration directory, with this server's links, data notes and run notes |
 | `datasette_plugin/` | (hooks, templates) | display: numbers with units, short content IDs, home page, run pages, content presence, plot links (with datasette-dashboards), notes, download links (with `--data-url`), Tiled links (with `--tiled-url`) |
 | `tiled_tree.py` | `CatalogTree`, `HduArray` | `labcatalog tiled` (spike, extra `tiled`): lazy Tiled containers from catalog SQL, FITS HDUs as arrays |
+| `tiled_auth.py` | `HtpasswdAuthenticator`, `HtpasswdAccessPolicy` | Tiled logins and read access from an htpasswd file, for a Tiled config |
 | `plugins.py` | `PluginRegistry`, `Plugin` | backends, header readers, sidecar parsers and concept functions, from the core and from entry-point plugins |
 
 Stateless helpers (value parsing in `discover/values.py`, `identity.py`) are plain functions;

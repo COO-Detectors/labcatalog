@@ -299,7 +299,8 @@ async def _notes(datasette, database: str, request, target_type: str, key: str,
     """Notes on a run (and on its files) or on a file (and on its run), and the
     `labcatalog note` command that adds one, with this server as the key check."""
     db = datasette.get_database(database)
-    base = f"{request.scheme}://{request.host}{datasette.urls.path('/')}".rstrip("/")
+    scheme = "https" if datasette.setting("force_https_urls") else request.scheme   # behind a proxy
+    base = f"{scheme}://{request.host}{datasette.urls.path('/')}".rstrip("/")
     cmd = (f"labcatalog note {shlex.quote(key)} \"your note\" --notes NOTES_CLONE "
            f"--catalog-url {base} --push")
     if not await db.table_exists("annotation"):

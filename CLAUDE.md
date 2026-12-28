@@ -780,8 +780,10 @@ Next, in order:
 6. Serving several instruments from one Datasette (`labcatalog site --config site.yml --out DIR`,
    site.py): the site builder, its pages and several catalogs on one Tiled server (a `from_config`
    tree per catalog; `tiled_url` = https://HOST/api/v1/metadata/<catalog>) are built (steps 1 to 3
-   of docs/plans/several-instruments.md, which keeps the traps and open questions); the login and
-   the real deployment are not. Tried on real DTU + MAGIS +
+   of docs/plans/several-instruments.md, which keeps the traps and open questions). Login from an
+   htpasswd file: tiled_auth.py (authenticator + access policy checked at every request, so a
+   removed user's API keys stop), netrc in `labcatalog note`, contrib/login/nginx.conf in front of
+   Datasette; not yet tried beside coo_dataserver. The real deployment is not done. Tried on real DTU + MAGIS +
    OPMD packages: 3 s to build, home page 0.6 s. User,
    2026-12-27: no cross search, probably the same access rules, and the first deployment has full
    data for some instruments (DTU, HISPEC-ATC, LRIS-2) and only catalog packages for others

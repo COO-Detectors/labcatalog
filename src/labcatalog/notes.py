@@ -25,7 +25,9 @@ search (`annotation_fts`) and an orphan flag for notes whose target the catalog 
 """
 from __future__ import annotations
 
+import base64
 import json
+import netrc
 import os
 import re
 import secrets
@@ -166,13 +168,15 @@ class CatalogChecker:
 class DatasetteChecker:
     """Checks keys against a served catalog through Datasette's own JSON API: the labcatalog
     block of /-/metadata.json names each profile's tables, and a row URL answers 404 when the
-    key is not there. Read-only; needs no SQL permission. A token (LABCATALOG_TOKEN) is sent as
-    `Authorization: Bearer` for a server behind a login."""
+    key is not there. Read-only; needs no SQL permission. For a server behind a login: a token
+    (LABCATALOG_TOKEN) is sent as `Authorization: Bearer`, else a user name and password for the
+    host in ~/.netrc (or $NETRC; as curl -n and wget use it) as basic authentication."""
 
     def __init__(self, url: str, token: str | None = None, timeout: float = 20.0):
         self.url = url.rstrip("/")
         self.token = token
         self.timeout = timeout
+        self.auth = f"Bearer {token}" if token else self._netrc()
         meta = self._get("/-/metadata.json")
         if meta is None:
             raise NoteError(f"{self.url}: no Datasette metadata here (/-/metadata.json)")
@@ -185,16 +189,38 @@ class DatasetteChecker:
             raise NoteError(f"{self.url}: serves no labcatalog catalog (no profiles in its "
                             "metadata)")
 
+    def _netrc(self) -> str | None:
+        """Basic authentication from the netrc file's entry for this host, if there is one."""
+        url = urllib.parse.urlsplit(self.url)
+        file = Path(os.environ.get("NETRC") or Path.home() / ".netrc")
+        if not url.hostname or not file.is_file():
+            return None
+        try:
+            entry = netrc.netrc(file).hosts.get(url.hostname)   # not the file's `default` entry
+        except (netrc.NetrcParseError, OSError) as e:
+            raise NoteError(f"{file}: {e}") from None
+        if entry is None:
+            return None
+        if url.scheme != "https" and url.hostname not in ("localhost", "127.0.0.1", "::1"):
+            raise NoteError(f"{self.url}: not sending the password in {file} without https")
+        user, _, password = entry
+        return "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
+
     def _get(self, path: str) -> Any:
         req = urllib.request.Request(self.url + path, headers={"Accept": "application/json"})
-        if self.token:
-            req.add_header("Authorization", f"Bearer {self.token}")
+        if self.auth:       # unredirected: never passed on to another host
+            req.add_unredirected_header("Authorization", self.auth)
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 return json.load(r)
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 return None
+            if e.code == 401:
+                raise NoteError(f"{self.url}: " + (
+                    "the login was refused" if self.auth else
+                    "needs a login: add `machine HOST login USER password PASSWORD` to ~/.netrc "
+                    "(readable by you only), or set LABCATALOG_TOKEN")) from None
             raise NoteError(f"{self.url}{path}: HTTP {e.code} {e.reason}") from None
         except urllib.error.URLError as e:
             raise NoteError(f"{self.url}: cannot reach it ({e.reason})") from None

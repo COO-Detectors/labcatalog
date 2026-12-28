@@ -15,7 +15,7 @@ hdf5 = ["h5py>=3.8"]
 dev = ["pytest>=7", "ruff>=0.17", "mypy>=2.5", "types-PyYAML"]
 serve = ["datasette>=0.65,<1"]
 charts = ["datasette>=0.65,<1", "datasette-vega>=0.7", "datasette-dashboards>=0.8"]
-tiled = ["tiled[server,client]>=0.2.25", "astropy>=5.3"]
+tiled = ["tiled[server,client]>=0.2.25", "astropy>=5.3", "bcrypt>=4"]
 
 [project.scripts]
 labcatalog = "labcatalog.cli:main"

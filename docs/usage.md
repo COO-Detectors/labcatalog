@@ -617,6 +617,70 @@ user-made key works, a wrong password is refused. Things to settle before going 
 This is a spike: it answers whether Tiled fits (it does: per-amplifier reads by content_id,
 catalog structure as the tree, millions of files, Tiled's logins), not yet a finished service.
 
+### Logins from an htpasswd file
+
+When a file server beside the catalog already has logins in an Apache htpasswd file, Datasette and
+Tiled can use the same user names and passwords. Only bcrypt entries count (`htpasswd -B`). Both
+services read the file as it is now, so a new password or a removed user takes effect at once.
+Mount the file's directory, not the file (a replaced file would not be seen), and run both
+containers as a user who may read it. Neither service does HTTPS: put them behind a proxy that
+does, and do not publish their ports.
+
+**Tiled** checks passwords itself:
+
+```yaml
+# in tiled.yml
+authentication:
+  allow_anonymous_access: false
+  secret_keys: ["${TILED_SECRET_KEY}"]       # openssl rand -hex 32
+  providers:
+    - provider: lab
+      authenticator: labcatalog.tiled_auth:HtpasswdAuthenticator
+      args: {file: /auth/htpasswd}
+access_control:
+  access_policy: labcatalog.tiled_auth:HtpasswdAccessPolicy
+  args: {file: /auth/htpasswd, provider: lab}
+database:                                    # sessions and API keys
+  uri: sqlite:////var/lib/tiled/auth.db
+  init_if_not_exists: true
+```
+
+Do not leave out `access_control`: it is what stops the sessions and API keys of a user who was
+taken out of the file (they get "404, no such entry"), and it limits everybody to reading.
+Somebody who later gets the same user name gets the old keys back, so do not reuse names.
+
+**API keys for Tiled.** People working interactively just log in: `from_uri(url)` asks for the user
+name and password. For scripts and scheduled jobs, users make their own keys, in Python:
+
+```python
+from tiled.client import from_uri
+
+c = from_uri("https://tiled.example.org/api/v1/metadata/dtu")   # asks for user name and password
+key = c.context.create_api_key(expires_in="365d", note="analysis scripts")
+print(key["secret"])                                            # save it now
+```
+
+or on the command line:
+
+```bash
+tiled profile create https://tiled.example.org/api/v1 --name lab     # once
+tiled login --profile lab
+tiled api_key create --profile lab --expires-in 365d --note "analysis scripts"
+```
+
+Put the key in the environment variable `TILED_API_KEY`, where `from_uri` finds it, not in the
+script. It reads every catalog on that Tiled server. Without `--expires-in` a key does not expire,
+unless the server sets a limit. `tiled api_key list` shows your keys, and
+`tiled api_key revoke` with a key's first eight characters cancels it. A new password does not
+cancel the old keys: revoke them too if a password leaked. Keys are for Tiled only; downloads,
+the catalog pages and `labcatalog note` take the user name and password.
+
+**Datasette** has no login of its own: put nginx in front of it with
+[contrib/login/nginx.conf](../contrib/login/nginx.conf) (`contrib/login/test_nginx.sh` tries it
+with a made-up user, in podman). Behind HTTPS, put `{"force_https_urls": true}` into
+`settings.json` in the site directory, so that the pages show https addresses. Scripts log in with
+`curl -u USER` or `~/.netrc`.
+
 ## Notes on runs and files
 
 What people find out about the data ("strong light leaks in this dark PTC", "amp 3 is broken",
@@ -648,7 +712,9 @@ It checks the key first, so a typo does not make a note about nothing. Give one 
 
 - `--catalog-url URL`: a served catalog, through Datasette's own JSON API (the metadata names
   each profile's tables; a row URL answers 404 for an unknown key). Read-only, works with SQL
-  turned off. Behind a login, put a token in `LABCATALOG_TOKEN` (sent as `Authorization: Bearer`);
+  turned off. Behind a login, give your user name and password for the server in `~/.netrc`
+  (`machine HOST login USER password PASSWORD`, readable by you only; sent over https only), as
+  `curl -n` and `wget` use it, or a token in `LABCATALOG_TOKEN` (sent as `Authorization: Bearer`);
 - `--db FILE`: a catalog or package file on this machine;
 - `--no-check`: write anyway (the orphan report will catch a wrong key).
 
