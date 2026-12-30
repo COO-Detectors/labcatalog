@@ -2,7 +2,8 @@
 source key; the others are options.
 
   keyword: NAME            header card (primary HDU, or `scope: <EXTNAME regex>`; for a
-                           qualified concept, one value per matching HDU, qualifier = EXTNAME)
+                           qualified concept, one value per matching HDU, qualifier = EXTNAME);
+                           a list of names: the first one an HDU has
   field: NAME              a path/filename field (after `derive:`)
   expr: "a + b / 1000"     arithmetic over keywords, field.X, concept.X (see expr.py)
   pattern: REGEX           every card whose keyword matches (in `scope`); qualifier = the group
@@ -26,7 +27,8 @@ source key; the others are options.
                            cannot be decided (it needs a missing name,
                            see expr.py) stops the list: no value, rather than a later case's
 
-Options: unit (the source's unit, converted to the concept's), map ({raw value: value}),
+Options: unit (the source's unit, converted to the concept's), regex (the part of a text value to
+use: group 1, or the whole match; no match = no value), map ({raw value: value}),
 values ({value: meaning}: values of a text concept this profile uses beyond the vocabulary's
 known ones; documentation and `check` only),
 occurrence (first|last, for duplicated cards), fallback (another mapping, used when this one
@@ -49,7 +51,7 @@ from .vocabulary import Concept, known_values
 
 SOURCE_KEYS = ("keyword", "field", "expr", "pattern", "table", "plugin", "sidecar", "present",
                "cases")
-OPTION_KEYS = {"unit", "map", "occurrence", "scope", "column", "rows", "path", "fallback",
+OPTION_KEYS = {"unit", "map", "regex", "occurrence", "scope", "column", "rows", "path", "fallback",
                "type", "description", "qualified", "core", "values", "epoch", "format", "tz"}
 UNDECIDED = object()  # a `cases:` entry with `undecided: true`
 EPOCH_SCALE = {"s": 1, "ms": 1e3, "us": 1e6, "ns": 1e9}  # Unix time units for `epoch:`
@@ -170,6 +172,19 @@ class ConceptMapping:
         except ValueError as e:
             raise MappingError(f"{concept.name}: {e}") from None
         self.vmap = m.get("map")
+        self.keywords: list[str] = []
+        if self.kind == "keyword":
+            self.keywords = self.arg if isinstance(self.arg, list) else [self.arg]
+            if not self.keywords or not all(isinstance(k, str) for k in self.keywords):
+                raise MappingError(f"{concept.name}: `keyword` must be a name or a list of names")
+        self.part: re.Pattern | None = None
+        if m.get("regex") is not None:
+            if self.kind == "cases":
+                raise MappingError(f"{concept.name}: give `regex` inside a case's mapping")
+            try:
+                self.part = re.compile(str(m["regex"]))
+            except re.error as e:
+                raise MappingError(f"{concept.name}: regex: {e}") from None
         self.epoch = m.get("epoch")
         if self.epoch is not None:
             if concept.type != "datetime":
@@ -387,6 +402,11 @@ class ConceptMapping:
             return []
         out = []
         for q, idx, v in raw:
+            if self.part is not None and v is not None:
+                found = self.part.fullmatch(str(v).strip())
+                if not found or (found.groups() and found.group(1) is None):
+                    continue
+                v = found.group(1) if found.groups() else found.group()
             if self.vmap is not None and v in self.vmap:
                 v = self.vmap[v]
             try:
@@ -412,6 +432,15 @@ class ConceptMapping:
             out.append((q, idx, v))
         return out
 
+    def _card(self, view: FileView, hdu: Hdu) -> Any:
+        """The first of the mapping's keywords the HDU has."""
+        for k in self.keywords:
+            try:
+                return view.card(hdu, k, self.occurrence)
+            except Missing:
+                continue
+        raise Missing(", ".join(self.keywords))
+
     def _raw(self, view: FileView) -> list[Value]:
         c, k = self.concept, self.kind
         if k == "field":
@@ -425,16 +454,16 @@ class ConceptMapping:
                 for h in hdus:
                     try:
                         out.append((h.extname or f"#{h.index}", h.index,
-                                    view.card(h, self.arg, self.occurrence)))
+                                    self._card(view, h)))
                     except Missing:
                         pass
                 return out
             for h in hdus:
                 try:
-                    return [("", FILE_LEVEL, view.card(h, self.arg, self.occurrence))]
+                    return [("", FILE_LEVEL, self._card(view, h))]
                 except Missing:
                     continue
-            raise Missing(self.arg)
+            raise Missing(", ".join(self.keywords))
         if k == "pattern":
             out, seen = [], set()
             for h in view.scoped(self.scope):

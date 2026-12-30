@@ -89,6 +89,23 @@ def test_keyword_field_expr_and_units():
         bare) == [("", -1, "2018-09-03T19:18:27")]
 
 
+def test_keyword_lists_and_regex():
+    m = mapping("device", {"keyword": ["NO_SUCH", "CCD_SERN", "ILLUM"]})
+    assert m.values(VIEW) == [("", -1, "22452-03-03")]
+    assert mapping("device", {"keyword": ["NO_SUCH", "NOR_THIS"]}).values(VIEW) == []
+    lot = {"keyword": "CCD_SERN", "regex": r"(\d+)-\d+-\d+", "type": "int"}
+    assert mapping("x", lot).values(VIEW) == [("", -1, 22452)]
+    assert mapping("x", {**lot, "map": {"22452": 7}}).values(VIEW) == [("", -1, 7)]
+    errors = []                                         # no match: no value, the fallback is tried
+    other = {**lot, "regex": r"SN(\d+)"}
+    assert mapping("x", other).values(VIEW, errors) == [] and not errors
+    assert mapping("x", {**other, "fallback": {"field": "level"}, "type": "float"}).values(VIEW)
+    for bad, msg in (({"keyword": []}, "list of names"), ({"keyword": "A", "regex": "("}, "regex"),
+                     ({"cases": [{"value": "a"}], "regex": "a"}, "inside a case")):
+        with pytest.raises(MappingError, match=msg):
+            mapping("device", bad)
+
+
 def test_qualified_sources():
     gain = mapping("gain", {"keyword": "TAPGAIN", "scope": "AMP.", "unit": "electron/adu"})
     assert gain.values(VIEW) == [("AMPE", 1, 1.5), ("AMPF", 2, 1.7)]

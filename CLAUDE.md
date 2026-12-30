@@ -753,8 +753,17 @@ checkout has 388 per-run `magis_run.yml` (plain git files), not mapped by the pr
   now; the August 2023 superflats were LED (user, 2026-12-30). Pattern of speckle runs: speckle.
   The 2023 PTC run (MAGIS_PTC, 4 files) is undecided. The speckle sidecars' run plans record a
   `wavelength` (450, 532 or 550 nm; unmapped, what it sets is unconfirmed).
-  The Andor iXon speckle files (185, `speckle/Andor_iXon/`) have no serial: device `Andor_iXon`;
-  their HDF5 attributes have not been seen.
+  The Andor iXon speckle files (`speckle/Andor_iXon/`) have no serial: device `Andor_iXon`.
+- Full header read at Oxford (pplxdaq30, 2026-12-30): 4,698 camera files, 4,695 contents, no errors;
+  255 lacked camera values. 203 Andor files record only the motion stage and `_File/Name`, whose
+  last number is the planned exposure in us (inferred; frames 1024x1024 int32). 52 files of
+  2023-08-22/23 (camera 231800583) use an older layout: a `metadata` group (EXPOSURE_TIME_us,
+  TEMPERATURE, SYSTIMESTAMP, ...; in 8 bias files prefixed `Image_0_`, `image2_`, ...), also with
+  `input_wavelength` 450 on PTC, superflat and speckle (unmapped; what it sets is unconfirmed).
+  Hence the mapping options `keyword: [A, B]` (first there is) and `regex:` (part of a text value).
+  Six QE files say monoch_wavelen -0.057 and six 2687.048, all or some in QE/231800584/
+  2025-07-17_08-52-38: bad readings, left empty by
+  the profile (decided by the user, 2026-12-30).
   Rules (profile): bias/dark none; QE shutter closed none; shutter open + lamp current >0
   monochromator (wavelength = monoch_wavelen); LED procedures led (aborted runs whose log stops
   early taken as their procedure); MAGISQE without headers monochromator; etalon/misc

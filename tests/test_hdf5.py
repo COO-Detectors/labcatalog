@@ -18,7 +18,8 @@ WINTER_RUN = "cameras/bias/230300156/2025-01-10_10-00-00"
 T0 = 1744621185130485000  # 2025-04-14T08:59:45.130485 UTC, in ns
 
 
-def magis_file(path, *, exposure_us=10007.704, frames=3, clock=True, shutter=None):
+def magis_file(path, *, exposure_us=10007.704, frames=3, clock=True, shutter=None,
+               wavelen=420.035):
     """A file shaped like an OPMD_dh MAGIS step: camera attributes on the root, one dataset per
     frame with its own attributes, an attribute-less group, a radiometry table group."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -34,7 +35,7 @@ def magis_file(path, *, exposure_us=10007.704, frames=3, clock=True, shutter=Non
         a["shape_hint"] = np.array([4504, 4504])
         a["big"] = np.arange(1000)
         if shutter is not None:  # a QE step: QTH lamp through the monochromator
-            a["illuminator/monoch_wavelen"] = 420.035
+            a["illuminator/monoch_wavelen"] = wavelen
             a["illuminator/QTH_AmpPreset"] = 10.0
         for i in range(frames):
             d = f.create_dataset(f"arrays/Image_{i:04d}", data=np.zeros((4, 6), np.uint16),
@@ -149,6 +150,66 @@ def test_magis_filename_time_is_local(tmp_path):
     lc.resolve()
     assert lc.catalog.db.execute("SELECT timestamp FROM magis__files").fetchone() == (
         "2025-04-14T09:00:13",)
+
+
+def old_magis_file(path, prefix="", exposure_us=1013.824):
+    """The layout of August 2023: a `metadata` group, its names sometimes with a frame prefix."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with h5py.File(path, "w") as f:
+        f.attrs["NAME"] = "MAGIS_PTC_1000.0"
+        f.create_dataset("arrays/Image_0", data=np.zeros((4, 6), np.uint16))
+        a = f.create_group("metadata").attrs
+        for k, v in {"EXPOSURE_TIME_us": exposure_us, "TEMPERATURE": 40.0, "GAIN": 0.0,
+                     "BLACKLEVEL": 50.0, "MODEL_NAME": "TRI204S-M", "PIXEL_FORMAT": "Mono12",
+                     "ACQUISITION_MODE": "SingleFrame", "TRIGGER_MODE": "Off",
+                     "FRAMERATE": 2.5976, "FIRMWARE_VERSION": "1.63.0.0",
+                     "SYSTIMESTAMP": np.int64(1692710800115375000)}.items():
+            a[prefix + k] = v
+
+
+def test_magis_files_with_other_header_names(tmp_path):
+    """The files of 2023 and those of the Andor camera, which names only its exposure."""
+    root = tmp_path / "repo"
+    for i, prefix in enumerate(("", "Image_0_", "Image_1_", "Image_2_", "image2_")):
+        old_magis_file(root / "cameras/PTC/231800583/2023-08-22_14-26-33"
+                       / f"MAGIS_PTC-{i}-0_2023-08-22_14-26-40.H5", prefix, 1013.824 + i)
+    andor = root / ("cameras/speckle/Andor_iXon/2024-12-09_15-07-31/"
+                    "AndorSpeckle-000-0_2024-12-09_15-08-21.H5")
+    andor.parent.mkdir(parents=True)
+    with h5py.File(andor, "w") as f:
+        f.attrs["_File/Name"] = "AndorSpeckle_10000"
+        f.create_dataset("arrays/Image_0000", data=np.zeros((4, 4), np.int32))
+    lc, src = lab(tmp_path), posix(root)
+    lc.scan(src)
+    lc.extract(src)
+    assert not lc.resolve().bad
+    rows = lc.catalog.db.execute(
+        "SELECT exposure_time, detector_temp, camera_gain, black_level, camera_model, pixel_format, "
+        "acq_mode, trigger_mode, frame_rate, firmware_version, timestamp FROM magis__files "
+        "ORDER BY rel_path").fetchall()
+    assert len(rows) == 6
+    for i, r in enumerate(rows[:5]):
+        assert r == (pytest.approx((1013.824 + i) / 1e6), pytest.approx(313.15), 0.0, 50.0,
+                     "TRI204S-M", "Mono12", "SingleFrame", "Off", 2.5976, "1.63.0.0",
+                     "2023-08-22T13:26:40.115375")
+    assert rows[5] == (pytest.approx(0.01), *[None] * 9, "2024-12-09T15:08:21")
+
+
+def test_magis_bad_monochromator_readings_are_left_empty(tmp_path):
+    root = tmp_path / "repo"
+    for i, nm in enumerate((-0.057, 420.035, 2687.048)):
+        magis_file(root / "cameras/QE/231800584/2025-07-17_08-52-38"
+                   / f"MAGISQE-00{i}-0_2025-07-17_09-58-27.H5", shutter=True, wavelen=nm)
+    lc, src = lab(tmp_path), posix(root)
+    lc.scan(src)
+    lc.extract(src)
+    st = lc.resolve()
+    rows = lc.catalog.db.execute("SELECT light_source, wavelength, monochromator_setting "
+                                 "FROM magis__files ORDER BY rel_path").fetchall()
+    ok = pytest.approx(420.035)
+    assert rows == [("monochromator", None, None), ("monochromator", ok, ok),
+                    ("monochromator", None, None)]
+    assert "wavelength" not in st.missing               # empty by rule
 
 
 def test_undecided_case_entries(tmp_path):

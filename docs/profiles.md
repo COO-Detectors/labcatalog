@@ -207,7 +207,7 @@ Sources:
 
 | source | value |
 |---|---|
-| `keyword: NAME` | a header card of the primary HDU; with `scope: REGEX`, of the HDUs whose EXTNAME matches (for a qualified concept, one value per HDU, qualified by EXTNAME). In HDF5 files the primary HDU is the root group's attributes and EXTNAME is the group or dataset path (`arrays/Image_0000`) |
+| `keyword: NAME` | a header card of the primary HDU; with `scope: REGEX`, of the HDUs whose EXTNAME matches (for a qualified concept, one value per HDU, qualified by EXTNAME). In HDF5 files the primary HDU is the root group's attributes and EXTNAME is the group or dataset path (`arrays/Image_0000`). A list of names (`keyword: [GAIN, CCDGAIN]`) takes the first one there is |
 | `field: NAME` | a path/filename field |
 | `expr: "..."` | arithmetic: numbers, `+ - * /`, parentheses, `min max abs round`; names are primary-header keywords, `field.NAME`, `concept.NAME`, and `kw("MJD-0BS")` for keywords that are not valid names. Also conditions (see [Conditions](#conditions)), which give a bool |
 | `cases: [...]` | an ordered list of `{when: CONDITION, value: V}`: the first entry whose condition holds gives the value. `V` is a literal in the concept's unit, `null`, or another mapping (with its own `unit:`, `fallback:`...). An entry without `when` (last only) is the default. See [Conditions](#conditions) |
@@ -228,6 +228,10 @@ Options:
 
 - `unit`: the unit the source is in; converted to the concept's unit (with pint: `degC` to `K`,
   `ms` to `s`, ...). A unit that does not convert is a profile error.
+- `regex`: use only a part of a text value: the pattern must match the whole text, and its first
+  group (or everything, without groups) is the value. No match gives no value. With
+  `{keyword: _File/Name, regex: 'AndorSpeckle_(\d+)', unit: us}`, `AndorSpeckle_10000` is 10000 us.
+  Applied before `map`.
 - `map`: translate raw values (`{B: bias, D: exposure}`), e.g. an instrument's image-type
   strings onto the vocabulary's known values.
 - `values`: values of a text concept this profile uses beyond the vocabulary's known ones, with

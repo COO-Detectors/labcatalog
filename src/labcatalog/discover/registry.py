@@ -238,7 +238,8 @@ class ProfileDraft:
             if not isinstance(m, dict):
                 return
             if "keyword" in m:
-                used.update((sc, m["keyword"]) for sc in scopes_of(m.get("scope")))
+                names_ = m["keyword"] if isinstance(m["keyword"], list) else [m["keyword"]]
+                used.update((sc, n) for sc in scopes_of(m.get("scope")) for n in names_)
             if "expr" in m:
                 try:
                     _, names = compile_expr(str(m["expr"]))
