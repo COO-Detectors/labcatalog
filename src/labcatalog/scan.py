@@ -48,7 +48,7 @@ class Scanner:
                 st.unparsed.append((entry.rel_path, prof))
 
             # a provisional ID already hashed elsewhere stands for its sha256 ID
-            cid = self.catalog.canonical(backend.content_id(entry))
+            cid, key = self.catalog.canonical(backend.content_id(entry)), backend.key_id(entry)
             if is_provisional(cid):
                 st.provisional += 1
             status = "indexed" if prof and fields else "unmatched"
@@ -60,9 +60,9 @@ class Scanner:
             else:
                 st.matched += 1
             self.catalog.upsert_path(backend.id, entry.rel_path, cid, entry.size, entry.mtime,
-                                     prof, fields, status, entry.content_present)
+                                     prof, fields, status, entry.content_present, key)
             if cid:
-                self.catalog.record_content(backend.id, entry.rel_path, cid, entry.size, prof)
+                self.catalog.record_content(backend.id, entry.rel_path, cid, entry.size, prof, key)
         if st.files:
             st.removed = self.catalog.prune(backend.id, seen)
         self.catalog.commit()

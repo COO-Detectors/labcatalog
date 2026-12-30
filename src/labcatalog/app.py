@@ -61,20 +61,30 @@ class LabCatalog:
         return self.catalog.completeness(source.id, self.profiles)
 
     def extract(self, source: SourceConfig, *, limit: int | None = None, force: bool = False,
-                only_profiled: bool = False, watcher: ExtractWatcher | None = None) -> ExtractStats:
+                only_profiled: bool = False, hash: bool = False,
+                watcher: ExtractWatcher | None = None) -> ExtractStats:
         """Headers and declared tables of every file, then the profile-declared sidecars of
-        the source's profiled files (st.sidecars)."""
+        the source's profiled files (st.sidecars). hash: also read files with an annex key other
+        than SHA256 in full, to learn their SHA256."""
+        self._adopt()
         backend = self.backend(source)
         ex = Extractor(self.catalog, self.raw, self.plugins.readers, self.profiles)
         st = ex.run(backend, limit=limit, force=force, only_profiled=only_profiled,
-                    watcher=watcher)
+                    hash=hash, watcher=watcher)
+        self._adopt()
         st.sidecars = SidecarReader(self.catalog, self.raw, self.profiles,
                                     self.plugins).run(backend, force=force)
         return st
 
+    def _adopt(self) -> None:
+        """Bring the raw DB in step with IDs the catalog has replaced (after a hash)."""
+        self.catalog.commit()
+        self.raw.adopt(self.catalog)
+
     def discover(self, profile: str | None = None, source_id: str | None = None,
                  store: bool = True) -> dict[str, Registry]:
         """Registry per profile; stored in the catalog's attribute table unless store=False."""
+        self._adopt()
         version = "+".join(r.version for r in self.plugins.readers)
         regs = Discoverer(self.catalog, self.raw, version, self.profiles).run(profile, source_id)
         if store:
@@ -85,6 +95,7 @@ class LabCatalog:
     def resolve(self, profile: str | None = None, source_id: str | None = None,
                 force: bool = False) -> ResolveStats:
         """Fill concepts from raw headers, tables and path fields (profile `concepts:`)."""
+        self._adopt()
         st = Resolver(self.catalog, self.raw, self.profiles, self.plugins,
                       self.vocabulary).run(profile, source_id, force)
         if self.catalog.db.execute("SELECT 1 FROM annotation LIMIT 1").fetchone():

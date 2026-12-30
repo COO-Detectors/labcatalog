@@ -51,12 +51,15 @@ plugins, never in labcatalog's core code.
 - git-annex SHA256/SHA256E keys give the ID for free (parsed from the symlink, no read; works when the
   content is not fetched). Other annex key types (MD5/SHA1/URL/WORM): hash on demand.
 - Provisional IDs (built; identity.py): an unfetched annex file with another checksum key
-  (MD5E, SHA1, ...; not WORM/URL/chunk keys) gets `annex:<BACKEND>-s<size>--<hex>` (E suffix and
-  extension dropped), so it is catalogued and resolved headerless like a SHA256E file. When its
-  bytes are read (scan with compute, extract, sidecar read) `Catalog.rekey` swaps in `sha256:`
+  (MD5E, SHA1, ...; not WORM/URL/chunk keys; fetched or not) gets `annex:<BACKEND>-s<size>--<hex>` (E suffix and
+  extension dropped), so it is catalogued and resolved headerless like a SHA256E file. `extract`
+  reads only the headers and stores them under that ID (no hashing by default: decided by the
+  user, 2026-12-30). When it is hashed (`extract --hash`, scan with compute, sidecar read) `Catalog.rekey` swaps in `sha256:`
   (file_content, file_path, location, superseded, sidecar_link, run_sidecar; merging with an
   existing hash row; never superseded) and keeps `content_alias` (alias -> content_id);
-  resolution/condition/table rows of the old ID go stale and are cleaned by the next resolve.
+  resolution/condition/table rows of the old ID go stale and are cleaned by the next resolve;
+  `RawHeaderStore.adopt` moves the raw rows (start of extract, resolve, discover). Only the key
+  the file has now (`Backend.key_id`) becomes an alias: another old ID at the path is superseded.
   Scan canonicalises keys through the alias, so a dropped file keeps its sha256. Notes (key
   check, orphans, pages), ContentLocator and Tiled by_content resolve aliases. Source option
   `identity.provisional` (default true). Known gap: a catalog hashed before this feature has no

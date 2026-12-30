@@ -126,7 +126,7 @@ def _extract(args) -> int:
                 lc.scan(src)
             watcher = _Verbose(src.id, args.limit is not None) if args.verbose else _Counter(src.id)
             s = lc.extract(src, limit=args.limit, force=args.force,
-                           only_profiled=args.only_profiled, watcher=watcher)
+                           only_profiled=args.only_profiled, hash=args.hash, watcher=watcher)
             if not args.verbose:
                 print(file=sys.stderr)
             print(f"[{src.id}] " + " ".join(f"{k}={v}" for k, v in s.as_dict().items()))
@@ -353,6 +353,9 @@ def main(argv=None) -> int:
     ex.add_argument("--limit", type=int, help="stop after N files extracted")
     ex.add_argument("--force", action="store_true", help="re-extract already extracted content")
     ex.add_argument("--only-profiled", action="store_true", help="skip files no profile matched")
+    ex.add_argument("--hash", action="store_true",
+                    help="also read annex files with MD5, SHA1, ... keys in full, to learn their "
+                         "SHA256 (default: headers only)")
     ex.add_argument("-v", "--verbose", action="store_true",
                     help="a line per file read: size, time, speed and about how long is left")
     ex.set_defaults(func=cmd_extract)

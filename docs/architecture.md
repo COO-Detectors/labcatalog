@@ -45,7 +45,8 @@ resolved, specs tables were built from) and redoes only what changed.
 A file is its content: `content_id = "sha256:<hex>"`, never a path or a row ID.
 
 - git-annex SHA256/SHA256E keys give the ID without reading the file (from the symlink, even when
-  the content is not fetched). Other annex key types are hashed when the content is present.
+  the content is not fetched). Other checksum keys give a provisional ID (below); WORM and
+  URL keys: the content is hashed when present.
 - Posix files are hashed; size and mtime are only a hint to skip re-hashing.
 - One `file_content` row per ID; `file_path` rows (source, relative path) point at it. The same
   bytes at two sources are one content with two locations, so migrating lab -> NAS re-reads

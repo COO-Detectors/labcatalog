@@ -38,6 +38,12 @@ class Backend(ABC):
     def content_id(self, entry: Entry) -> str | None:
         """Return the content ID cheaply, or None if it is pending (needs hashing)."""
 
+    def key_id(self, entry: Entry) -> str | None:
+        """The provisional ID (`annex:...`) of the checksum key naming the file's present
+        content, or None. Never reads the content. Only this ties a computed hash to an ID the
+        path had before: another ID at the same path was another file."""
+        return None
+
     @abstractmethod
     def open(self, rel_path: str) -> BinaryIO:
         """Open content for reading. Raises FileNotFoundError if not present."""

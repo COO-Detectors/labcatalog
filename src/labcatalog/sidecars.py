@@ -295,12 +295,13 @@ class _Content:
                     self.data = f.read()
             except OSError:  # FileNotFoundError: annex content not present; others: unreadable
                 return False
-            cid = self.backend.content_id(Entry(self.path, row.size, row.mtime))
+            entry = Entry(self.path, row.size, row.mtime)
+            cid = self.backend.content_id(entry)
             self.cid = cid if cid and not is_provisional(cid) \
                 else make_id(hashlib.sha256(self.data).hexdigest())
             if self.cid != row.content_id:
                 self.catalog.record_content(self.backend.id, self.path, self.cid,
-                                            len(self.data), None)
+                                            len(self.data), None, self.backend.key_id(entry))
         return self.data is not None
 
 

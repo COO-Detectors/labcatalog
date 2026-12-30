@@ -75,7 +75,7 @@ class SourceConfig:
         root = Path(root).resolve()
         in_annex = any(_is_annex_repo(p) for p in (root, *root.parents))
         return cls(id=id or root.name, type="annex" if in_annex else "posix", root=root,
-                   identity={"pending_ok": True, "on_other_backend": "compute"})
+                   identity={"pending_ok": True})
 
     @staticmethod
     def load_file(path: Path | str, only: str | None = None) -> list[SourceConfig]:

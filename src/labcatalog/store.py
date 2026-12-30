@@ -19,7 +19,7 @@ from importlib import resources
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .identity import is_provisional
+from .identity import PROVISIONAL, is_provisional
 from .model import UNPROFILED, Card, FileRecord, Hdu, PathRow, TableData
 
 if TYPE_CHECKING:
@@ -91,15 +91,16 @@ class Catalog(_Store):
 
     def upsert_path(self, source_id: str, rel_path: str, content_id: str | None,
                     size: int | None, mtime: float | None, profile: str | None,
-                    fields: dict | None, status: str, present: bool | None = None) -> None:
+                    fields: dict | None, status: str, present: bool | None = None,
+                    key_id: str | None = None) -> None:
+        """key_id: the provisional ID of the annex key the file has now (Backend.key_id)."""
         old = self.db.execute(
             "SELECT content_id, size, mtime FROM file_path WHERE source_id=? AND rel_path=?",
             (source_id, rel_path)).fetchone()
-        if old and old[0] is not None:
+        self._learn(key_id, content_id)
+        if old and old[0] is not None and (old[0] != key_id or is_provisional(content_id)):
             unchanged = old[1] == size and old[2] == mtime
-            if is_provisional(old[0]) and content_id is not None and not is_provisional(content_id):
-                self.rekey(old[0], content_id)   # hashed now: the same bytes, not a new file
-            elif (content_id is not None and content_id != old[0]) or (content_id is None and not unchanged):
+            if (content_id is not None and content_id != old[0]) or (content_id is None and not unchanged):
                 self._supersede(source_id, rel_path, old[0])
         self.db.execute(
             "INSERT INTO file_path(source_id, rel_path, content_id, size, mtime, profile, fields_json, "
@@ -120,17 +121,16 @@ class Catalog(_Store):
         )
 
     def record_content(self, source_id: str, rel_path: str, content_id: str,
-                       size: int | None, profile: str | None) -> None:
+                       size: int | None, profile: str | None, key_id: str | None = None) -> None:
         """Attach a known content_id to a path: content row, location, and the path row itself.
-        A provisional ID the path had is replaced by a real one everywhere (rekey), not
-        superseded: the annex key and the hash name the same bytes."""
+        key_id is the provisional ID of the annex key the file has now: a real content_id
+        replaces that ID everywhere (rekey), as both name the same bytes. Any other ID the path
+        had was another file's, and is superseded."""
+        self._learn(key_id, content_id)
         old = self.db.execute("SELECT content_id FROM file_path WHERE source_id=? AND rel_path=?",
                               (source_id, rel_path)).fetchone()
         if old and old[0] is not None and old[0] != content_id:
-            if is_provisional(old[0]) and not is_provisional(content_id):
-                self.rekey(old[0], content_id)
-            else:
-                self._supersede(source_id, rel_path, old[0])
+            self._supersede(source_id, rel_path, old[0])
         # A touched-but-unchanged file (posix: mtime moved, same bytes) was superseded only
         # provisionally by upsert_path; the hash shows the content is still here.
         self.db.execute("DELETE FROM superseded WHERE source_id=? AND rel_path=? AND content_id=?",
@@ -151,6 +151,12 @@ class Catalog(_Store):
             (content_id, source_id, rel_path),
         )
 
+    def _learn(self, key_id: str | None, content_id: str | None) -> None:
+        """The present annex key and a real ID name the same bytes: record it, once."""
+        if (key_id is not None and content_id is not None and not is_provisional(content_id)
+                and self.canonical(key_id) != content_id):
+            self.rekey(key_id, content_id)
+
     def canonical(self, content_id: str | None) -> str | None:
         """The sha256 ID a hashed provisional ID stands for; any other ID unchanged."""
         if not is_provisional(content_id):
@@ -169,14 +175,17 @@ class Catalog(_Store):
         content, merging with rows the real ID already has, and record the alias. Results
         computed for the provisional ID (resolution, conditions, generated-table rows) are left:
         no path binds them any more, so the next resolve removes them and resolves the real ID
-        (now with headers)."""
+        (now with headers). Raw headers read under the provisional ID follow later
+        (RawHeaderStore.adopt)."""
         db = self.db
         db.execute("INSERT INTO content_alias(alias, content_id, hashed_at) VALUES (?,?,?) "
                    "ON CONFLICT(alias) DO UPDATE SET content_id=excluded.content_id, "
                    "hashed_at=excluded.hashed_at", (provisional, content_id, _now()))
-        db.execute("INSERT INTO file_content(content_id, size, profile) "
-                   "SELECT ?, size, profile FROM file_content WHERE content_id=? "
-                   "ON CONFLICT(content_id) DO NOTHING", (content_id, provisional))
+        db.execute("INSERT INTO file_content(content_id, size, extracted_at, profile) "
+                   "SELECT ?, size, extracted_at, profile FROM file_content WHERE content_id=? "
+                   "ON CONFLICT(content_id) DO UPDATE SET "
+                   "extracted_at=COALESCE(extracted_at, excluded.extracted_at)",
+                   (content_id, provisional))
         db.execute("UPDATE file_path SET content_id=? WHERE content_id=?", (content_id, provisional))
         db.execute("INSERT OR IGNORE INTO location(content_id, source_id, uri) "
                    "SELECT ?, source_id, uri FROM location WHERE content_id=?",
@@ -552,6 +561,27 @@ class RawHeaderStore(_Store):
         q = "SELECT content_id, extractor FROM extraction WHERE error IS NULL"
         keep = set(extractors) if extractors is not None else None
         return {cid for cid, ex in self.db.execute(q) if keep is None or ex in keep}
+
+    def adopt(self, catalog: Catalog) -> int:
+        """Move headers and tables read under a provisional ID to the ID that replaced it in the
+        catalog. The two are separate files, so this runs after the catalog is saved and can be
+        repeated: extract, resolve and discover call it first. Returns how many moved."""
+        n = 0
+        for done, rows in (("extraction", "hdu"), ("table_extraction", "table_data")):
+            for (old,) in self.db.execute(f"SELECT content_id FROM {done} WHERE content_id "
+                                          "LIKE ? || '%'", (PROVISIONAL,)).fetchall():
+                new = catalog.canonical(old)
+                if new == old:
+                    continue
+                have = self.db.execute(f"SELECT 1 FROM {done} WHERE content_id=? AND error IS NULL",
+                                       (new,)).fetchone()
+                for t in (done, rows):
+                    self.db.execute(f"DELETE FROM {t} WHERE content_id=?", (old if have else new,))
+                    self.db.execute(f"UPDATE {t} SET content_id=? WHERE content_id=?", (new, old))
+                n += 1
+        if n:
+            self.commit()
+        return n
 
     def extractors(self, content_ids: Iterable[str]) -> set[str]:
         """Reader versions these files were extracted with (without error)."""

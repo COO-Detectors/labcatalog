@@ -1,10 +1,10 @@
 """Content identity: content_id = "sha256:<hex>".
 
-A file whose bytes have not been read can still have a stable provisional identity when it is
+A file that has not been hashed can still have a stable provisional identity when it is
 in git-annex under a checksum key other than SHA256 (MD5E, SHA1, ...): `annex:<BACKEND>-s<size>--
 <hex>`, normalised so the `E` (extension) variants and the extension do not matter. It stands in
-for the sha256 ID until the bytes are read, and is then kept as an alias of it. WORM and URL keys
-do not name the content and get no provisional ID."""
+for the sha256 ID until the file is hashed (never, unless asked for), and is then kept as an alias
+of it. WORM and URL keys do not name the content and get no provisional ID."""
 from __future__ import annotations
 
 import hashlib

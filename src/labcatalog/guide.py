@@ -14,7 +14,7 @@ from .concepts.tables import table_name
 from .store import Catalog, DbView
 
 FIXED = {
-    "content_id": ("File identity: sha256 of its bytes, or until they are read a provisional "
+    "content_id": ("File identity: sha256 of its bytes, or until it is hashed a provisional "
                    "annex:<BACKEND>-s<size>--<hex> from a git-annex checksum key (then replaced; "
                    "see content_alias)"),
     "variant": "Profile variant (the profile's `variants.by` value, e.g. the test type)",

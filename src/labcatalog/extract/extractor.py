@@ -4,8 +4,9 @@ Small tables a profile declares (`tables:`, per variant) are read in the same pa
 are tracked separately (spec hash + reader tables version), so adding or changing a spec re-reads
 only the tables, not the headers.
 
-When a file has no content_id yet (posix pending_ok, or annex keys that are not SHA256), the
-content is hashed here because it is already open; the catalog rows are filled in too.
+A file without a content_id (posix pending_ok, annex WORM/URL keys) is hashed here, because it is
+already open; the catalog rows are filled in too. An annex file with another checksum key (MD5E, ...)
+is named by that key, so only its headers are read, unless hash=True asks for its SHA256.
 """
 from __future__ import annotations
 
@@ -90,7 +91,8 @@ class Extractor:
         return next((r for r in self.readers if r.can_read(f)), None)
 
     def run(self, backend: Backend, *, limit: int | None = None, force: bool = False,
-            only_profiled: bool = False, watcher: ExtractWatcher | None = None) -> ExtractStats:
+            only_profiled: bool = False, hash: bool = False,
+            watcher: ExtractWatcher | None = None) -> ExtractStats:
         """Requires the source to have been scanned into the catalog."""
         done = set() if force else self.raw.extracted(r.version for r in self.readers)
         tdone = {} if force else self.raw.tables_done()
@@ -106,12 +108,12 @@ class Extractor:
             return prev is None or prev[0] != ts[1] or prev[1] not in tags
 
         def full_read(c: str | None) -> bool:
-            return c is None or is_provisional(c)
+            return c is None or (hash and is_provisional(c))
 
         # what is left to read: row number -> bytes to hash (0: headers only)
         left = {n: (row.size or 0) if full_read(row.content_id) else 0
                 for n, row in enumerate(rows, 1)
-                if row.present and (row.content_id not in done
+                if row.present and (row.content_id not in done or full_read(row.content_id)
                                     or tables_due(row.content_id, self.table_specs(row)))}
         left_bytes = sum(left.values())
         work, saved = 0, time.monotonic()
@@ -121,7 +123,7 @@ class Extractor:
                 break
             cid, ts = row.content_id, self.table_specs(row)
             left_bytes -= left.pop(n, 0)
-            if cid and cid in done and not tables_due(cid, ts):
+            if cid in done and not tables_due(cid, ts) and not full_read(cid):
                 st.skipped_done += 1
                 continue
             try:
@@ -139,14 +141,27 @@ class Extractor:
                     st.unsupported += 1
                     continue
                 watch.start(n, len(rows), row, full_read(cid))
-                if cid is None or is_provisional(cid):  # the bytes are here: the real ID
-                    cid = backend.content_id(Entry(row.rel_path, row.size, row.mtime))
-                    if cid is None or is_provisional(cid):
+                read_before = False
+                if cid is None or is_provisional(cid):
+                    # the key as it is now: the file may have changed since the scan
+                    key = backend.key_id(Entry(row.rel_path, row.size, row.mtime))
+                    if key is None or hash:
                         cid = hash_stream(f)
                         f.seek(0)
-                    st.hashed += 1
-                    self.catalog.record_content(backend.id, row.rel_path, cid, row.size, row.profile)
-                    if cid in done and not tables_due(cid, ts):  # same bytes done via another path
+                        st.hashed += 1
+                    else:
+                        cid = self.catalog.canonical(key) or key
+                    if cid != row.content_id:
+                        self.catalog.record_content(backend.id, row.rel_path, cid, row.size,
+                                                    row.profile, key)
+                    if key in done and cid not in done:     # headers read under the key's ID:
+                        read_before = True                  # RawHeaderStore.adopt moves them
+                        done.add(cid)
+                        if key in tdone:
+                            tdone[cid] = tdone[key]
+                        st.skipped_done += 1
+                    # the same bytes were done via another path
+                    if not read_before and cid in done and not tables_due(cid, ts):
                         st.skipped_done += 1
                         watch.finish("duplicate", len(left), left_bytes)
                         continue

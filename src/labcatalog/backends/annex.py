@@ -220,6 +220,15 @@ class AnnexBackend(Backend):
             return None
         return hash_file(p)
 
+    def key_id(self, entry: Entry) -> str | None:
+        if not self.identity.get("provisional", True):
+            return None
+        key = entry.annex_key
+        if key is None:
+            ptr = self._pointer(self._disk(entry.rel_path))
+            key = ptr[0] if ptr else None
+        return None if key is None or parse_annex_key(key) else provisional_id(key)
+
     def local_path(self, rel_path: str):
         p = self._disk(rel_path)
         ptr = self._pointer(p)

@@ -49,9 +49,8 @@ sources:
     type: annex                # posix | annex
     root: /nas/annex/dtu       # directory to enumerate
     identity:
-      on_other_backend: compute   # annex: hash MD5/SHA1/WORM-keyed files (SHA256 keys are used as is)
-      provisional: true           # annex: unfetched MD5/SHA1 files get a provisional ID (default)
-      pending_ok: true            # list files now, hash them during extract
+      provisional: true           # annex: MD5/SHA1/... keys give a provisional ID (default)
+      pending_ok: true            # list files without an ID now, hash them during extract
     profiles: [dtu_v0]         # optional: only try these profiles on this source
 ```
 
@@ -65,17 +64,19 @@ Things to know about sources:
   campaign and test-type directories. A posix source holding DTU data must be rooted at the
   repo top for the same reason.
 - **Identity.** For annex files with SHA256 keys the content ID comes from the key, without
-  reading the file, even when the content is not fetched. Other files are hashed: posix files
-  during `extract` (with `pending_ok: true`) or during `scan` (`pending_ok: false`); annex files
-  with other key types when their content is present.
-- **Provisional IDs.** An annex file whose key is another checksum (MD5E, SHA1, ...) and whose
-  content is not here gets a provisional ID from its key, `annex:MD5-s<size>--<md5>`, so it is
-  catalogued and resolved from its path and sidecars like a SHA256 file. When its bytes are
-  read (`scan` with `on_other_backend: compute`, or `extract`), the provisional ID is replaced by
-  the `sha256:` ID everywhere and kept in table `content_alias`, so notes, links and Tiled
-  `by_content` URLs that used it still work. WORM and URL keys do not name the content and get
-  no provisional ID. `provisional: false` turns this off (those files then wait, as
-  `pending_hash`, until read).
+  reading the file, even when the content is not fetched. Plain files, and annex files with WORM or
+  URL keys, are hashed: during `extract` (with `pending_ok: true`), or during `scan` for a posix
+  source with `pending_ok: false`.
+- **Provisional IDs.** An annex file whose key is another checksum (MD5E, SHA1, ...) gets an ID
+  from its key, `annex:MD5-s<size>--<md5>`, whether its content is here or not. It is catalogued,
+  extracted and resolved under that ID, and only its headers are read. To learn the SHA256 as
+  well (it is needed to recognise the same file in a source with SHA256 keys or in a plain
+  folder), run `extract --hash`, which reads these files in full. The `sha256:` ID then replaces
+  the provisional one everywhere, without reading headers again, and the old one is kept in table
+  `content_alias`, so notes, links and Tiled `by_content` URLs that used it still work. The source
+  setting `on_other_backend: compute` hashes them during every `scan` instead. WORM and URL keys do
+  not name the content and get no provisional ID. `provisional: false` turns this off (those files
+  then wait, as `pending_hash`, until `extract` hashes them).
 - **Content that is not here.** Annex files whose content is not fetched are catalogued by path
   and, where the key allows, by content ID, but their headers cannot be read until you
   `git annex get` them. `extract` reports how many.
@@ -140,12 +141,14 @@ repo: paths are still relative to the repo top.)
 - **sidecars** the profile declares (run plans, logs), parsed once per distinct file and linked
   to their run or file.
 
-It hashes files that have no content ID yet (`hashed=`). `unsupported` counts files no reader
+It hashes files that have no content ID yet (`hashed=`); files with an annex MD5 or SHA1 key have one
+(above) and are only hashed with `--hash`. `unsupported` counts files no reader
 handles (here `metadata.yml`, `procedure_log.txt` and `image.png`; the first two are read as
 sidecars instead). `absent` counts files whose
 content is not here (annex: not fetched).
 
-Options: `--scan` scans first (recommended); `--only-profiled` skips files no profile matched;
+Options: `--scan` scans first (recommended); `--hash` also hashes files known by an MD5 or
+SHA1 key (reads them in full); `--only-profiled` skips files no profile matched;
 `--limit N` stops after N files (for a first try on a large source); `--force` re-reads
 everything; `--verbose` (`-v`) shows each file as it is read, with the time left:
 
@@ -829,7 +832,7 @@ everything is zero-config).
 | command | required | options |
 |---|---|---|
 | `labcatalog scan` | `--db` | |
-| `labcatalog extract` | `--db`, `--raw-db` | `--scan`, `--limit N`, `--force`, `--only-profiled`, `--verbose` |
+| `labcatalog extract` | `--db`, `--raw-db` | `--scan`, `--limit N`, `--force`, `--hash`, `--only-profiled`, `--verbose` |
 | `labcatalog discover` | `--db`, `--raw-db` | `--profile P` (`_unprofiled` for unmatched files), `--out DIR` |
 | `labcatalog resolve` | `--db`, `--raw-db` | `--profile P`, `--concepts FILE`, `--force` |
 | `labcatalog check` | `--db` | `--profile P`, `--concepts FILE`, `--out FILE` |

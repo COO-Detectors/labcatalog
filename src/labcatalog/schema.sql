@@ -1,6 +1,6 @@
 -- Identity is content_id ("sha256:<hex>"). Paths and locations are separate from content.
 -- Unhashed files in git-annex under a checksum key (MD5E, SHA1, ...) carry a provisional
--- content_id "annex:<BACKEND>-s<size>--<hex>" until their bytes are read; it is then replaced by
+-- content_id "annex:<BACKEND>-s<size>--<hex>" until they are hashed; it is then replaced by
 -- the sha256 ID everywhere and kept in content_alias.
 CREATE TABLE IF NOT EXISTS file_content (
     content_id   TEXT PRIMARY KEY,
