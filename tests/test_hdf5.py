@@ -170,7 +170,7 @@ def old_magis_file(path, prefix="", exposure_us=1013.824):
 def test_magis_files_with_other_header_names(tmp_path):
     """The files of 2023 and those of the Andor camera, which names only its exposure."""
     root = tmp_path / "repo"
-    for i, prefix in enumerate(("", "Image_0_", "Image_1_", "Image_2_", "image2_")):
+    for i, prefix in enumerate(("", "Image_0_", "Image_1_", "Image_2_", "image0_", "image1_", "image2_")):
         old_magis_file(root / "cameras/PTC/231800583/2023-08-22_14-26-33"
                        / f"MAGIS_PTC-{i}-0_2023-08-22_14-26-40.H5", prefix, 1013.824 + i)
     andor = root / ("cameras/speckle/Andor_iXon/2024-12-09_15-07-31/"
@@ -187,12 +187,12 @@ def test_magis_files_with_other_header_names(tmp_path):
         "SELECT exposure_time, detector_temp, camera_gain, black_level, camera_model, pixel_format, "
         "acq_mode, trigger_mode, frame_rate, firmware_version, timestamp FROM magis__files "
         "ORDER BY rel_path").fetchall()
-    assert len(rows) == 6
-    for i, r in enumerate(rows[:5]):
+    assert len(rows) == 8
+    for i, r in enumerate(rows[:7]):
         assert r == (pytest.approx((1013.824 + i) / 1e6), pytest.approx(313.15), 0.0, 50.0,
                      "TRI204S-M", "Mono12", "SingleFrame", "Off", 2.5976, "1.63.0.0",
                      "2023-08-22T13:26:40.115375")
-    assert rows[5] == (pytest.approx(0.01), *[None] * 9, "2024-12-09T15:08:21")
+    assert rows[7] == (pytest.approx(0.01), *[None] * 9, "2024-12-09T15:08:21")
 
 
 def test_magis_bad_monochromator_readings_are_left_empty(tmp_path):

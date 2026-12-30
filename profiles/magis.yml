@@ -155,7 +155,7 @@ concepts:
     scope: '^arrays/Image_\d+$'
     epoch: ns
     fallback:
-      keyword: [SYSTIMESTAMP, Image_0_SYSTIMESTAMP, Image_1_SYSTIMESTAMP, Image_2_SYSTIMESTAMP, image2_SYSTIMESTAMP]
+      keyword: [SYSTIMESTAMP, Image_0_SYSTIMESTAMP, Image_1_SYSTIMESTAMP, Image_2_SYSTIMESTAMP, image0_SYSTIMESTAMP, image1_SYSTIMESTAMP, image2_SYSTIMESTAMP]
       scope: '^metadata$'
       epoch: ns
       fallback: {field: ts, format: '%Y-%m-%d_%H-%M-%S', tz: Europe/London}
@@ -168,56 +168,56 @@ concepts:
     keyword: Camera/exposure_time_us
     unit: us
     fallback:
-      keyword: [EXPOSURE_TIME_us, Image_0_EXPOSURE_TIME_us, Image_1_EXPOSURE_TIME_us, Image_2_EXPOSURE_TIME_us, image2_EXPOSURE_TIME_us]
+      keyword: [EXPOSURE_TIME_us, Image_0_EXPOSURE_TIME_us, Image_1_EXPOSURE_TIME_us, Image_2_EXPOSURE_TIME_us, image0_EXPOSURE_TIME_us, image1_EXPOSURE_TIME_us, image2_EXPOSURE_TIME_us]
       scope: '^metadata$'
       unit: us
       fallback: {keyword: _File/Name, regex: 'AndorSpeckle_(\d+(?:\.\d+)?)', unit: us}
   detector_temp:
     keyword: Camera/sensor_temperature
     unit: degC
-    fallback: {keyword: [TEMPERATURE, Image_0_TEMPERATURE, Image_1_TEMPERATURE, Image_2_TEMPERATURE, image2_TEMPERATURE], scope: '^metadata$', unit: degC}
+    fallback: {keyword: [TEMPERATURE, Image_0_TEMPERATURE, Image_1_TEMPERATURE, Image_2_TEMPERATURE, image0_TEMPERATURE, image1_TEMPERATURE, image2_TEMPERATURE], scope: '^metadata$', unit: degC}
   # Camera settings
   camera_gain:
     keyword: Camera/gain
     type: float
     description: "Camera gain setting as recorded (Camera/gain; units not recorded)"
-    fallback: {keyword: [GAIN, Image_0_GAIN, Image_1_GAIN, Image_2_GAIN, image2_GAIN], scope: '^metadata$'}
+    fallback: {keyword: [GAIN, Image_0_GAIN, Image_1_GAIN, Image_2_GAIN, image0_GAIN, image1_GAIN, image2_GAIN], scope: '^metadata$'}
   black_level:
     keyword: Camera/black_level
     type: float
     description: "Camera black level setting (Camera/black_level)"
-    fallback: {keyword: [BLACKLEVEL, Image_0_BLACKLEVEL, Image_1_BLACKLEVEL, Image_2_BLACKLEVEL, image2_BLACKLEVEL], scope: '^metadata$'}
+    fallback: {keyword: [BLACKLEVEL, Image_0_BLACKLEVEL, Image_1_BLACKLEVEL, Image_2_BLACKLEVEL, image0_BLACKLEVEL, image1_BLACKLEVEL, image2_BLACKLEVEL], scope: '^metadata$'}
   pixel_format:
     keyword: Camera/pixel_format
     type: str
     description: "Camera pixel format (Mono12, ...)"
-    fallback: {keyword: [PIXEL_FORMAT, Image_0_PIXEL_FORMAT, Image_1_PIXEL_FORMAT, Image_2_PIXEL_FORMAT, image2_PIXEL_FORMAT], scope: '^metadata$'}
+    fallback: {keyword: [PIXEL_FORMAT, Image_0_PIXEL_FORMAT, Image_1_PIXEL_FORMAT, Image_2_PIXEL_FORMAT, image0_PIXEL_FORMAT, image1_PIXEL_FORMAT, image2_PIXEL_FORMAT], scope: '^metadata$'}
   acq_mode:
     keyword: Camera/acq_mode
     type: str
     description: "Camera acquisition mode (SingleFrame, ...)"
-    fallback: {keyword: [ACQUISITION_MODE, Image_0_ACQUISITION_MODE, Image_1_ACQUISITION_MODE, Image_2_ACQUISITION_MODE, image2_ACQUISITION_MODE], scope: '^metadata$'}
+    fallback: {keyword: [ACQUISITION_MODE, Image_0_ACQUISITION_MODE, Image_1_ACQUISITION_MODE, Image_2_ACQUISITION_MODE, image0_ACQUISITION_MODE, image1_ACQUISITION_MODE, image2_ACQUISITION_MODE], scope: '^metadata$'}
   trigger_mode:
     keyword: Camera/trigger_mode
     type: str
     description: "Camera trigger mode"
-    fallback: {keyword: [TRIGGER_MODE, Image_0_TRIGGER_MODE, Image_1_TRIGGER_MODE, Image_2_TRIGGER_MODE, image2_TRIGGER_MODE], scope: '^metadata$'}
+    fallback: {keyword: [TRIGGER_MODE, Image_0_TRIGGER_MODE, Image_1_TRIGGER_MODE, Image_2_TRIGGER_MODE, image0_TRIGGER_MODE, image1_TRIGGER_MODE, image2_TRIGGER_MODE], scope: '^metadata$'}
   frame_rate:
     keyword: Camera/framerate
     type: float
     unit: Hz
     description: "Camera frame rate setting"
-    fallback: {keyword: [FRAMERATE, Image_0_FRAMERATE, Image_1_FRAMERATE, Image_2_FRAMERATE, image2_FRAMERATE], scope: '^metadata$', unit: Hz}
+    fallback: {keyword: [FRAMERATE, Image_0_FRAMERATE, Image_1_FRAMERATE, Image_2_FRAMERATE, image0_FRAMERATE, image1_FRAMERATE, image2_FRAMERATE], scope: '^metadata$', unit: Hz}
   camera_model:
     keyword: Camera/model_name
     type: str
     description: "Camera model (Camera/model_name)"
-    fallback: {keyword: [MODEL_NAME, Image_0_MODEL_NAME, Image_1_MODEL_NAME, Image_2_MODEL_NAME, image2_MODEL_NAME], scope: '^metadata$'}
+    fallback: {keyword: [MODEL_NAME, Image_0_MODEL_NAME, Image_1_MODEL_NAME, Image_2_MODEL_NAME, image0_MODEL_NAME, image1_MODEL_NAME, image2_MODEL_NAME], scope: '^metadata$'}
   firmware_version:
     keyword: Camera/firmware_version
     type: str
     description: "Camera firmware version"
-    fallback: {keyword: [FIRMWARE_VERSION, Image_0_FIRMWARE_VERSION, Image_1_FIRMWARE_VERSION, Image_2_FIRMWARE_VERSION, image2_FIRMWARE_VERSION], scope: '^metadata$'}
+    fallback: {keyword: [FIRMWARE_VERSION, Image_0_FIRMWARE_VERSION, Image_1_FIRMWARE_VERSION, Image_2_FIRMWARE_VERSION, image0_FIRMWARE_VERSION, image1_FIRMWARE_VERSION, image2_FIRMWARE_VERSION], scope: '^metadata$'}
   # Thermal control: a TEC loop on a PT100 and a chiller. Neither setpoint is the sensor's.
   tec_setpoint: {keyword: Temp_controller/setpoint, type: float, unit: degC, description: "TEC controller setpoint (Temp_controller/setpoint; controls the PT100, not the sensor)"}
   pt100_temperature: {keyword: Temp_controller/pt100_temperature, type: float, unit: degC, description: "PT100 temperature read by the TEC controller"}
