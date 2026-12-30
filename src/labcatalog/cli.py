@@ -5,11 +5,13 @@ import argparse
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 from .app import LabCatalog
 from .concepts import MappingError, Vocabulary
 from .config import ProfileSet, SourceConfig
+from .extract import ExtractWatcher
 
 
 def _sources(args) -> list[SourceConfig]:
@@ -54,19 +56,79 @@ def cmd_scan(args) -> int:
     return 0
 
 
+class _Counter(ExtractWatcher):
+    """A counter on one line, updated every 100 files."""
+
+    def __init__(self, source_id: str):
+        self.id = source_id
+
+    def step(self, n, total):
+        if n % 100 == 0 or n == total:
+            print(f"\r[{self.id}] {n}/{total}", end="", file=sys.stderr, flush=True)
+
+
+class _Verbose(ExtractWatcher):
+    """One line per file read: written when the reading starts, completed when it ends."""
+
+    def __init__(self, source_id: str, limited: bool):
+        self.id, self.limited = source_id, limited      # --limit: no time left to tell
+        self.files = self.bytes = self.size = 0
+        self.began = self.busy = self.busy_hashing = 0.0
+
+    def start(self, n, total, row, hashing):
+        self.size = (row.size or 0) if hashing else 0
+        self.began = time.monotonic()
+        size = f" ({_size(row.size)})" if row.size else ""
+        print(f"[{self.id}] {n}/{total} {row.rel_path}{size}", end="", file=sys.stderr, flush=True)
+
+    def finish(self, outcome, left_files, left_bytes):
+        dt = time.monotonic() - self.began
+        self.files, self.busy = self.files + 1, self.busy + dt
+        text = f"  {dt:.1f} s"
+        if self.size:
+            self.bytes, self.busy_hashing = self.bytes + self.size, self.busy_hashing + dt
+            text += f", {self.size / 1e6 / max(dt, 1e-3):.0f} MB/s"
+        if outcome != "ok":
+            text += f", {outcome}"
+        if left_files and not self.limited:
+            seconds = (left_bytes / self.bytes * self.busy_hashing if left_bytes and self.bytes
+                       else left_files * self.busy / self.files)
+            text += f"; {left_files} file{'s' * (left_files > 1)} left, {_duration(seconds)}"
+        print(text, file=sys.stderr, flush=True)
+
+
+def _size(n: int) -> str:
+    return f"{n / 1e9:.2f} GB" if n >= 1e9 else f"{n / 1e6:.1f} MB"
+
+
+def _duration(seconds: float) -> str:
+    m = round(seconds / 60)
+    if not m:
+        return "under 1 min"
+    return f"about {m // 60} h {m % 60:02d} min" if m >= 60 else f"about {m} min"
+
+
 def cmd_extract(args) -> int:
+    try:
+        return _extract(args)
+    except KeyboardInterrupt:
+        print("\nlabcatalog: stopped. The files read so far are saved; run the same command again "
+              "to go on", file=sys.stderr)
+        return 130
+
+
+def _extract(args) -> int:
     with _open(args) as lc:
         for src in _sources(args):
             if args.scan:
+                if args.verbose:
+                    print(f"[{src.id}] scanning {src.root}", file=sys.stderr, flush=True)
                 lc.scan(src)
-
-            def progress(n, total, sid=src.id):
-                if n % 100 == 0 or n == total:
-                    print(f"\r[{sid}] {n}/{total}", end="", file=sys.stderr, flush=True)
-
+            watcher = _Verbose(src.id, args.limit is not None) if args.verbose else _Counter(src.id)
             s = lc.extract(src, limit=args.limit, force=args.force,
-                           only_profiled=args.only_profiled, progress=progress)
-            print(file=sys.stderr)
+                           only_profiled=args.only_profiled, watcher=watcher)
+            if not args.verbose:
+                print(file=sys.stderr)
             print(f"[{src.id}] " + " ".join(f"{k}={v}" for k, v in s.as_dict().items()))
             if s.absent:
                 print(f"  {s.absent} files have no local content (annex: `git annex get` them)")
@@ -291,6 +353,8 @@ def main(argv=None) -> int:
     ex.add_argument("--limit", type=int, help="stop after N files extracted")
     ex.add_argument("--force", action="store_true", help="re-extract already extracted content")
     ex.add_argument("--only-profiled", action="store_true", help="skip files no profile matched")
+    ex.add_argument("-v", "--verbose", action="store_true",
+                    help="a line per file read: size, time, speed and about how long is left")
     ex.set_defaults(func=cmd_extract)
 
     di = sub.add_parser("discover", help="keyword inventory, type inference, draft profile")

@@ -12,7 +12,7 @@ from .concepts.check import MappingCheck, VariantReport
 from .config import ProfileSet, SourceConfig
 from .discover import Discoverer, Registry
 from .extract import Extractor, ExtractStats
-from .extract.extractor import Progress
+from .extract.extractor import ExtractWatcher
 from .guide import CatalogGuide
 from .notes import IngestStats, NoteIngest
 from .package import Packager, PackageResult
@@ -61,13 +61,13 @@ class LabCatalog:
         return self.catalog.completeness(source.id, self.profiles)
 
     def extract(self, source: SourceConfig, *, limit: int | None = None, force: bool = False,
-                only_profiled: bool = False, progress: Progress | None = None) -> ExtractStats:
+                only_profiled: bool = False, watcher: ExtractWatcher | None = None) -> ExtractStats:
         """Headers and declared tables of every file, then the profile-declared sidecars of
         the source's profiled files (st.sidecars)."""
         backend = self.backend(source)
         ex = Extractor(self.catalog, self.raw, self.plugins.readers, self.profiles)
         st = ex.run(backend, limit=limit, force=force, only_profiled=only_profiled,
-                    progress=progress)
+                    watcher=watcher)
         st.sidecars = SidecarReader(self.catalog, self.raw, self.profiles,
                                     self.plugins).run(backend, force=force)
         return st

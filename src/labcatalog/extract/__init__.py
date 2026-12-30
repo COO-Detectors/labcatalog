@@ -1,5 +1,5 @@
 from .base import HeaderReader
-from .extractor import Extractor, ExtractStats
+from .extractor import Extractor, ExtractStats, ExtractWatcher
 from .fits import FitsHeaderReader
 
-__all__ = ["ExtractStats", "Extractor", "FitsHeaderReader", "HeaderReader"]
+__all__ = ["ExtractStats", "ExtractWatcher", "Extractor", "FitsHeaderReader", "HeaderReader"]

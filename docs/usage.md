@@ -147,7 +147,18 @@ content is not here (annex: not fetched).
 
 Options: `--scan` scans first (recommended); `--only-profiled` skips files no profile matched;
 `--limit N` stops after N files (for a first try on a large source); `--force` re-reads
-everything.
+everything; `--verbose` (`-v`) shows each file as it is read, with the time left:
+
+```
+[magis] 2481/4632 cameras/bias/230300156/2024-10-25_11-45-44/MAGISBias-000-0_2024-10-25_12-48-05.H5 (381.2 MB)  1.1 s, 357 MB/s; 7 files left, under 1 min
+```
+
+The speed is shown for files read in full, to hash them; otherwise only the headers are read. The
+time left assumes the speed so far.
+
+A long extract can be stopped with Ctrl-C and gone on with later by running the same command
+again: files already read are skipped. It also saves every minute (or 200 files), so a crash or a
+reboot costs little.
 
 ## 4. Discover
 
@@ -818,7 +829,7 @@ everything is zero-config).
 | command | required | options |
 |---|---|---|
 | `labcatalog scan` | `--db` | |
-| `labcatalog extract` | `--db`, `--raw-db` | `--scan`, `--limit N`, `--force`, `--only-profiled` |
+| `labcatalog extract` | `--db`, `--raw-db` | `--scan`, `--limit N`, `--force`, `--only-profiled`, `--verbose` |
 | `labcatalog discover` | `--db`, `--raw-db` | `--profile P` (`_unprofiled` for unmatched files), `--out DIR` |
 | `labcatalog resolve` | `--db`, `--raw-db` | `--profile P`, `--concepts FILE`, `--force` |
 | `labcatalog check` | `--db` | `--profile P`, `--concepts FILE`, `--out FILE` |

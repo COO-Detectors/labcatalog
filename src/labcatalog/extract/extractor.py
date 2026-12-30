@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Sequence
+import time
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -24,7 +25,19 @@ if TYPE_CHECKING:
     from ..config import ProfileSet
     from ..model import PathRow
 
-Progress = Callable[[int, int], None]
+
+class ExtractWatcher:
+    """Told what the extractor does, for progress displays; this one shows nothing."""
+
+    def step(self, n: int, total: int) -> None:
+        """Row n of total was reached (files that need no reading included)."""
+
+    def start(self, n: int, total: int, row: PathRow, hashing: bool) -> None:
+        """File n is about to be read: in full when hashing, else its headers only."""
+
+    def finish(self, outcome: str, left_files: int, left_bytes: int) -> None:
+        """The file is done ("ok", "duplicate" or an error text). Still to read: left_files
+        files, of which left_bytes in full (as far as the last scan can tell)."""
 
 
 @dataclass
@@ -46,7 +59,8 @@ class ExtractStats:
 
 
 class Extractor:
-    COMMIT_EVERY = 200
+    COMMIT_EVERY = 200          # files, or
+    COMMIT_SECONDS = 60.0       # since the last save, whichever comes first
 
     def __init__(self, catalog: Catalog, raw: RawHeaderStore, readers: Sequence[HeaderReader],
                  profiles: ProfileSet | None = None):
@@ -76,28 +90,38 @@ class Extractor:
         return next((r for r in self.readers if r.can_read(f)), None)
 
     def run(self, backend: Backend, *, limit: int | None = None, force: bool = False,
-            only_profiled: bool = False, progress: Progress | None = None) -> ExtractStats:
+            only_profiled: bool = False, watcher: ExtractWatcher | None = None) -> ExtractStats:
         """Requires the source to have been scanned into the catalog."""
         done = set() if force else self.raw.extracted(r.version for r in self.readers)
         tdone = {} if force else self.raw.tables_done()
         tags = {self.tables_tag(r) for r in self.readers if r.tables_version}
         rows = self.catalog.paths(backend.id, only_profiled)
         st = ExtractStats(candidates=len(rows))
-        work = 0
+        watch = watcher or ExtractWatcher()
+
+        def tables_due(c: str | None, ts: tuple[list[dict[str, Any]], str] | None) -> bool:
+            if not ts or not tags:  # nothing declared, or no reader reads tables
+                return False
+            prev = tdone.get(c) if c else None
+            return prev is None or prev[0] != ts[1] or prev[1] not in tags
+
+        def full_read(c: str | None) -> bool:
+            return c is None or is_provisional(c)
+
+        # what is left to read: row number -> bytes to hash (0: headers only)
+        left = {n: (row.size or 0) if full_read(row.content_id) else 0
+                for n, row in enumerate(rows, 1)
+                if row.present and (row.content_id not in done
+                                    or tables_due(row.content_id, self.table_specs(row)))}
+        left_bytes = sum(left.values())
+        work, saved = 0, time.monotonic()
         for n, row in enumerate(rows, 1):
-            if progress:
-                progress(n, len(rows))
+            watch.step(n, len(rows))
             if limit is not None and work >= limit:
                 break
             cid, ts = row.content_id, self.table_specs(row)
-
-            def tables_due(c: str | None, ts=ts) -> bool:
-                if not ts or not tags:  # nothing declared, or no reader reads tables
-                    return False
-                prev = tdone.get(c) if c else None
-                return prev is None or prev[0] != ts[1] or prev[1] not in tags
-
-            if cid and cid in done and not tables_due(cid):
+            left_bytes -= left.pop(n, 0)
+            if cid and cid in done and not tables_due(cid, ts):
                 st.skipped_done += 1
                 continue
             try:
@@ -108,12 +132,13 @@ class Extractor:
             except OSError:  # e.g. a link this OS cannot follow; no content_id to record it under
                 st.unreadable += 1
                 continue
-            hdus = err = None
+            hdus = err = terr = None
             with f:
                 reader = self.reader_for(f)
                 if reader is None:
                     st.unsupported += 1
                     continue
+                watch.start(n, len(rows), row, full_read(cid))
                 if cid is None or is_provisional(cid):  # the bytes are here: the real ID
                     cid = backend.content_id(Entry(row.rel_path, row.size, row.mtime))
                     if cid is None or is_provisional(cid):
@@ -121,8 +146,9 @@ class Extractor:
                         f.seek(0)
                     st.hashed += 1
                     self.catalog.record_content(backend.id, row.rel_path, cid, row.size, row.profile)
-                    if cid in done and not tables_due(cid):  # same bytes done via another path
+                    if cid in done and not tables_due(cid, ts):  # same bytes done via another path
                         st.skipped_done += 1
+                        watch.finish("duplicate", len(left), left_bytes)
                         continue
                 do_headers = cid not in done
                 if do_headers:
@@ -131,7 +157,7 @@ class Extractor:
                     except Exception as e:  # keep going; the error is recorded per file
                         err = f"{type(e).__name__}: {e}"
                         st.errors += 1
-                if ts and tables_due(cid) and reader.tables_version:
+                if ts and tables_due(cid, ts) and reader.tables_version:
                     specs, h = ts
                     f.seek(0)
                     try:
@@ -150,9 +176,11 @@ class Extractor:
                 done.add(cid)
                 st.extracted += 0 if err else 1
             work += 1
-            if work % self.COMMIT_EVERY == 0:
+            if work % self.COMMIT_EVERY == 0 or time.monotonic() - saved >= self.COMMIT_SECONDS:
                 self.raw.commit()
                 self.catalog.commit()
+                saved = time.monotonic()
+            watch.finish(err or terr or "ok", len(left), left_bytes)
         self.raw.commit()
         self.catalog.commit()
         return st

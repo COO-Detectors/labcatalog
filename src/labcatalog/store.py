@@ -228,13 +228,13 @@ class Catalog(_Store):
                         (_now(), content_id))
 
     def paths(self, source_id: str, only_profiled: bool = False) -> list[PathRow]:
-        q = ("SELECT rel_path, content_id, size, mtime, profile, fields_json FROM file_path "
-             "WHERE source_id=?")
+        q = ("SELECT rel_path, content_id, size, mtime, profile, fields_json, present "
+             "FROM file_path WHERE source_id=?")
         if only_profiled:
             q += " AND profile IS NOT NULL"
         rows = self.db.execute(q + " ORDER BY rel_path", (source_id,))
-        return [PathRow(rel, cid, size, mtime, prof, json.loads(fj) if fj else None)
-                for rel, cid, size, mtime, prof, fj in rows]
+        return [PathRow(rel, cid, size, mtime, prof, json.loads(fj) if fj else None, here != 0)
+                for rel, cid, size, mtime, prof, fj, here in rows]
 
     def files(self, profile: str | None = None, source_id: str | None = None,
               only: set[str] | None = None,

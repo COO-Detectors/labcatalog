@@ -47,6 +47,7 @@ class PathRow(NamedTuple):
     mtime: float | None
     profile: str | None
     fields: dict | None = None
+    present: bool = True        # content was here at the last scan
 
 
 @dataclass
