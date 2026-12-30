@@ -1,11 +1,11 @@
 # MAGIS-100 science cameras (Teledyne/LUCID TRI204S-M, 4504x4504 CMOS, Mono12), acquired with
 # OPMD_dh (aravis). HDF5 files read by the core HDF5 reader: root attributes = primary keywords,
 # one dataset per frame (arrays/Image_NNNN, with per-frame attributes), tables/Radiometry
-# (power-meter time series). This form of the data has no sidecars: everything comes from
-# paths, filenames and HDF5 attributes. (A second form, with YAML sidecars written from the
-# OPMD_dh database, is not covered yet.)
+# (power-meter time series). Everything comes from paths, filenames and HDF5 attributes: the
+# magis_run.yml sidecars (run plans from the OPMD_dh database) are not mapped yet.
 #
 # Layout, relative to the repo top:
+#   (the Andor iXon, used for speckle runs, has "Andor_iXon" in place of the serial)
 #   cameras/<testdir>/<camera serial>/[<subdirs>/]<run>/<procedure>-<step>-<sub>_<time>.H5
 #   <run> is the procedure start, YYYY-MM-DD_HH-MM-SS in UTC; a few runs sit in named
 #   subdirectories (POE_test/direct_power, old/testing/<run>, _first_attempts/<run>, ...).
@@ -23,7 +23,7 @@ match:
 
 path:
   - name: camera
-    regex: '^cameras/(?P<testdir>[^/]+)/(?P<serial>\d+)/(?:(?P<subdir>.+)/)?(?P<run>[^/]+)/[^/]+$'
+    regex: '^cameras/(?P<testdir>[^/]+)/(?P<serial>\d+|Andor_iXon)/(?:(?P<subdir>.+)/)?(?P<run>[^/]+)/[^/]+$'
 
 filename:
   - name: step
@@ -36,7 +36,7 @@ field_types:
 derive:
   test_type:
     from: testdir
-    map: {PTC_Continuous: ptc_continuous, PTC_Flash: ptc_flash, QE: qe, MTF: mtf}
+    map: {PTC: ptc, PTC_Continuous: ptc_continuous, PTC_Flash: ptc_flash, QE: qe, MTF: mtf}
 
 grouping:
   test_run: {rule: one_directory}
@@ -63,11 +63,15 @@ concepts:
   #   (aborted) are taken to be lit like their procedure.
   # - The laser is recorded nowhere. Etalon and misc runs use MAGISDark, which controls no light
   #   source, so what lit them stays undecided (a per-run override can say, with a reason).
+  # - Speckle runs are always lit by a laser, sometimes blue and sometimes green (user,
+  #   2026-12-30); which one is not mapped. The 2023 superflats were lit by LEDs (same).
+  # - The 2023 PTC run (procedure MAGIS_PTC) is undecided.
   # The LED's colour/wavelength is not recorded. The power meter's wavelength is its own setting
   # (700 nm on a bias), not evidence of the light.
   light_source:
     cases:
       - {when: "field.test_type in ('bias', 'dark')", value: none}
+      - {when: "field.test_type == 'speckle'", value: laser}
       - {when: "coalesce(concept.monochromator_shutter, True) == False", value: none}
       - {when: "coalesce(concept.monochromator_shutter, False) and coalesce(concept.lamp_current, 0) > 0", value: monochromator}
       - {when: "field.procedure in ('MAGISSuperflat', 'MAGIS_PTC_Continuous', 'MAGIS_PTC_Flash', 'MAGISMTF')", value: led}
@@ -77,12 +81,13 @@ concepts:
     cases:
       - {when: "concept.light_source == 'none'", value: null}
       - {when: "field.procedure in ('MAGISSuperflat', 'MAGIS_PTC_Continuous', 'MAGIS_PTC_Flash')", value: flat}
+      - {when: "field.test_type == 'speckle'", value: speckle}
       - {undecided: true}       # QE, MTF (a target: which pattern is not recorded), etalon, misc
   wavelength:
     cases:
       - {when: "concept.light_source == 'none'", value: null}
       - {when: "concept.light_source == 'monochromator'", value: {keyword: illuminator/monoch_wavelen, unit: nm}}
-      - {undecided: true}       # LED wavelength not recorded
+      - {undecided: true}       # LED wavelength not recorded, laser line not mapped
   # Monochromator and QTH lamp: QE runs only (empty by rule elsewhere)
   monochromator_setting:
     type: float

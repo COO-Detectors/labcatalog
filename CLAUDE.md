@@ -661,8 +661,9 @@ Zero-config scan of the whole repo takes ~1.5 min on Windows.
 ~/dettest_data/magis_testdata: datalad/git-annex, **MD5E** keys (unfetched files get
 provisional `annex:` IDs: all 4,173 camera contents resolve headerless in ~2 s), acquired with OPMD_dh (aravis) on
 pplxdaq30 (Oxford). Two forms exist (user): with YAML sidecars written from the OPMD_dh database,
-and without (paths, filenames, HDF5 attributes only). **This checkout is the second form**; the
-first is not covered yet (dh_meta/*.yml here are procedure/component definitions, not per-run).
+and without (paths, filenames, HDF5 attributes only). Since 2026-12-24 the
+checkout has 388 per-run `magis_run.yml` (plain git files), not mapped by the profile yet
+(dh_meta/*.yml are procedure/component definitions, not per-run).
 - 4,903 files: 4,176 camera `.H5` under `cameras/<testdir>/<serial>/[<subdirs>/]<run>/`
   (bias, dark, superflat, PTC_Continuous, PTC_Flash, QE, MTF, microplastics, etalon, misc; 7
   cameras), 311 lens OTF `.H5` under `lenses/OTF/<lens>/<run>/` (other filename grammars, not
@@ -730,7 +731,7 @@ first is not covered yet (dh_meta/*.yml here are procedure/component definitions
   586268de..., 2026-12-24, user-approved): times ISO with Z; files_missing_in_repo=42.
   Then (script ceec202a...: operator names lose trailing commas, `--skip-no-files`) the 363
   are committed in magis_testdata (257519db1) and 14 speckle runs from a second database
-  (copied from pplxdaq13) in a793d3fd1 (not synced yet). run.id is only unique per
+  (copied from pplxdaq13) in a793d3fd1. run.id is only unique per
   database (source_db differs): key MAGIS sidecars by run.uuid. Script now 80e86f4d...
   (one sidecar per folder: shared_folder_skipped; --locate follows runs whose stored folder
   holds none of their files): 377 sidecars in all.
@@ -743,6 +744,12 @@ first is not covered yet (dh_meta/*.yml here are procedure/component definitions
   ends "turning off LED" (223 logs) and no bias/dark/etalon/misc log does, so it is not a
   generic cleanup; all 13 completed QE logs set a wavelength per step and end "turning off
   lamp". The laser appears nowhere: etalon and misc use MAGISDark, which controls no source.
+  Speckle runs are always lit by some laser, sometimes blue, sometimes green: just "laser" for
+  now; the August 2023 superflats were LED (user, 2026-12-30). Pattern of speckle runs: speckle.
+  The 2023 PTC run (MAGIS_PTC, 4 files) is undecided. The speckle sidecars' run plans record a
+  `wavelength` (450, 532 or 550 nm; unmapped, what it sets is unconfirmed).
+  The Andor iXon speckle files (185, `speckle/Andor_iXon/`) have no serial: device `Andor_iXon`;
+  their HDF5 attributes have not been seen.
   Rules (profile): bias/dark none; QE shutter closed none; shutter open + lamp current >0
   monochromator (wavelength = monoch_wavelen); LED procedures led (aborted runs whose log stops
   early taken as their procedure); MAGISQE without headers monochromator; etalon/misc

@@ -188,11 +188,17 @@ def test_magis_light_source_rules(tmp_path):
                    dict(exposure_us=4.0)),
         "dark": ("cameras/dark/231800584/2025-06-11_10-53-56/MAGISDark-000-0_2025-06-11_11-56-48.H5",
                  dict(exposure_us=5.0)),
+        "speckle": ("cameras/speckle/231800583/2023-08-22_14-47-56/"
+                    "MAGISSpeckle-000-0_2023-08-22_15-48-30.H5", dict(exposure_us=6.0)),
+        "andor": ("cameras/speckle/Andor_iXon/2025-02-28_14-34-13/"
+                  "AndorSpeckle-000-0_2025-02-28_14-40-16.H5", dict(exposure_us=7.0)),
+        "ptc": ("cameras/PTC/231800583/2023-08-22_14-26-33/MAGIS_PTC-000-0_2023-08-22_15-27-00.H5",
+                dict(exposure_us=8.0)),
     }
     for rel, kw in files.values():
         magis_file(root / rel, **kw)
     lc, src = lab(tmp_path), posix(root)
-    lc.scan(src)
+    assert not lc.scan(src).unparsed
     lc.extract(src)
     lc.resolve()
     got = {r[0]: r[1:] for r in lc.catalog.db.execute(
@@ -204,11 +210,14 @@ def test_magis_light_source_rules(tmp_path):
     assert by["superflat"] == ("led", "flat", None, None)
     assert by["etalon"] == (None, None, None, None)              # undecided: no laser record
     assert by["dark"][:3] == ("none", None, None)
+    assert by["speckle"] == by["andor"] == ("laser", "speckle", None, None)
+    assert by["ptc"] == (None, None, None, None)                 # undecided
+    assert ("ptc",) in lc.catalog.db.execute("SELECT DISTINCT test_type FROM magis__files").fetchall()
     # lamp values outside QE are empty by rule, not missing; the etalon's light is missing
     rows = dict(lc.catalog.db.execute(
         "SELECT concept, COUNT(*) FROM condition_all WHERE concept IN ('lamp_current', 'light_source') "
         "AND value_num IS NULL AND value_text IS NULL GROUP BY concept"))
-    assert rows.get("lamp_current") == 3 and "light_source" not in rows
+    assert rows.get("lamp_current") == 6 and "light_source" not in rows
 
 
 def test_cases_unit_defines_a_profile_concept_unit():
