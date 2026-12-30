@@ -235,3 +235,9 @@ browse:
     files: [test_type, image_type, light_source, procedure, content_present]
     runs: [test_type, device]
   indexes: [exposure_time, detector_temp]
+  run_page:
+    exposure_columns: [image_type, exposure_time, light_source, detector_temp, timestamp]
+    test_types:
+      # speckle: the motion stage moves between exposures (user, 2026-12-30)
+      speckle: {exposure_columns: [motion_stage_position, exposure_time, light_source, timestamp]}
+      qe: {exposure_columns: [wavelength, light_source, exposure_time, lamp_current, photodiode_power, timestamp]}

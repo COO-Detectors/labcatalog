@@ -391,7 +391,9 @@ browse:
     sidecars:                   # run-scope sidecars to show on a run's page
       - {sidecar: run_metadata, path: test_metadata}
       - {sidecar: procedure_log}
-    exposure_columns: [image_type, exposure_time_min, exposure_time_max, back_bias_min]
+    exposure_columns: [image_type, exposure_time, back_bias]
+    test_types:                 # other columns for some test types
+      dark: {exposure_columns: [dark_time, detector_temp]}
   run_prefix: Oxford/CCD/E2V-CCD250-034/
   plots:                        # chart dashboards (extra `charts`)
     concepts: [exposure_time, detector_temp, back_bias]
@@ -408,7 +410,13 @@ browse:
   drops indexes to match.
 - `run_page.sidecars`: what a run's page shows from its sidecars, whole or one key path.
   Mappings show as a key/value list, text as lines. `resolve` copies these into the catalog.
-- `run_page.exposure_columns`: the columns of the exposures list on a run's page.
+- `run_page.exposure_columns`: the columns of the exposures list on a run's page. A concept's name
+  shows its value, or `lowest to highest` when an exposure's files differ; `<c>_min`, `<c>_max`
+  and `<c>_n` name single columns.
+- `run_page.test_types`: the same list for the runs of one test type (the `test_type` concept),
+  instead of the profile's: `speckle: {exposure_columns: [motion_stage_position, exposure_time]}`.
+  Other test types keep `exposure_columns`. Display only: run `labcatalog datasette` (or
+  `package`) again after a change, not `resolve`.
 - `home.run_columns`: the columns of the latest-runs list on the home page (default
   `variant`, `n_files`, `n_exposures`, `timestamp_min`), e.g. a run's notes.
 - `run_prefix`: leading directories left out where run keys are shown (tables, home page), so

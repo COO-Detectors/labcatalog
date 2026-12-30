@@ -191,18 +191,28 @@ def extra_template_vars(template, database, table, view_name, request, datasette
         db = datasette.get_database(database)
         digits = int(cfg.get("float_digits", 6))
         units = datasette.metadata("units", database=database, table=t["exposures"]) or {}
-        cols = ["exposure_key", "n_files"] + list(t.get("exposure_columns", []))
+        shown = t.get("exposure_columns", [])
+        if t.get("exposure_columns_by_type"):       # the run's test type may have its own
+            row = (await db.execute(f"SELECT test_type FROM [{table}] WHERE run_key=?",
+                                    [run_key])).first()
+            shown = t["exposure_columns_by_type"].get(row[0] if row else None, shown)
+        # (heading, its column, the _max column when a range is shown as one)
+        cols = [("exposure_key", "exposure_key", None), ("n_files", "n_files", None)] + [
+            (c, c, None) if isinstance(c, str) else tuple(c) for c in shown]
+        select = dict.fromkeys(c for _, lo, hi in cols for c in (lo, hi) if c)
         total = (await db.execute(f"SELECT count(*) FROM [{t['exposures']}] WHERE run_key=?",
                                   [run_key])).first()[0]
         order = t.get("exposures_by")
         rows = await db.execute(
-            f"SELECT {', '.join(f'[{c}]' for c in cols)} FROM [{t['exposures']}] "
+            f"SELECT {', '.join(f'[{c}]' for c in select)} FROM [{t['exposures']}] "
             "WHERE run_key=? " + (f"ORDER BY [{order}] " if order else "")
             + f"LIMIT {MAX_EXPOSURES}", [run_key])
         exposures = [{
             "link": datasette.urls.row(database, t["exposures"],
                                        f"{tilde_encode(run_key)},{tilde_encode(r[0])}"),
-            "values": [fmt(v, digits, units.get(c)) for c, v in zip(cols, r, strict=True)],
+            "values": [fmt(r[lo], digits, units.get(lo)) if hi is None or r[lo] == r[hi] else
+                       f"{fmt(r[lo], digits)} to {fmt(r[hi], digits, units.get(hi))}"
+                       for _, lo, hi in cols],
         } for r in rows]
         sidecars = []
         for name, path, vj in await db.execute(
@@ -232,7 +242,7 @@ def extra_template_vars(template, database, table, view_name, request, datasette
             "run_dir": run_dir, "data_note": cfg.get("data_note"),
             "run_key": run_key, "run_prefix": t.get("run_prefix"),
             "overrides": overrides,
-            "profile": prof, "columns": cols, "exposures": exposures, "total": total,
+            "profile": prof, "columns": [c[0] for c in cols], "exposures": exposures, "total": total,
             "exposures_link": datasette.urls.table(database, t["exposures"]) + q,
             "files_link": datasette.urls.table(database, t["files"]) + q,
             "sidecars": sidecars, **notes,

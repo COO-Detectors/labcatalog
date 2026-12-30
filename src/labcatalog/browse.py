@@ -19,7 +19,9 @@ A profile picks what its run pages show:
     browse:
       run_page:
         sidecars: [{sidecar: run_plan, path: settings}, {sidecar: run_log}]
-        exposure_columns: [image_type, exposure_time_min, exposure_time_max]
+        exposure_columns: [image_type, exposure_time]
+        test_types:
+          speckle: {exposure_columns: [motion_stage_position, exposure_time]}
 
 Run keys are shown without the leading directories all of a profile's runs share (or the
 profile's `browse.run_prefix`); the stored keys, links and exports stay whole.
@@ -157,12 +159,22 @@ class DatasetteMetadata:
             want = page.get("exposure_columns")
             if want is None:
                 want = [c for c in ("image_type", "timestamp_min") if c in exp_cols]
-            missing = [c for c in want if c not in exp_cols]
-            if missing:
-                self.warnings.append(f"profile {p}: browse.run_page.exposure_columns: no "
-                                     f"column(s) {missing} in {t['exposures']}")
-            t["exposure_columns"] = [c for c in want if c in exp_cols and
-                                     c not in ("exposure_key", "n_files")]
+            at = f"profile {p}: browse.run_page"
+            t["exposure_columns"] = self._shown(want, exp_cols, t["exposures"],
+                                                f"{at}.exposure_columns")
+            by_type = page.get("test_types") or {}
+            if not isinstance(by_type, Mapping) or not all(
+                    isinstance(v, Mapping) and isinstance(v.get("exposure_columns"), list)
+                    for v in by_type.values()):
+                self.warnings.append(f"{at}.test_types: must map a test type to "
+                                     "{exposure_columns: [...]}; ignored")
+                by_type = {}
+            if by_type and "test_type" not in run_cols:
+                self.warnings.append(f"{at}.test_types: the profile maps no test_type; ignored")
+            elif by_type:
+                t["exposure_columns_by_type"] = {
+                    str(k): self._shown(v["exposure_columns"], exp_cols, t["exposures"],
+                                        f"{at}.test_types.{k}") for k, v in by_type.items()}
             home = ((self.profiles[p].get("browse") or {}).get("home") or {}) \
                 if p in self.profiles else {}
             want = home.get("run_columns")
@@ -181,6 +193,21 @@ class DatasetteMetadata:
             if prefix:
                 t["run_prefix"] = prefix
             out["profiles"][p] = t
+        return out
+
+    def _shown(self, want: list[str], cols: list[str], table: str,
+               where: str) -> list[str | list[str]]:
+        """The columns a list shows: a column's name, or for a number or time concept
+        [concept, its _min column, its _max column], shown as one."""
+        out: list[str | list[str]] = []
+        for c in want:
+            if c in cols:
+                if c not in ("exposure_key", "n_files"):    # always shown
+                    out.append(c)
+            elif f"{c}_min" in cols and f"{c}_max" in cols:
+                out.append([c, f"{c}_min", f"{c}_max"])
+            else:
+                self.warnings.append(f"{where}: no column {c!r} in {table}")
         return out
 
     def _run_prefix(self, p: str, runs: str) -> str:

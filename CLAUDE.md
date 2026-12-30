@@ -355,6 +355,10 @@ excerpts). Driven by the `plugins: {labcatalog: ...}` block browse.py writes per
 names, run/exposure columns, ordering); databases without it are untouched. Excerpts come from
 profile `browse.run_page.sidecars` ([{sidecar, path?}], run scope only): resolve copies them into
 `run_sidecar` (refreshed when the link's content or form changes), so pages never read the raw DB.
+Run pages' exposure columns: `browse.run_page.exposure_columns`, and per test type
+`browse.run_page.test_types: {speckle: {exposure_columns: [...]}}` (by the run's `test_type`; a
+concept's name shows its _min.._max as one column). MAGIS speckle runs show the motion stage
+position (user, 2026-12-30: it is what matters in them). Display only, no re-resolve.
 Datasette 0.65 quirks: extra_template_vars must return an (async) function, not a dict of
 awaitables; render_cell is not called on PK link cells, and a plugin value replaces Datasette's own
 unit rendering. Plots and analysis (PTC, QE, ...) are not part of labcatalog: they are done in the

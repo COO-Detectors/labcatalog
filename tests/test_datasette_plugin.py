@@ -90,6 +90,46 @@ def test_plugin_pages(tmp_path):
     assert "1.514&nbsp;s" in files and 'title="1.514"' in files       # unit + full value
 
 
+def test_run_page_columns_per_test_type(tmp_path):
+    import re
+
+    from datasette.utils import tilde_encode
+    lc, *_ = catalog(tmp_path)
+    db = lc.catalog.db
+    (kind,) = db.execute("SELECT test_type FROM dtu_v0__runs").fetchone()
+
+    def use(run_page):
+        d = tmp_path / str(len(list(tmp_path.iterdir())))
+        d.mkdir()
+        lc.profiles = profiles_with(d, "  run_page:", "  run_page:\n" + run_page + "    #")
+
+    def heads(run_page):
+        use(run_page)
+        page = serve(lc)(f"/cat/dtu_v0__runs/{tilde_encode(RUN)}")
+        table = page[page.index("<h2>Exposures</h2>"):]
+        table = table[:table.index("</table>")]
+        return re.findall(r"<th [^>]*>([^<]*)</th>", table), table
+
+    own = f"    test_types: {{{kind}: {{exposure_columns: [detector_temp, image_type]}}}}\n"
+    db.execute("UPDATE dtu_v0__exposures SET detector_temp_min=160, detector_temp_max=160")
+    db.commit()
+    cols, table = heads(own)
+    assert cols == ["exposure_key", "n_files", "detector_temp", "image_type"]
+    assert ">160 K<" in table and " to " not in table
+    db.execute("UPDATE dtu_v0__exposures SET detector_temp_max=161.5")
+    db.commit()
+    assert ">160 to 161.5 K<" in heads(own)[1]
+    # another test type's columns do not show here
+    other = "    test_types: {nosuch: {exposure_columns: [detector_temp]}}\n"
+    assert "detector_temp" not in heads(other)[0] and "image_type" in heads(other)[0]
+    for bad, msg in (("{dark: [image_type]}", "must map"),
+                     ("{dark: {exposure_columns: [nope]}}", "no column 'nope'")):
+        use(f"    test_types: {bad}\n")
+        md = DatasetteMetadata(lc.catalog, lc.profiles)
+        md.build("cat")
+        assert any(msg in w for w in md.warnings)
+
+
 def test_plugin_leaves_other_databases_alone(tmp_path):
     ds_app = app()
     from labcatalog.datasette_plugin import fmt
