@@ -102,7 +102,7 @@ arguments and prints.
 | `extract/` | `HeaderReader`, `FitsHeaderReader`, `Hdf5HeaderReader`, `Extractor`, `ExtractWatcher` | every card of every HDU, and declared tables, into the raw DB; a watcher is told of every file read (progress displays). HDF5: the root group's attributes are HDU 0 (`PRIMARY`), then every dataset and every group with attributes, named by path, with `_shape`/`_ndim`/`_dtype` pseudo-cards for datasets |
 | `sidecars.py` | `SidecarSpec`, `SidecarReader` | declared sidecars: core parsers, the extract pass, key-path lookup and `drop` |
 | `discover/` | `Discoverer`, `KeywordStats`, `ScopeStats`, `Registry`, `ProfileDraft` | streaming inventory per profile, variant and HDU scope; registry and draft profile |
-| `concepts/` | `Vocabulary`, `ConceptMapping`, `Override`, `Resolver`, `ConceptTables`, `MappingCheck` | vocabulary (`concepts.yml`), mapping sources, per-run overrides, expressions, units, `resolve`, the generated tables and indexes, `check` |
+| `concepts/` | `Vocabulary`, `ConceptMapping`, `Override`, `Resolver`, `ResolveWatcher`, `ConceptTables`, `MappingCheck` | vocabulary (`concepts.yml`), mapping sources, per-run overrides, expressions, units, `resolve` (a watcher is told of its progress), the generated tables and indexes, `check` |
 | `guide.py` | `CatalogGuide` | the `catalog_guide` table: the catalog's own documentation for SQL, GraphQL and MCP clients |
 | `browse.py` | `DatasetteMetadata` | Datasette metadata and display-plugin settings from the catalog and profiles |
 | `notes.py` | `Note`, `NoteIngest`, `CatalogChecker`, `DatasetteChecker` | notes: the file format, `labcatalog note` (key check over Datasette's JSON API or a catalog file, git push), ingest into `annotation` + FTS5, orphans |

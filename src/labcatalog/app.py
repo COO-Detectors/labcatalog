@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .backends.base import Backend
 from .browse import DatasetteMetadata
-from .concepts import Resolver, ResolveStats, Vocabulary
+from .concepts import Resolver, ResolveStats, ResolveWatcher, Vocabulary
 from .concepts.check import MappingCheck, VariantReport
 from .config import ProfileSet, SourceConfig
 from .discover import Discoverer, Registry
@@ -93,11 +93,11 @@ class LabCatalog:
         return regs
 
     def resolve(self, profile: str | None = None, source_id: str | None = None,
-                force: bool = False) -> ResolveStats:
+                force: bool = False, watcher: ResolveWatcher | None = None) -> ResolveStats:
         """Fill concepts from raw headers, tables and path fields (profile `concepts:`)."""
         self._adopt()
         st = Resolver(self.catalog, self.raw, self.profiles, self.plugins,
-                      self.vocabulary).run(profile, source_id, force)
+                      self.vocabulary).run(profile, source_id, force, watcher)
         if self.catalog.db.execute("SELECT 1 FROM annotation LIMIT 1").fetchone():
             NoteIngest(self.catalog.db).mark_orphans()     # runs and files come and go
         CatalogGuide(self.catalog).write()

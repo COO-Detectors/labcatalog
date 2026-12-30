@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Container, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -43,6 +43,10 @@ LAYOUT = 5              # bump when the generated DDL changes: every table is re
 MAX_QUALIFIERS = 1000   # SQLite's default limit is 2000 columns
 SORT_INDEX = {"files": "timestamp", "exposures": "timestamp_min", "runs": "timestamp_min"}
 BATCH = 500
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def q(name: str) -> str:
@@ -72,16 +76,32 @@ class ConceptTables:
     def __init__(self, catalog: Catalog):
         self.catalog = catalog
         self.db = catalog.db
+        self._tell: Callable[[str], None] = lambda what: None
+
+    def begin(self, profile: str | None = None) -> set[str]:
+        """Mark the tables (of one profile) as being updated, until `end`. Returns the profiles
+        still marked from a resolve that was stopped: files it finished count as done now, so only
+        a full rebuild is sure to show them."""
+        where, args = (" WHERE profile=?", (profile,)) if profile else ("", ())
+        left = {p for p, at in self.db.execute(
+            "SELECT profile, built_at FROM generated_table" + where, args) if not at}
+        self.db.execute("UPDATE generated_table SET built_at=''" + where, args)
+        return left
+
+    def end(self) -> None:
+        self.db.execute("UPDATE generated_table SET built_at=? WHERE built_at=''", (_now(),))
 
     def update(self, profiles: Iterable[str], touched: Mapping[str, set[str]],
-               runs: Mapping[str, set[str]], full: bool = False,
-               indexes: Mapping[str, object] | None = None) -> TableStats:
+               runs: Mapping[str, set[str]], full: Container[str] = (),
+               indexes: Mapping[str, object] | None = None,
+               tell: Callable[[str], None] = lambda what: None) -> TableStats:
         """Bring each profile's tables up to date. touched: profile -> content_ids re-resolved
-        or regrouped; runs: profile -> run_keys those files are in or left. full rebuilds all.
-        indexes: profile -> its `browse.indexes` value."""
-        st = TableStats()
+        or regrouped; runs: profile -> run_keys those files are in or left. full: profiles to
+        rebuild. indexes: profile -> its `browse.indexes` value. tell: called with what is about to
+        be done, for progress displays."""
+        st, self._tell = TableStats(), tell
         for p in sorted(profiles):
-            self._profile(p, touched.get(p, set()), runs.get(p, set()), full, st)
+            self._profile(p, touched.get(p, set()), runs.get(p, set()), p in full, st)
             if self.db.execute("SELECT 1 FROM generated_table WHERE profile=? LIMIT 1",
                                (p,)).fetchone():
                 self._indexes(p, (indexes or {}).get(p), st)
@@ -127,6 +147,7 @@ class ConceptTables:
                 self.db.execute(f"DROP INDEX {q(n)}")
                 st.unindexed.append(n)
             for n in sorted(set(wanted) - have):
+                self._tell(f"indexing {n}")
                 self.db.execute(f"CREATE INDEX {q(n)} ON {q(name)}("
                                 f"{', '.join(q(c) for c in wanted[n])})")
                 st.indexed.append(n)
@@ -201,17 +222,18 @@ class ConceptTables:
         (content_ids, or run_keys for aggregates). True if rebuilt."""
         spec_json = json.dumps({"layout": LAYOUT, "spec": spec}, sort_keys=True)
         if full or existing.get(name) != spec_json:
+            self._tell(f"building {name}")
             self.db.execute(f"DROP TABLE IF EXISTS {q(name)}")
             create(name, p, kind, spec)
             fill(name, p, kind, concept, spec, None)
             self.db.execute(
                 "INSERT OR REPLACE INTO generated_table(name, profile, kind, concept, columns_json, "
                 "built_at) VALUES (?,?,?,?,?,?)",
-                (name, p, kind, concept, spec_json,
-                 datetime.now(UTC).isoformat(timespec="seconds")))
+                (name, p, kind, concept, spec_json, _now()))
             st.rebuilt.append(name)
             return True
         if keys:
+            self._tell(f"updating {name}")
             key_col = "run_key" if kind in ("exposures", "runs") else "content_id"
             ks = sorted(keys)
             for i in range(0, len(ks), BATCH):

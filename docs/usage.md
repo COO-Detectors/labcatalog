@@ -290,7 +290,18 @@ unknown concept, a unit that does not convert, a sidecar that is not declared) s
 with a message before any file is read.
 
 `--profile P` resolves one profile; `--force` recomputes everything; `--concepts FILE` adds
-concepts of your own to the vocabulary for this deployment.
+concepts of your own to the vocabulary for this deployment. `--verbose` (`-v`) shows each part of
+the work with the time it took, and counts the files (from a MAGIS catalog):
+
+```
+finding files whose rules or inputs changed  0.1 s
+resolving files: 4629/4629                                    1.4 s
+comparing which files are here  0.0 s
+building magis__files  0.1 s
+```
+
+A resolve stopped with Ctrl-C goes on when the same command is run again. Until one has finished,
+the tables for browsing are not up to date; the next one rebuilds them.
 
 ### Checking the mappings
 
@@ -834,7 +845,7 @@ everything is zero-config).
 | `labcatalog scan` | `--db` | |
 | `labcatalog extract` | `--db`, `--raw-db` | `--scan`, `--limit N`, `--force`, `--hash`, `--only-profiled`, `--verbose` |
 | `labcatalog discover` | `--db`, `--raw-db` | `--profile P` (`_unprofiled` for unmatched files), `--out DIR` |
-| `labcatalog resolve` | `--db`, `--raw-db` | `--profile P`, `--concepts FILE`, `--force` |
+| `labcatalog resolve` | `--db`, `--raw-db` | `--profile P`, `--concepts FILE`, `--force`, `--verbose` |
 | `labcatalog check` | `--db` | `--profile P`, `--concepts FILE`, `--out FILE` |
 | `labcatalog datasette` | `--db` | `--out FILE`, `--name NAME` (database name in Datasette; default the DB file's stem), `--title TEXT`, `--digits N`, `--tiled-url URL` (link pages to a Tiled server), `--data-url [PROFILE=]URL` (download links; repeatable) |
 | `labcatalog package` | `--db`, `--out DIR` | `--raw-db FILE` (include it), `--name NAME`, `--title TEXT`, `--digits N`, `--archive`, `--force`, `--full` (keep the long tables and their views), `--no-presence` (leave out content presence), `--tiled-url URL`, `--data-url [PROFILE=]URL` |

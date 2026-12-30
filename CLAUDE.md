@@ -310,6 +310,8 @@ incrementally for touched contents and runs, rebuilt when their column spec chan
 (`resolution.rel_path/run_key/exposure_key`) come from `Profile.group_keys` (run = directory,
 exposure = `exposure_key` fields) and are recomputed every resolve, so a grouping edit regroups
 without re-resolving. On the 256 real DTU files: 32 exposures, each 8 files from 8 devices.
+`generated_table.built_at` is '' while a resolve is under way: values are saved every batch, the
+tables only at the end, so after a stopped resolve the next one rebuilds that profile's tables.
 Cleanup (each resolve): a resolution is stale when no file_path row binds its content to its
 profile (the scan pruned the path, or the file now matches another profile), its profile is gone,
 or its variant maps no concepts; stale rows leave resolution/condition and, through the same

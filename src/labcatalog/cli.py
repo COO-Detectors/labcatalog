@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from .app import LabCatalog
-from .concepts import MappingError, Vocabulary
+from .concepts import MappingError, ResolveWatcher, Vocabulary
 from .config import ProfileSet, SourceConfig
 from .extract import ExtractWatcher
 
@@ -97,6 +97,31 @@ class _Verbose(ExtractWatcher):
         print(text, file=sys.stderr, flush=True)
 
 
+class _VerboseResolve(ResolveWatcher):
+    """A line per part of the work with the time it took, and a running count of the files."""
+
+    def __init__(self):
+        self.began = None
+
+    def step(self, what):
+        self.close()
+        self.began = time.monotonic()
+        print(what, end="", file=sys.stderr, flush=True)
+
+    def files(self, n, total):
+        if n == 0:
+            self.step(f"resolving {total} files")
+        elif self.began is not None:
+            left = (time.monotonic() - self.began) / n * (total - n)
+            text = f"resolving files: {n}/{total}" + (f", {_duration(left)} left" if n < total else "")
+            print(f"\r{text:<60}", end="", file=sys.stderr, flush=True)
+
+    def close(self):
+        if self.began is not None:
+            print(f"  {time.monotonic() - self.began:.1f} s", file=sys.stderr, flush=True)
+            self.began = None
+
+
 def _size(n: int) -> str:
     return f"{n / 1e9:.2f} GB" if n >= 1e9 else f"{n / 1e6:.1f} MB"
 
@@ -182,12 +207,25 @@ def cmd_check(args) -> int:
 
 
 def cmd_resolve(args) -> int:
+    try:
+        return _resolve(args)
+    except KeyboardInterrupt:
+        print("\nlabcatalog: stopped. The catalog is not complete until resolve has finished: run "
+              "the same command again, it goes on with the files that are left", file=sys.stderr)
+        return 130
+
+
+def _resolve(args) -> int:
+    watcher = _VerboseResolve() if args.verbose else None
     with _open(args) as lc:
         try:
-            st = lc.resolve(profile=args.profile, source_id=args.source, force=args.force)
+            st = lc.resolve(profile=args.profile, source_id=args.source, force=args.force,
+                            watcher=watcher)
         except MappingError as e:
             print(f"labcatalog: {e}", file=sys.stderr)
             return 2
+        if watcher:
+            watcher.close()
         print(" ".join(f"{k}={v}" for k, v in st.as_dict().items()))
         if not st.files:
             print("nothing to resolve: no extracted file has a profile with `concepts:`")
@@ -373,6 +411,8 @@ def main(argv=None) -> int:
     rs.add_argument("--profile", help="only this profile")
     rs.add_argument("--concepts", type=Path, help="extra vocabulary file (adds concepts)")
     rs.add_argument("--force", action="store_true", help="re-resolve already resolved files")
+    rs.add_argument("-v", "--verbose", action="store_true",
+                    help="show each part of the work, the files done and about how long is left")
     rs.set_defaults(func=cmd_resolve)
 
     ck = sub.add_parser("check", help="measure concept mappings against the resolved values")

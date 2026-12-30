@@ -199,7 +199,8 @@ CREATE TABLE IF NOT EXISTS generated_table (
     kind         TEXT NOT NULL,    -- files | pivot | exposures | runs
     concept      TEXT,             -- pivots: the qualified concept
     columns_json TEXT NOT NULL,
-    built_at     TEXT NOT NULL
+    built_at     TEXT NOT NULL     -- '' while a resolve is under way: if it was stopped, the next
+                                   -- one rebuilds the profile's tables
 );
 
 -- Which sidecar (profile `sidecars:`) belongs to which target: scope 'run' -> target = run_key,

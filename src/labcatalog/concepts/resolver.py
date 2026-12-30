@@ -42,6 +42,16 @@ VERSION = "resolve-1"
 BATCH = 200
 
 
+class ResolveWatcher:
+    """Told what the resolver does, for progress displays; this one shows nothing."""
+
+    def step(self, what: str) -> None:
+        """A part of the work begins, e.g. "building dtu_v0__files"."""
+
+    def files(self, n: int, total: int) -> None:
+        """n of the total files to resolve are done (told after every batch, and at 0)."""
+
+
 @dataclass
 class ResolveStats:
     files: int = 0
@@ -236,8 +246,13 @@ class Resolver:
     # -- running ----------------------------------------------------------------------------
 
     def run(self, profile: str | None = None, source_id: str | None = None,
-            force: bool = False) -> ResolveStats:
-        st = ResolveStats()
+            force: bool = False, watcher: ResolveWatcher | None = None) -> ResolveStats:
+        st, watch = ResolveStats(), watcher or ResolveWatcher()
+        watch.step("finding files whose rules or inputs changed")
+        generated = ConceptTables(self.catalog)
+        rebuild = generated.begin(profile) & set(self.profiles)
+        if force:
+            rebuild |= set(self.profiles)
         prev = self.catalog.resolutions()
         links = self.catalog.sidecar_links()
         extracted = self.raw.extracted()
@@ -310,8 +325,11 @@ class Resolver:
                     touched[p].add(cid)
                     if prev[(cid, p)][1][1] is not None:
                         runs[p].add(prev[(cid, p)][1][1])
+        if not force:
+            scope |= rebuild
         for p in sorted(scope):
             self._store_profile_concepts(self.profiles[p])
+        watch.files(0, len(todo))
         for i in range(0, len(todo), BATCH):
             batch = todo[i:i + BATCH]
             cids = sorted({t[0].content_id for t in batch if t[5]})
@@ -341,6 +359,8 @@ class Resolver:
             self.catalog.store_run_conditions(run_rows)
             self.catalog.add_qualifiers(quals)
             self.catalog.commit()
+            watch.files(min(i + BATCH, len(todo)), len(todo))
+        watch.step("comparing which files are here")
         # presence (annex get/drop + rescan) changes no values, only the generated tables; after
         # storing, so new resolution rows (present NULL) get theirs too
         now_present, was_present = self.catalog.presence(), self.catalog.resolved_presence()
@@ -371,12 +391,12 @@ class Resolver:
                                            None if source_id is None else seen_runs[p])
             if source_id is None:
                 self._warn_unmatched(self.profiles[p], matched[p])
-        generated = ConceptTables(self.catalog)
         st.tables = generated.update(
-            scope, touched, runs, full=force,
+            scope, touched, runs, full=rebuild, tell=watch.step,
             indexes={p: (self.profiles[p].get("browse") or {}).get("indexes") for p in scope})
         for p in sorted(self.catalog.generated_profiles() - set(self.profiles)):
             st.tables.dropped += generated.drop_profile(p)  # the profile is gone
+        generated.end()
         self.catalog.commit()
         st.warnings = sorted(self._warned) + st.tables.warnings
         return st
