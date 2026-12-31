@@ -554,6 +554,16 @@ bias = run.search(Eq("image_type", "bias"))           # files of a run
 - The tree: `/<profile>/<directories>/<run>/<file name>/<HDU>`, below the directories all the
   profile's runs share, and `/by_content/<content_id>/<HDU>`. HDUs are named by EXTNAME
   (`PRIMARY` for the primary; repeated names get `-<index>`, e.g. `ARCHON_BIASES-2`).
+- `by_content` lists its entries as `<file name>~<content_id>`, so they can be recognised in
+  Tiled's web pages (`/ui`); the content_id alone works as the key too.
+- `--present-only` lists only the files that the given sources had at their last scan (for an annex:
+  fetched), and the runs and directories holding them. Run `scan` on the serving machine after
+  fetching or dropping files; the server need not be restarted. A direct link to another file by
+  content_id still shows its metadata. It cannot be used with a package made with `--no-presence`.
+- Files without a profile (none matches them, there is none at all, or it was never resolved)
+  are under `/_unprofiled/<source>/<directories>/<file name>/<HDU>`, and in `by_content`, once
+  `extract` has read their headers. They have pixels and raw headers but no concepts, so there is
+  nothing to search on.
 - Image HDUs (plain or tile-compressed) are arrays; their shape and dtype come from the stored
   header cards, so they are known even when the file's content is not present. Reading pixels
   needs the content: otherwise the client gets a 404 naming where the file is listed (e.g. for
@@ -564,7 +574,23 @@ bias = run.search(Eq("image_type", "bias"))           # files of a run
 - Every node is computed from the catalog with SQL on request, so a resolve on the live catalog
   shows up without restarting. Measured on a synthetic catalog of 2M files in 20,000 runs:
   navigating, listing a run, file metadata and searches take 10-40 ms each (in-process client);
-  an exact count of all of `by_content` takes 0.3 s and paging a million entries deep 0.5 s.
+  counting all of `by_content`, once after each change, takes 0.3 s and paging a million entries deep 0.5 s.
+
+**A plain directory, no profile.** Read the headers, then serve; `resolve` is not needed:
+
+```bash
+labcatalog extract --scan --root /data/bench --db bench.db --raw-db bench_raw.db
+labcatalog tiled --db bench.db --raw-db bench_raw.db --root /data/bench
+```
+```python
+c = from_uri("http://127.0.0.1:8000", api_key="...")
+f = c["_unprofiled/bench/night1/E2V-CCD250-034_flat_flat_005.00_flat1_20200316205147.fits"]
+f["PRIMARY"].metadata["header"]["EXPTIME"]           # 5.0
+f["Segment00"][0:100, :]
+```
+
+The source is named after the directory (`bench`). For new files run `extract --scan` again; the
+server need not be restarted.
 
 **Links from Datasette.** Give `labcatalog datasette` (or `package`) the Tiled server's address
 and the pages link to it: each path in a files table gets a small "Tiled" link, and file and run

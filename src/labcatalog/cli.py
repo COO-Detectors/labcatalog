@@ -322,10 +322,15 @@ def cmd_tiled(args) -> int:
     srcs = _sources(args) if (args.sources or args.root) else []
     with _open(args) as lc:
         backends = [lc.backend(s) for s in srcs]
+    if args.present_only and not srcs:
+        sys.exit("labcatalog: --present-only needs --sources or --root")
     if not srcs:
         print("no --sources/--root: serving metadata and array structure only (no pixels)")
-    serve(args.db, args.raw_db, backends, host=args.host, port=args.port,
-          public=args.public, api_key=args.api_key)
+    try:
+        serve(args.db, args.raw_db, backends, host=args.host, port=args.port,
+              public=args.public, api_key=args.api_key, present_only=args.present_only)
+    except ValueError as e:
+        sys.exit(f"labcatalog: {e}")
     return 0
 
 
@@ -477,6 +482,8 @@ def main(argv=None) -> int:
     g.add_argument("--sources", type=Path, help="sources.yml")
     g.add_argument("--root", type=Path, help="one directory as a zero-config source")
     g.add_argument("--source", help="only this source id (with --root: the id to use)")
+    tl.add_argument("--present-only", action="store_true",
+                    help="list only files these sources had at their last scan")
     tl.add_argument("--profiles", type=Path, help=argparse.SUPPRESS)
     tl.add_argument("--host", default="127.0.0.1")
     tl.add_argument("--port", type=int, default=8000)

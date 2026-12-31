@@ -407,15 +407,26 @@ the raw DB named by EXTNAME (`PRIMARY`; repeats `-<index>`). Image HDUs are arra
 from stored cards (extract stores compressed HDUs with the image header, NAXIS/BITPIX, not ZNAXIS;
 BZERO 2^15/2^31 -> uint16/32), pixels read with astropy `section` (only the slice), chunks of
 <= 16 MB of rows; tables and header-only HDUs = containers with header metadata (table data not
-served). Missing content -> HTTP 404 naming where the file is listed. Search Eq/Comparison/In
+served). Files whose headers were read but that no resolve covers (no profile, or one with no tables) are
+under `/_unprofiled/<source>/<dirs>/<file>` and in by_content (user, 2026-12-30: Tiled must work
+without a profile; a single scan+extract+serve command is not wanted yet). Finding them passes
+over every file, so it is done lazily, once per catalog change (`CatalogTree.bare`).
+`--present-only` (`from_config` arg `present_only`; user, 2026-12-31) lists only contents with
+`file_path.present` at the server's sources (temp table `here`, refilled per catalog change); paths
+do not change and by_content links still answer. by_content lists `<file name>~<content_id>` (plain
+ID accepted too): Tiled 0.2's web pages show only an entry's key, their spec/`columns` settings do
+not work (they compare spec objects with text and miss `metadata.selected`).
+Reads with a step along the last axis fetch the pixels between and skip after (`_read_section`):
+astropy's `section` reads an uncompressed image pixel by pixel for them (1.2-5 s against 2-40 ms).
+Missing content -> HTTP 404 naming where the file is listed. Search Eq/Comparison/In
 on runs (profile node) or files (run node) by generated-table columns; the Tiled client
 addresses search results by path from the profile, so profile nodes also take flat run keys
 (`/` as `~`). Only the default sort ("_"). Profiles' run keys cached, reloaded when
 `PRAGMA data_version` changes (a resolve elsewhere). Checked on real OPMD (16 Segment amps,
 uint16) and DTU (compressed amps uint32 via BZERO) against astropy, over HTTP with an API key
 (401 without). 2M synthetic files / 20k runs (in-process client): navigation, run listing, file
-metadata, searches 10-40 ms; by_content exact count 0.3 s, offset 1M 0.5 s (lower-bound count
-used when the node opens). Profile nodes also take whole run keys with `~` (links from
+metadata, searches 10-40 ms; by_content exact count 0.3 s (kept until the catalog changes; a lower bound via
+`lbound_len` cut listings at 101-200 entries), offset 1M 0.5 s. Profile nodes also take whole run keys with `~` (links from
 Datasette). `labcatalog datasette|package --tiled-url URL` (plugin block `tiled_url`; nothing
 without it): files-table paths get a "Tiled" link (render_cell gets `row`), file and run pages a
 "Pixels (Tiled)" section (by_content / whole-run-key URLs + Python snippet); links never carry a
