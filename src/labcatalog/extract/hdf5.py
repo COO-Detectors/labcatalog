@@ -10,7 +10,7 @@ HDF5 has no header cards, so the file is mapped onto the same model as FITS:
 
 Attribute names are kept verbatim as keywords (including any '/'); what they mean, and any
 naming convention a DAQ uses for units, is for profiles. The kinds are deliberately not FITS
-kinds ("image", "primary"): pixel access (Tiled) is FITS-only for now.
+kinds ("image", "primary"): the Tiled tree reads them with h5py, from the pseudo-cards' shape.
 """
 from __future__ import annotations
 

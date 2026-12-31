@@ -19,6 +19,8 @@ row (+ rel_path, content_id), an HDU node its header cards (from the raw DB). Im
 so structure is known for files whose content is not present; reading pixels needs the content
 (ContentLocator) and fails with a clear error otherwise. Tables and header-only HDUs are
 containers with their header as metadata (table data not served yet).
+HDF5 files show their own groups below the file (`<file name>/arrays/Image_0000`), with the root's
+attributes at `PRIMARY`; numeric datasets are arrays, others only show their attributes.
 
 Search: on a profile, Eq / Comparison / In over `<profile>__runs` columns gives a flat list of
 matching runs (keys = run key below the shared prefix, "/" written as "~"); on a run, over
@@ -559,12 +561,14 @@ class ContentIndex(_Container):
 # -- files and HDUs ---------------------------------------------------------------------------
 
 class FileNode(_Container):
-    """One file: its HDUs, keyed by EXTNAME (or hdu<index> when missing or repeated)."""
+    """One file: its HDUs, keyed by EXTNAME (or hdu<index> when missing or repeated); of an HDF5
+    file its top-level groups and datasets, and PRIMARY for the root's attributes."""
 
     def __init__(self, tree: CatalogTree, row: sqlite3.Row):
         self.tree, self.row = tree, row
         self.content_id = row["content_id"]
         self._hdus: dict[str, tuple] | None = None
+        self.nested = False                     # HDF5: HDU names are paths; set by hdus()
 
     def metadata(self):
         md = _clean(self.row)
@@ -585,26 +589,66 @@ class FileNode(_Container):
                     name = f"hdu{r['hdu_index']}"
                 elif names.count(r["extname"]) > 1 or name in out:
                     name = f"{name}-{r['hdu_index']}"  # e.g. one table set per amplifier
-                out[name] = (r["hdu_index"], r["kind"], r["cards_json"])
+                out[name] = (r["hdu_index"], r["kind"], r["cards_json"], r["extname"])
+            self.nested = bool(rows) and rows[0]["kind"] == "group"
             self._hdus = out
         return self._hdus
 
-    def _count(self):
-        return len(self.hdus())
+    def members(self, prefix: str = "") -> list[str]:
+        """Names directly below an HDF5 group ("" or a path ending in "/"), or all HDUs."""
+        names = self.hdus()
+        if not self.nested:
+            return list(names)
+        n = len(prefix)
+        return list(dict.fromkeys(k[n:].split("/", 1)[0] for k in names if k.startswith(prefix)))
 
-    def _keys(self, offset, limit):
-        return list(self.hdus())[offset:offset + limit]
-
-    def _get(self, key):
-        h = self.hdus().get(key)
-        if h is None:
-            return None
-        index, kind, cards_json = h
+    def node(self, path: str):
+        """The HDU of that name, or the HDF5 group or dataset at that path."""
+        h = self.hdus().get(path)
+        if h is None:                           # an HDF5 group without attributes has no row
+            return H5Group(self, path, {}) if self.nested and self.members(path + "/") else None
+        index, kind, cards_json, extname = h
         header = _header(cards_json)
+        if kind == "group" and index:
+            return H5Group(self, path, header)
+        if kind == "dataset":
+            struct = _dataset_structure(header)
+            return H5Array(self, index, header, *struct, extname) if struct \
+                else HeaderNode(header, kind)
         struct = _image_structure(kind, header)
         if struct is not None:
             return HduArray(self, index, header, *struct)
         return HeaderNode(header, kind)
+
+    def _count(self):
+        return len(self.members())
+
+    def _keys(self, offset, limit):
+        return self.members()[offset:offset + limit]
+
+    def _get(self, key):
+        return self.node(key) if key in self.members() else None
+
+
+class H5Group(_Container):
+    """A group inside an HDF5 file, with its attributes as header."""
+
+    def __init__(self, file: FileNode, path: str, header: dict):
+        self.file, self.path, self.header = file, path, header
+
+    def metadata(self):
+        return {"kind": "group", "header": self.header}
+
+    def _count(self):
+        return len(self.file.members(self.path + "/"))
+
+    def _keys(self, offset, limit):
+        return self.file.members(self.path + "/")[offset:offset + limit]
+
+    def _get(self, key):
+        if key not in self.file.members(self.path + "/"):
+            return None
+        return self.file.node(f"{self.path}/{key}")
 
 
 def _header(cards_json: str) -> dict[str, Any]:
@@ -648,6 +692,17 @@ def _image_structure(kind: str, h: dict) -> tuple[tuple[int, ...], np.dtype] | N
     return shape, dt
 
 
+def _dataset_structure(h: dict) -> tuple[tuple[int, ...], np.dtype] | None:
+    """(shape, dtype) of an HDF5 dataset from the reader's pseudo-cards, or None when it is not
+    a numeric array (text, compound, scalar, empty)."""
+    try:
+        shape = tuple(int(n) for n in str(h["_shape"]).split("x"))
+        dt = np.dtype(h["_dtype"])
+    except (KeyError, TypeError, ValueError, SyntaxError):
+        return None
+    return (shape, dt) if dt.kind in "biufc" and 0 not in shape else None
+
+
 class HeaderNode(_Container):
     """An HDU without served data (header-only, or a table): header as metadata."""
 
@@ -685,6 +740,24 @@ def _read_section(section, sl: tuple, shape):
     return section[(*sl[:-1], box)][..., ::wanted.step]
 
 
+def _read_dataset(dataset, sl: tuple):
+    """dataset[sl] with backward steps, which h5py refuses: read forwards, then flipped."""
+    if Ellipsis in sl:
+        i = sl.index(Ellipsis)
+        sl = (*sl[:i], *[slice(None)] * (dataset.ndim - len(sl) + 1), *sl[i + 1:])
+    ask: list = []
+    flip = []                                               # one per axis left in the result
+    for s, n in zip(sl, dataset.shape, strict=False):
+        back = isinstance(s, slice) and s.step is not None and s.step < 0
+        if back:
+            r = range(*s.indices(n))
+            s = slice(r[-1], r[0] + 1, -r.step) if r else slice(0, 0)
+        ask.append(s)
+        if isinstance(s, slice):
+            flip.append(slice(None, None, -1 if back else None))
+    return dataset[tuple(ask)][tuple(flip)]
+
+
 class HduArray:
     """An image HDU read lazily from the file (astropy section: only the slice requested)."""
 
@@ -720,16 +793,31 @@ class HduArray:
                                 detail=f"content not present on this server{where}") from e
 
     def read(self, slice: NDSlice = NDSlice(...)):
-        from astropy.io import fits
         sl = tuple(slice) if slice else (Ellipsis,)
-        with fits.open(self._path(), memmap=False, lazy_load_hdus=True) as hdul:
-            data = _read_section(hdul[self.index].section, sl, self._structure.shape)
-        return np.asarray(data, dtype=self.dtype)
+        return np.asarray(self._pixels(self._path(), sl), dtype=self.dtype)
+
+    def _pixels(self, path: Path, sl: tuple):
+        from astropy.io import fits
+        with fits.open(path, memmap=False, lazy_load_hdus=True) as hdul:
+            return _read_section(hdul[self.index].section, sl, self._structure.shape)
 
     def read_block(self, block, slice: NDSlice = NDSlice(...)):
         bounds = block.slice_from_chunks(self._structure.chunks)
         arr = self.read(NDSlice(*bounds))
         return arr[tuple(slice)] if slice else arr
+
+
+class H5Array(HduArray):
+    """A numeric HDF5 dataset; h5py reads only the storage chunks the slice touches."""
+
+    def __init__(self, file: FileNode, index: int, header: dict, shape, dtype, path: str):
+        super().__init__(file, index, header, shape, dtype)
+        self.path = path
+
+    def _pixels(self, path: Path, sl: tuple):
+        import h5py
+        with h5py.File(path, "r", locking=False) as h5:     # read-only disks refuse locks
+            return _read_dataset(h5[self.path], sl)
 
 
 def from_config(db: str, raw_db: str | None = None, sources: str | None = None,

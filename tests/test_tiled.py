@@ -322,3 +322,61 @@ def test_by_content_lists_every_file(tmp_path):
                        (f"f{i}.fits", cid))
     c = client(CatalogTree(tmp_path / "cat.db"))
     assert len(c["by_content"]) == len(list(c["by_content"])) == 250
+
+
+def test_hdf5_datasets(tmp_path):
+    h5py = pytest.importorskip("h5py")
+    root = tmp_path / "cam"
+    root.mkdir()
+    image = np.arange(30 * 40, dtype="uint16").reshape(30, 40)
+    with h5py.File(root / "a.H5", "w") as f:
+        f.attrs["Camera/gain"] = 2.0
+        f["top"] = np.arange(5.0)
+        d = f.create_dataset("arrays/Image_0000", data=image, chunks=(7, 7), compression="gzip")
+        d.attrs["temperature"] = -20.5
+        f["arrays/deep/cube"] = np.arange(24, dtype=">i4").reshape(2, 3, 4)
+        f["other/note"] = "text"
+        f["other/one"] = 3
+        f["other/pairs"] = np.zeros(2, dtype=[("a", "i4"), ("b", "f8")])
+        f.create_group("info").attrs["who"] = "x"
+    src = posix(root)
+    src.include = ["**/*.H5"]
+    with LabCatalog(tmp_path / "cat.db", tmp_path / "raw.db") as lc:
+        lc.scan(src)
+        lc.extract(src)
+        backend = lc.backend(src)
+    c = client(CatalogTree(tmp_path / "cat.db", tmp_path / "raw.db", [backend]))
+    f = c["_unprofiled/lab/a.H5"]
+    assert list(f) == ["PRIMARY", "arrays", "info", "other", "top"]
+    assert f["PRIMARY"].metadata["header"]["Camera/gain"] == 2.0
+    assert f["info"].metadata["header"] == {"who": "x"} and len(f["info"]) == 0
+    assert list(f["arrays"]) == ["Image_0000", "deep"]
+    a = f["arrays"]["Image_0000"]
+    assert a.shape == (30, 40) and a.dtype == np.uint16
+    assert a.metadata["header"]["temperature"] == -20.5
+    np.testing.assert_array_equal(a.read(), image)
+    np.testing.assert_array_equal(a[3:9, ::4], image[3:9, ::4])
+    cube = f["arrays/deep/cube"]
+    np.testing.assert_array_equal(cube[1], np.arange(12, 24).reshape(3, 4))
+    np.testing.assert_array_equal(f["top"].read(), np.arange(5.0))
+    for name in ("note", "one", "pairs"):                   # no numeric array: attributes only
+        assert f["other"][name].item["attributes"]["structure_family"] == "container"
+    for missing in ("arrays/no", "arr", "arrays/Image_0000/x"):
+        with pytest.raises((KeyError, TypeError)):
+            f[missing]
+    (root / "a.H5").unlink()
+    with pytest.raises(ClientError, match="not present"):
+        a.read()
+
+
+@pytest.mark.parametrize("sl", [
+    np.s_[...], np.s_[::-1], np.s_[1, ::-2], np.s_[..., ::-1], np.s_[:, 2:0:-1, 1:3], np.s_[0, ..., 1],
+    np.s_[:, 1:1:-1], np.s_[1], np.s_[::-1, 1, ::-3], np.s_[:, -2:, -1]])
+def test_hdf5_slices(tmp_path, sl):
+    h5py = pytest.importorskip("h5py")
+    from labcatalog.tiled_tree import _read_dataset
+    data = np.arange(2 * 3 * 7).reshape(2, 3, 7)
+    with h5py.File(tmp_path / "a.h5", "w") as f:
+        f["x"] = data
+        got = _read_dataset(f["x"], sl if isinstance(sl, tuple) else (sl,))
+    np.testing.assert_array_equal(got, data[sl])

@@ -567,8 +567,13 @@ bias = run.search(Eq("image_type", "bias"))           # files of a run
 - Image HDUs (plain or tile-compressed) are arrays; their shape and dtype come from the stored
   header cards, so they are known even when the file's content is not present. Reading pixels
   needs the content: otherwise the client gets a 404 naming where the file is listed (e.g. for
-  `git annex get`). Tables and header-only HDUs carry their header as metadata (table data is
+  `git annex get`). FITS tables and header-only HDUs carry their header as metadata (table data is
   not served yet).
+- HDF5 files show their own groups and datasets below the file name, e.g.
+  `f["arrays"]["Image_0000"][0:100, 0:100]`, each with its attributes as `metadata["header"]`; the
+  root's attributes are at `f["PRIMARY"]`. Numeric datasets are arrays; text, mixed-type and
+  single-value datasets show only their attributes. Catalogs extracted before this need no new
+  `extract`.
 - Search: `Eq`, `Comparison`, `In` on a profile filter its runs by `<profile>__runs` columns, on
   a run its files by `<profile>__files` columns.
 - Every node is computed from the catalog with SQL on request, so a resolve on the live catalog

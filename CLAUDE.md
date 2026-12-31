@@ -406,7 +406,8 @@ prefix) and `/by_content/<content_id>`; run / file metadata = generated-table ro
 the raw DB named by EXTNAME (`PRIMARY`; repeats `-<index>`). Image HDUs are arrays: shape/dtype
 from stored cards (extract stores compressed HDUs with the image header, NAXIS/BITPIX, not ZNAXIS;
 BZERO 2^15/2^31 -> uint16/32), pixels read with astropy `section` (only the slice), chunks of
-<= 16 MB of rows; tables and header-only HDUs = containers with header metadata (table data not
+<= 16 MB of rows; HDF5 files (kind `group` at HDU 0) nest by path (`H5Group`), numeric datasets are
+arrays (`H5Array`, h5py, shape/dtype from the reader's pseudo-cards; 2026-12-31); tables and header-only HDUs = containers with header metadata (table data not
 served). Files whose headers were read but that no resolve covers (no profile, or one with no tables) are
 under `/_unprofiled/<source>/<dirs>/<file>` and in by_content (user, 2026-12-30: Tiled must work
 without a profile; a single scan+extract+serve command is not wanted yet). Finding them passes
